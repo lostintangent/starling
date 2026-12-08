@@ -276,10 +276,15 @@ struct InputDecoder {
             guard sequence.starts(with: [UInt8(ascii: ">"), UInt8(ascii: "|")]) else { return }
             inputs.append(.reply(.version(String(decoding: sequence.dropFirst(2), as: UTF8.self))))
         case .apc:
-            // The kitty graphics protocol's answer, "Gi=31;OK" or an error in place of OK.
+            // The kitty graphics protocol's answer, such as "Gi=31;OK", "Gi=32,e=T,U=1;OK" or an error in place of OK.
             guard sequence.first == UInt8(ascii: "G"), let separator = sequence.firstIndex(of: UInt8(ascii: ";"))
             else { return }
-            inputs.append(.reply(.graphics(sequence[(separator + 1)...].elementsEqual("OK".utf8))))
+            var keys: [String: String] = [:]
+            for pair in sequence[sequence.index(after: sequence.startIndex)..<separator].split(separator: UInt8(ascii: ",")) {
+                let parts = pair.split(separator: UInt8(ascii: "="), maxSplits: 1)
+                if parts.count == 2 { keys[String(decoding: parts[0], as: UTF8.self)] = String(decoding: parts[1], as: UTF8.self) }
+            }
+            inputs.append(.reply(.graphics(keys: keys, ok: sequence[(separator + 1)...].elementsEqual("OK".utf8))))
         case .ignored:
             break
         }

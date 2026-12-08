@@ -22,7 +22,9 @@ public final class Terminal: Sendable {
     /// The terminal's size in cells.
     public var size: Size { reader.size }
 
-    /// A cell's size in pixels, as the terminal last reported it with its size, or as the probe found it.
+    /// A cell's size in pixels, as the terminal last reported it with its size, or as the probe found it. The size
+    /// the terminal reports with its window comes first, since it's in device pixels everywhere, while iTerm2
+    /// answers `CSI 16 t` in points.
     public var cellPixels: Size? { reader.cellPixels ?? capabilities.cellPixels }
 
     /// Takes over the terminal the process runs in. It enters raw mode and the alternate screen, probes what the

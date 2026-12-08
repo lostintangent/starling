@@ -12,7 +12,9 @@ public struct Capabilities: Hashable, Sendable {
     public let inBandResize: Bool
     /// The kitty keyboard protocol, which tells apart keys the legacy encodings can't, such as Shift+Enter.
     public let kittyKeyboard: Bool
-    /// The kitty graphics protocol.
+    /// The kitty graphics protocol with Unicode placeholders, which is how Starling draws images. A terminal that
+    /// answers kitty's feature query says whether it draws placeholders. Of those that don't, Ghostty and kitty do,
+    /// while iTerm2 before 3.7.10 and WezTerm accept a placeholder's image without drawing it.
     public let kittyGraphics: Bool
     /// iTerm2's inline images, which iTerm2, WezTerm and VS Code draw.
     public let inlineImages: Bool
@@ -51,11 +53,12 @@ public struct Capabilities: Hashable, Sendable {
     }
 
     /// The probe: DECRQM for modes 2026, 2027, 2031 and 2048, the kitty keyboard flags, a kitty graphics query
-    /// for a one-pixel image, XTVERSION, OSC 10 and 11, the color scheme, a cell's size in pixels, and DA1 last.
+    /// for a one-pixel image and a feature query for Unicode placeholders, XTVERSION, OSC 10 and 11, the color
+    /// scheme, a cell's size in pixels, and DA1 last.
     static let probe: [UInt8] = Array((
         "\u{1b}[?2026$p\u{1b}[?2027$p\u{1b}[?2031$p\u{1b}[?2048$p"
             + "\u{1b}[?u"
-            + "\u{1b}_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\u{1b}\\"
+            + "\u{1b}_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\u{1b}\\\u{1b}_Ga=q,i=32,e=T,U=1\u{1b}\\"
             + "\u{1b}[>0q"
             + "\u{1b}]10;?\u{1b}\\\u{1b}]11;?\u{1b}\\"
             + "\u{1b}[?996n"
@@ -68,7 +71,7 @@ public struct Capabilities: Hashable, Sendable {
     init(replies: [Reply], colorScheme reported: ColorScheme? = nil, environment: [String: String]) {
         var modes: [Int: Int] = [:]
         var attributes: [Int] = []
-        var keyboard = false, graphics = false
+        var keyboard = false, graphics = false, placeholders: Bool?
         var version: String?
         var foreground: Color?, background: Color?
         var cellPixels: Size?
@@ -77,7 +80,11 @@ public struct Capabilities: Hashable, Sendable {
             case .mode(let mode, let setting): modes[mode] = setting
             case .deviceAttributes(let values): attributes = values
             case .keyboardFlags: keyboard = true
-            case .graphics(let ok): graphics = ok
+            case .graphics(let keys, let ok) where keys["i"] == "31": graphics = ok
+            // Only a terminal that knows the feature query answers it with e=T.
+            case .graphics(let keys, let ok) where keys["i"] == "32" && keys["e"] == "T":
+                placeholders = ok && keys["U"] == "1"
+            case .graphics: break
             case .version(let text): version = text.isEmpty ? nil : text
             case .color(10, let color): foreground = color
             case .color(_, let color): background = color
@@ -111,7 +118,8 @@ public struct Capabilities: Hashable, Sendable {
         let scheme = background.map(ColorScheme.init(background:)) ?? reported
 
         self.init(synchronizedOutput: has(2026), graphemeClustering: has(2027), colorSchemeReports: has(2031),
-                  inBandResize: has(2048), kittyKeyboard: keyboard, kittyGraphics: graphics,
+                  inBandResize: has(2048), kittyKeyboard: keyboard,
+                  kittyGraphics: graphics && (placeholders ?? isOne(of: "ghostty", "kitty")),
                   inlineImages: isOne(of: "iterm", "wezterm", "vscode"), sixel: attributes.dropFirst().contains(4),
                   colorDepth: depth, name: name, foreground: foreground, background: background, colorScheme: scheme,
                   cellPixels: cellPixels)

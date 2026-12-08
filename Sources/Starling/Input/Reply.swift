@@ -8,8 +8,9 @@ enum Reply: Hashable, Sendable {
     case mode(Int, setting: Int)
     /// The kitty keyboard protocol's flags.
     case keyboardFlags(Int)
-    /// Whether the kitty graphics protocol accepted the probe's image.
-    case graphics(Bool)
+    /// The kitty graphics protocol's answer: the keys before its message, such as `i=31`, or a feature query's
+    /// `e=T` and `U=1`, and whether the message is OK.
+    case graphics(keys: [String: String], ok: Bool)
     /// XTVERSION's name and version, such as "ghostty 1.2.3".
     case version(String)
     /// OSC 10's foreground or OSC 11's background.

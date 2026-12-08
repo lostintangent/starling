@@ -117,10 +117,13 @@ import Testing
     @Test func readsTheProbesReplies() {
         let replies = decode(
             "\u{1b}[?2026;2$y", "\u{1b}[?1u", "\u{1b}_Gi=31;OK\u{1b}\\", "\u{1b}_Gi=31;ENOENT:bad\u{1b}\\",
+            "\u{1b}_Gi=32,e=T,U=1;OK\u{1b}\\",
             "\u{1b}P>|ghostty 1.2.3\u{1b}\\", "\u{1b}]11;rgb:1e1e/1e1e/2e2e\u{1b}\\", "\u{1b}]10;rgb:ff/ff/ff\u{7}",
             "\u{1b}]11;#fdf6e3\u{1b}\\", "\u{1b}[?62;4;22c")
         let expected: [Reply] = [
-            .mode(2026, setting: 2), .keyboardFlags(1), .graphics(true), .graphics(false), .version("ghostty 1.2.3"),
+            .mode(2026, setting: 2), .keyboardFlags(1), .graphics(keys: ["i": "31"], ok: true),
+            .graphics(keys: ["i": "31"], ok: false), .graphics(keys: ["i": "32", "e": "T", "U": "1"], ok: true),
+            .version("ghostty 1.2.3"),
             .color(slot: 11, .rgb(30, 30, 46)), .color(slot: 10, .rgb(255, 255, 255)),
             .color(slot: 11, .rgb(0xfd, 0xf6, 0xe3)), .deviceAttributes([62, 4, 22]),
         ]
