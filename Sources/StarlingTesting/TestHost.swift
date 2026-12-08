@@ -52,6 +52,8 @@ public final class TestHost {
 
     /// Moves the test clock on, drawing each moment the views wait on along the way, as the frame loop would.
     public func advance(by duration: Duration) {
+        // Changes made before the clock moves happened now, as the frame loop wakes for them at once.
+        update()
         let end = time + duration
         while let deadline = tree.nextDeadline, deadline <= end {
             time = deadline

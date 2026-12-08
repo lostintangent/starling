@@ -127,6 +127,15 @@ final class FrameLoop {
             tree.resize(to: size)
         case .colorScheme(let scheme):
             tree.environment.colorScheme = scheme
+        case .colors(let foreground, let background):
+            if let foreground { tree.environment.foreground = foreground }
+            if let background {
+                tree.environment.background = background
+                // Without the terminal's own word for light or dark, the background says which.
+                if !terminal.capabilities.colorSchemeReports {
+                    tree.environment.colorScheme = ColorScheme(background: background)
+                }
+            }
         case .resume:
             renderer.invalidate()
             tree.invalidateAll()

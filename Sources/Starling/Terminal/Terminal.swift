@@ -142,6 +142,8 @@ private final class Reader: @unchecked Sendable {
     private var inputs: [Input] = []
     /// What takes the terminal over again after a stop.
     private var reentering: [UInt8] = []
+    /// The terminal's colors as it answers a query asked again, until DA1's answer ends it.
+    private var requery: (foreground: Color?, background: Color?)?
     /// Counts the waits for more bytes after an Esc, so only the latest reads it as the key.
     private var escapeWait = 0
     /// The probe's replies so far, which the reader collects from the moment it starts until DA1's.
@@ -230,20 +232,38 @@ private final class Reader: @unchecked Sendable {
     private func deliver() {
         for input in inputs {
             switch input {
-            case .reply(let reply):
-                guard isProbing else { continue }
+            case .reply(let reply) where isProbing:
                 probed.replies.append(reply)
                 if case .deviceAttributes = reply { finishProbe() }
+            case .reply(.color(let slot, let color)) where requery != nil:
+                if slot == 10 { requery?.foreground = color } else { requery?.background = color }
+            case .reply(.deviceAttributes) where requery != nil:
+                if let colors = requery { continuation.yield(.colors(foreground: colors.foreground, background: colors.background)) }
+                requery = nil
+            case .reply:
+                continue
             case .event(.colorScheme(let scheme)) where isProbing:
                 probed.colorScheme = scheme
             case .event(.resize(let size)):
                 resize(to: size)
             case .event(let event):
                 continuation.yield(event)
+                // The terminal's colors may have changed while it was in the background or as it switched schemes.
+                if case .focus(true) = event { askForColors() }
+                if case .colorScheme = event { askForColors() }
             }
         }
         inputs.removeAll(keepingCapacity: true)
     }
+
+    /// Asks for the terminal's colors again, with DA1 to mark the end of its answer.
+    private func askForColors() {
+        guard requery == nil else { return }
+        requery = (nil, nil)
+        writeAll(Self.colorQuery, to: output)
+    }
+
+    private static let colorQuery: [UInt8] = Array("\u{1b}]10;?\u{1b}\\\u{1b}]11;?\u{1b}\\\u{1b}[c".utf8)
 
     private func resized() {
         if let size = Self.measure(output) { resize(to: size) }
@@ -271,7 +291,12 @@ private final class Reader: @unchecked Sendable {
     }
 }
 
-/// Writes all of `bytes` to a file descriptor.
+/// Writes all of `bytes` to a file descriptor, one write at a time, so a frame and a query from the reader never
+/// interleave.
 private func writeAll(_ bytes: [UInt8], to descriptor: Int32) {
-    _ = bytes.withUnsafeBytes { writeAll($0, to: descriptor) }
+    writing.withLock { _ in
+        _ = bytes.withUnsafeBytes { writeAll($0, to: descriptor) }
+    }
 }
+
+private let writing = Mutex(())

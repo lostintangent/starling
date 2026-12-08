@@ -99,12 +99,7 @@ public struct Capabilities: Hashable, Sendable {
             depth = .ansi
         }
 
-        let scheme = reported ?? background.map { background in
-            guard case .rgb(let red, let green, let blue) = background else { return .dark }
-            // Rec. 709's weights, on the gamma-encoded channels, which is enough to tell light from dark.
-            let lightness = 0.2126 * Double(red) + 0.7152 * Double(green) + 0.0722 * Double(blue)
-            return lightness > 127.5 ? .light : .dark
-        }
+        let scheme = reported ?? background.map(ColorScheme.init(background:))
 
         self.init(synchronizedOutput: has(2026), graphemeClustering: has(2027), colorSchemeReports: has(2031),
                   inBandResize: has(2048), kittyKeyboard: keyboard, kittyGraphics: graphics,

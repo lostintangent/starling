@@ -27,6 +27,7 @@ import StarlingTesting
             List(rows, id: \.self) { Text($0) }.scrollPosition(position)
         }
         host.scroll(.down, at: Point(column: 1, row: 1))
+        host.advance(by: .milliseconds(300))
         #expect(host.screen == "row 4\nrow 5\nrow 6")
         #expect(position.id == AnyHashable("row 4"))
         position.scrollTo(id: "row 100")
@@ -46,7 +47,24 @@ import StarlingTesting
         }
         #expect(host.screen == "c\nd")
         model.items.append("e")
+        host.advance(by: .milliseconds(300))
         #expect(host.screen == "d\ne")
+    }
+
+    @Test func scrollingSpringsToItsPlaceInWholeRows() {
+        let position = ScrollPosition()
+        let rows = rows
+        let host = TestHost(size: Size(columns: 12, rows: 3)) {
+            List(rows, id: \.self) { Text($0) }.scrollPosition(position)
+        }
+        _ = host.screen
+        position.scroll(by: 3)
+        // Where the list is scrolled moves at once, and what shows follows it.
+        #expect(host.screen != "row 4\nrow 5\nrow 6")
+        #expect(position.id == AnyHashable("row 4"))
+        host.advance(by: .milliseconds(300))
+        #expect(host.screen == "row 4\nrow 5\nrow 6")
+        #expect(host.nextDeadline == nil)
     }
 
     @Test func rowsOfSeveralLinesScrollByLine() {
@@ -55,6 +73,7 @@ import StarlingTesting
         }
         #expect(host.screen == "one\ntwo\nthree")
         host.scroll(.down, at: .zero)
+        host.advance(by: .milliseconds(300))
         #expect(host.screen == "four\nfive\nsix")
     }
 }

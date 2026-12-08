@@ -1,3 +1,6 @@
+#if canImport(Darwin)
+import Darwin
+#endif
 import Observation
 
 /// Rows down the page that scroll. A list builds and lays out only the rows around where it shows, so a list of
@@ -75,6 +78,7 @@ public struct List<Content: View>: View, Primitive, InputHandler {
         let anchor = index(of: position.id)
         var top = anchor.map { starts[$0] + position.offset } ?? 0
         var isAtEnd = position.isAtEnd
+        let settledTop = top
         switch position.request {
         case .edge(.top): (top, isAtEnd) = (-total, false)
         case .edge(.bottom): isAtEnd = true
@@ -94,8 +98,17 @@ public struct List<Content: View>: View, Primitive, InputHandler {
         if reachesEnd { top = min(top, total - viewport) }
         if reachesStart { top = max(top, 0) }
         isAtEnd = reachesEnd && top >= total - viewport
+        // What shows springs toward where the list is scrolled, in whole rows. A move farther than the viewport, a
+        // list's first layout, or a moment without motion jumps.
+        let moved = anchor == nil ? 0 : top - settledTop
+        let jumps = tree.isMotionPaused || abs(moved) > viewport || !state.isLaidOut
+        state.isLaidOut = true
+        if moved != 0 { state.scroll.retarget(by: moved, at: tree.time, jumps: jumps) }
+        let lag = state.scroll.displacement(at: tree.time)
+        if lag != 0 { tree.requestFrame(for: node) }
+        let shown = top + lag
         for (row, child) in rows.enumerated() {
-            tree.place(child, in: Rect(column: bounds.minColumn, row: bounds.minRow + starts[row] - top,
+            tree.place(child, in: Rect(column: bounds.minColumn, row: bounds.minRow + starts[row] - shown,
                                        columns: bounds.size.columns, rows: heights[row]))
         }
         let first = starts.lastIndex { $0 <= top }.map { min($0, rows.count - 1) } ?? 0
@@ -124,6 +137,40 @@ final class ListState {
     var count = 0
     /// Where the list is scrolled when the app doesn't hold its position.
     let position = ScrollPosition()
+    var isLaidOut = false
+    /// How far what shows trails where the list is scrolled.
+    var scroll = ScrollSpring()
+}
+
+/// A critically damped spring for scrolling, which settles in about 0.2 s and keeps its speed when its target moves.
+struct ScrollSpring {
+    /// How far what shows is from the target, in lines, and how fast that changes, when the spring was last moved.
+    private var start = 0.0
+    private var velocity = 0.0
+    private var time = Duration.zero
+    private static let stiffness = 30.0
+
+    /// Moves the target by `lines`, so what shows starts that much farther from it.
+    mutating func retarget(by lines: Int, at now: Duration, jumps: Bool) {
+        if jumps {
+            (start, velocity) = (0, 0)
+            return
+        }
+        let (position, speed) = state(at: now)
+        (start, velocity, time) = (position - Double(lines), speed, now)
+    }
+
+    /// How many whole lines what shows is from the target, which is 0 once the spring has settled.
+    func displacement(at now: Duration) -> Int {
+        let (position, speed) = state(at: now)
+        return abs(position) < 0.5 && abs(speed) < 1 ? 0 : Int(position.rounded())
+    }
+
+    private func state(at now: Duration) -> (position: Double, velocity: Double) {
+        let t = max(0, (now - time) / .seconds(1))
+        let omega = Self.stiffness, decay = exp(-omega * t), b = velocity + omega * start
+        return ((start + b * t) * decay, (velocity - omega * b * t) * decay)
+    }
 }
 
 /// Where a list is scrolled: the row at its top and how many of that row's lines are above the top, or its end, where
