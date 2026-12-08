@@ -1,0 +1,212 @@
+import Foundation
+import Starling
+
+/// A program running full screen in a pseudo-terminal of a test's own, as a person runs it in a terminal. It answers
+/// the program's capability probe as the terminal it plays does, reads what the program draws into a `TestTerminal`
+/// frame by frame, and types keys as a terminal without the kitty keyboard protocol sends them, so a test or a
+/// benchmark can press keys and wait for what a person would see.
+///
+/// Its state is only touched on its queue, where it reads and waits off the caller's threads.
+public final class PseudoTerminal: @unchecked Sendable {
+    /// How a plain terminal with synchronized output answers the probe: it has mode 2026, so the test terminal knows
+    /// where each frame ends, then DA1. It answers nothing else, which leaves a program on its fallbacks.
+    public static let plainTerminal = "\u{1b}[?2026;2$y\u{1b}[?62;22c"
+
+    private let queue = DispatchQueue(label: "Starling.PseudoTerminal")
+    private let terminal: Int32
+    private let process: pid_t
+    private let answers: [UInt8]
+    private var screen: TestTerminal
+    private var exitStatus: Int32?
+    /// What the program wrote since its last probe was answered, for finding a query that two reads split.
+    private var recent: [UInt8] = []
+
+    /// Why the program didn't do what a test waited for.
+    public struct Failure: Error, CustomStringConvertible {
+        public let description: String
+        public init(_ description: String) { self.description = description }
+    }
+
+    /// Starts `executable` with `arguments` in a terminal of `size`, leading a session of its own whose controlling
+    /// terminal is this one, as a shell starts a program, so a resize reaches it. The program inherits the test's
+    /// environment as an `xterm-256color` that claims no colors of its own, plus `environment`. The terminal answers
+    /// each DA1 the program sends with `answers`.
+    public init(_ executable: String, arguments: [String] = [], environment: [String: String] = [:],
+                size: Size = Size(columns: 140, rows: 40), answers: String = PseudoTerminal.plainTerminal) throws {
+        let environment = ProcessInfo.processInfo.environment.filter { !["NO_COLOR", "COLORTERM"].contains($0.key) }
+            .merging(["TERM": "xterm-256color"]) { $1 }.merging(environment) { $1 }
+        var window = winsize(ws_row: UInt16(size.rows), ws_col: UInt16(size.columns), ws_xpixel: 0, ws_ypixel: 0)
+        var terminal: Int32 = 0, device: Int32 = 0
+        guard openpty(&terminal, &device, nil, nil, &window) == 0 else { throw Failure("Couldn't open a pseudo-terminal.") }
+        defer { close(device) }
+        var attributes = posix_spawnattr_t(bitPattern: 0)
+        posix_spawnattr_init(&attributes)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+        var actions = posix_spawn_file_actions_t(bitPattern: 0)
+        posix_spawn_file_actions_init(&actions)
+        posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, ptsname(terminal), O_RDWR, 0)
+        posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDOUT_FILENO)
+        posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDERR_FILENO)
+        posix_spawn_file_actions_addclose(&actions, terminal)
+        posix_spawn_file_actions_addclose(&actions, device)
+        let argv = ([executable] + arguments).map { strdup($0) } + [nil]
+        let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer {
+            for pointer in argv + envp { free(pointer) }
+            posix_spawn_file_actions_destroy(&actions)
+            posix_spawnattr_destroy(&attributes)
+        }
+        var process: pid_t = 0
+        let status = posix_spawn(&process, executable, &actions, &attributes, argv, envp)
+        guard status == 0 else { throw Failure("Couldn't start \(executable): \(String(cString: strerror(status))).") }
+        self.terminal = terminal
+        self.process = process
+        self.answers = Array(answers.utf8)
+        screen = TestTerminal(size: size)
+    }
+
+    deinit {
+        if exitStatus == nil {
+            kill(process, SIGKILL)
+            waitpid(process, nil, 0)
+        }
+        close(terminal)
+    }
+
+    /// Waits until a whole frame shows what `condition` looks for, and returns the screen's text. It fails if the
+    /// program exits or draws nothing that matches before `timeout`.
+    @discardableResult
+    public func wait(for what: String, timeout: Duration = .seconds(15),
+                     until condition: @escaping @Sendable (TestTerminal) -> Bool) async throws -> String {
+        try await onQueue { [self] in
+            let deadline = ContinuousClock.now.advanced(by: timeout)
+            while !(!screen.isSynchronizing && condition(screen)) {
+                guard exitStatus == nil else { throw Failure("It exited before it showed \(what):\n\(screen.screen)") }
+                guard ContinuousClock.now < deadline else { throw Failure("It never showed \(what):\n\(screen.screen)") }
+                readOnce()
+            }
+            return screen.screen
+        }
+    }
+
+    /// Waits until the screen's text shows `text`.
+    @discardableResult
+    public func wait(for text: String, timeout: Duration = .seconds(15)) async throws -> String {
+        try await wait(for: "“\(text)”", timeout: timeout) { $0.screen.contains(text) }
+    }
+
+    /// Presses keys as a terminal without the kitty keyboard protocol sends them.
+    public func press(_ keys: Key...) async throws {
+        try await send(keys.flatMap(\.legacyBytes))
+    }
+
+    /// Types text, as a person types it.
+    public func type(_ text: String) async throws {
+        try await send(Array(text.utf8))
+    }
+
+    /// Resizes the terminal, which tells the program with SIGWINCH.
+    public func resize(to size: Size) async throws {
+        try await onQueue { [self] in
+            var window = winsize(ws_row: UInt16(size.rows), ws_col: UInt16(size.columns), ws_xpixel: 0, ws_ypixel: 0)
+            guard ioctl(terminal, TIOCSWINSZ, &window) == 0 else { throw Failure("Couldn't resize the terminal.") }
+            screen.resize(to: size)
+        }
+    }
+
+    /// Presses `key`, ⌃C unless it says otherwise, and returns the program's exit status once it exits.
+    public func quit(with key: Key = Key("c", .control), timeout: Duration = .seconds(15)) async throws -> Int32 {
+        try await press(key)
+        return try await onQueue { [self] in
+            let deadline = ContinuousClock.now.advanced(by: timeout)
+            while exitStatus == nil {
+                guard ContinuousClock.now < deadline else { throw Failure("It didn't quit:\n\(screen.screen)") }
+                readOnce()
+            }
+            return exitStatus ?? -1
+        }
+    }
+
+    private func send(_ bytes: [UInt8]) async throws {
+        try await onQueue { [self] in
+            guard write(terminal, bytes, bytes.count) == bytes.count else { throw Failure("Couldn't type into it.") }
+        }
+    }
+
+    /// Reads what the program wrote within a moment, answering its probe, and notes when it exits.
+    private func readOnce() {
+        var poll = pollfd(fd: terminal, events: Int16(POLLIN), revents: 0)
+        if Darwin.poll(&poll, 1, 20) > 0 {
+            var buffer = [UInt8](repeating: 0, count: 1 << 16)
+            let count = read(terminal, &buffer, buffer.count)
+            if count > 0 {
+                let bytes = buffer[..<count]
+                screen.read(bytes)
+                recent = Array((recent + bytes).suffix(64 + bytes.count))
+                // DA1 ends the probe, so answering it is all a plain terminal does.
+                if recent.contains(Self.deviceAttributes) {
+                    _ = write(terminal, answers, answers.count)
+                    recent.removeAll()
+                }
+            }
+        }
+        var status: Int32 = 0
+        if exitStatus == nil, waitpid(process, &status, WNOHANG) == process { exitStatus = status }
+    }
+
+    private func onQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async { continuation.resume(with: Result(catching: work)) }
+        }
+    }
+
+    private static let deviceAttributes = Array("\u{1b}[c".utf8)
+}
+
+extension Key {
+    /// The bytes a terminal without the kitty keyboard protocol sends for this key.
+    public var legacyBytes: [UInt8] {
+        let shift = modifiers.contains(.shift), alt = modifiers.contains(.alt), control = modifiers.contains(.control)
+        // xterm's modifier parameter: one more than a bit for Shift, Alt and Control.
+        let parameter = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (control ? 4 : 0)
+        func csi(_ final: String, number: Int = 1) -> [UInt8] {
+            Array((parameter > 1 ? "\u{1b}[\(number);\(parameter)\(final)" : number == 1 && final != "~"
+                ? "\u{1b}[\(final)" : "\u{1b}[\(number)\(final)").utf8)
+        }
+        let prefix: [UInt8] = alt ? [0x1b] : []
+        switch code {
+        case .character(var character):
+            if control, let ascii = character.asciiValue {
+                let byte: UInt8 = switch ascii {
+                case 0x61...0x7a: ascii - 0x60
+                case 0x40...0x5f: ascii - 0x40
+                case 0x20: 0
+                default: ascii
+                }
+                return prefix + [byte]
+            }
+            if shift { character = Character(character.uppercased()) }
+            return prefix + Array(String(character).utf8)
+        case .enter: return prefix + [0x0d]
+        case .tab: return shift ? Array("\u{1b}[Z".utf8) : prefix + [0x09]
+        case .backspace: return prefix + [control ? 0x08 : 0x7f]
+        case .escape: return prefix + [0x1b]
+        case .up: return csi("A")
+        case .down: return csi("B")
+        case .right: return csi("C")
+        case .left: return csi("D")
+        case .home: return csi("H")
+        case .end: return csi("F")
+        case .insert: return csi("~", number: 2)
+        case .delete: return csi("~", number: 3)
+        case .pageUp: return csi("~", number: 5)
+        case .pageDown: return csi("~", number: 6)
+        case .function(let number) where number <= 4:
+            let final = ["P", "Q", "R", "S"][number - 1]
+            return parameter > 1 ? csi(final) : Array("\u{1b}O\(final)".utf8)
+        case .function(let number):
+            let codes = [5: 15, 6: 17, 7: 18, 8: 19, 9: 20, 10: 21, 11: 23, 12: 24]
+            return csi("~", number: codes[number] ?? 24)
+        }
+    }
+}

@@ -1,0 +1,29 @@
+import Testing
+@testable import Starling
+import StarlingTesting
+
+@Suite struct PseudoTerminalTests {
+    @Test(arguments: [
+        Key("a"), Key("N"), Key("n", .alt), Key("n", [.alt, .shift]), Key("k", .control), Key(" ", .control),
+        Key(.enter), Key(.enter, .alt), Key(.tab), Key(.tab, .shift), Key(.backspace), Key(.backspace, .control),
+        Key(.escape), Key(.up), Key(.up, .alt), Key(.left, .control), Key(.home), Key(.end, .shift), Key(.delete),
+        Key(.pageDown, .control), Key(.insert), Key(.function(1)), Key(.function(3), .control), Key(.function(12)),
+    ])
+    func aKeyItTypesDecodesAsTheSameKey(key: Key) {
+        var decoder = InputDecoder()
+        var inputs: [Input] = []
+        decoder.decode(key.legacyBytes, into: &inputs)
+        decoder.flush(into: &inputs)
+        #expect(inputs.compactMap { if case .event(.key(let key)) = $0 { key } else { nil } } == [key])
+    }
+
+    @Test func runsAProgramThatReadsWhatItTypesAndDrawsWholeFrames() async throws {
+        // In the terminal's cooked mode, a line arrives at Enter and ⌃D ends the input.
+        let script = #"IFS= read -r line; printf '\033[?2026hyou typed %s\033[?2026l' "$line"; read -r line; exit 3"#
+        let terminal = try PseudoTerminal("/bin/sh", arguments: ["-c", script], size: Size(columns: 40, rows: 4))
+        try await terminal.type("hello")
+        try await terminal.press(.enter)
+        try await terminal.wait(for: "you typed hello")
+        #expect(try await terminal.quit(with: Key("d", .control)) >> 8 == 3)
+    }
+}
