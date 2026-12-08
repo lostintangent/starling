@@ -93,6 +93,11 @@ public final class TerminalImage: Hashable, Sendable {
     }
 }
 
+extension Diacritics {
+    /// The number each diacritic counts, for reading a placeholder's row and column back.
+    static let numbers: [UInt32: Int] = Dictionary(uniqueKeysWithValues: values.enumerated().map { ($1, $0) })
+}
+
 /// Base64, for the bytes of an image.
 enum Base64 {
     private static let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".utf8)

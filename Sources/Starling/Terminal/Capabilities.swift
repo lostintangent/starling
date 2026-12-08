@@ -16,7 +16,8 @@ public struct Capabilities: Hashable, Sendable {
     /// answers kitty's feature query says whether it draws placeholders. Of those that don't, Ghostty and kitty do,
     /// while iTerm2 before 3.7.10 and WezTerm accept a placeholder's image without drawing it.
     public let kittyGraphics: Bool
-    /// iTerm2's inline images, which iTerm2, WezTerm and VS Code draw.
+    /// iTerm2's inline images, which iTerm2 and WezTerm draw, and VS Code does with its images turned on, which
+    /// adds sixel to its DA1.
     public let inlineImages: Bool
     /// Sixel graphics, which DA1's attribute 4 announces.
     public let sixel: Bool
@@ -120,7 +121,8 @@ public struct Capabilities: Hashable, Sendable {
         self.init(synchronizedOutput: has(2026), graphemeClustering: has(2027), colorSchemeReports: has(2031),
                   inBandResize: has(2048), kittyKeyboard: keyboard,
                   kittyGraphics: graphics && (placeholders ?? isOne(of: "ghostty", "kitty")),
-                  inlineImages: isOne(of: "iterm", "wezterm", "vscode"), sixel: attributes.dropFirst().contains(4),
+                  inlineImages: isOne(of: "iterm", "wezterm") || isOne(of: "vscode") && attributes.dropFirst().contains(4),
+                  sixel: attributes.dropFirst().contains(4),
                   colorDepth: depth, name: name, foreground: foreground, background: background, colorScheme: scheme,
                   cellPixels: cellPixels)
     }

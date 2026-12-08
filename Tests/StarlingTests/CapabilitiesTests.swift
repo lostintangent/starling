@@ -49,8 +49,8 @@ import Testing
             "\u{1b}[?2026;2$y\u{1b}[?2027;0$y\u{1b}[?2031;0$y\u{1b}[?2048;0$y\u{1b}[?1;2c",
             ["TERM": "xterm-256color", "TERM_PROGRAM": "vscode", "TERM_PROGRAM_VERSION": "1.107.0",
              "COLORTERM": "truecolor"])
-        #expect(found == Capabilities(
-            synchronizedOutput: true, inlineImages: true, colorDepth: .truecolor, name: "vscode 1.107.0"))
+        // Its images are off, which leaves sixel out of its DA1.
+        #expect(found == Capabilities(synchronizedOutput: true, colorDepth: .truecolor, name: "vscode 1.107.0"))
     }
 
     @Test func ghostty() {

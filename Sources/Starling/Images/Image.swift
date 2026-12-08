@@ -1,6 +1,8 @@
-/// A picture in a box of cells. Where the terminal draws kitty graphics, it's drawn with Unicode placeholders, so it's
-/// ordinary cells that scroll, clip and diff like text, and under a fade or a dim it shows the variant `faded` makes
-/// for its opacity, since a terminal can't mix an image's colors itself. Everywhere else it's a half-block thumbnail.
+/// A picture in a box of cells. Where the terminal draws kitty graphics or iTerm2's inline images, it's drawn with
+/// Unicode placeholders, so it's ordinary cells that scroll, clip and diff like text, and under a fade or a dim it
+/// shows the variant `faded` makes for its opacity, since a terminal can't mix an image's colors itself. With inline
+/// images, the renderer draws the part of the image its placeholders show over them. Everywhere else it's a
+/// half-block thumbnail.
 public struct Image: View, Primitive {
     public var body: Never { fatalError() }
 
@@ -16,7 +18,8 @@ public struct Image: View, Primitive {
 
     // Reading the capabilities while the node is evaluated keeps how it draws with it.
     func children(of node: Node, into children: inout [ChildView]) {
-        node.cache = ImageState(usesPlaceholders: EnvironmentValues.current.capabilities.kittyGraphics)
+        let capabilities = EnvironmentValues.current.capabilities
+        node.cache = ImageState(usesPlaceholders: capabilities.kittyGraphics || capabilities.inlineImages)
     }
 
     func draw(_ node: Node, in region: Region) {

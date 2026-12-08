@@ -35,14 +35,29 @@ public final class Buffer {
 
     /// The ids of the images whose placeholders some cell shows.
     func shownImages() -> Set<UInt32> {
-        let ids: [UInt32?] = styles.map { style in
+        let ids = imageIDs()
+        var shown: Set<UInt32> = []
+        for cell in cells { if let id = ids[Int(cell.style)] { shown.insert(id) } }
+        return shown
+    }
+
+    /// For each style, the id of the image whose placeholders it draws, or nil for a style that draws none.
+    func imageIDs() -> [UInt32?] {
+        styles.map { style in
             guard style.attributes.contains(.placeholder), case .rgb(let red, let green, let blue) = style.foreground
             else { return nil }
             return UInt32(red) << 16 | UInt32(green) << 8 | UInt32(blue)
         }
-        var shown: Set<UInt32> = []
-        for cell in cells { if let id = ids[Int(cell.style)] { shown.insert(id) } }
-        return shown
+    }
+
+    /// The row and column of its image that a placeholder cell shows, from its diacritics.
+    func placeholderPosition(of cell: Cell) -> Point? {
+        guard cell.glyph.isInterned else { return nil }
+        let scalars = graphemes[cell.glyph.index].unicodeScalars.dropFirst()
+        guard let row = scalars.first.flatMap({ Diacritics.numbers[$0.value] }),
+              let column = scalars.dropFirst().first.flatMap({ Diacritics.numbers[$0.value] })
+        else { return nil }
+        return Point(column: column, row: row)
     }
 
     /// Makes every cell blank in the terminal's own colors.

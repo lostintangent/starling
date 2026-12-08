@@ -9,12 +9,7 @@ enum HalfBlocks {
     /// when the bytes aren't an image ImageIO reads.
     static func pixels(of data: [UInt8], size: Size) -> [UInt32]? {
         let width = size.columns, height = size.rows * 2
-        guard width > 0, height > 0,
-              let source = data.withUnsafeBytes({ bytes in
-                  CFDataCreate(nil, bytes.bindMemory(to: UInt8.self).baseAddress, data.count)
-              }).flatMap({ CGImageSourceCreateWithData($0, nil) }),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else { return nil }
+        guard width > 0, height > 0, let image = InlineImages.decode(data) else { return nil }
         var pixels = [UInt32](repeating: 0, count: width * height)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
             guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,

@@ -31,7 +31,8 @@ public final class TestHost {
         tree.wallClockAtZero = wallClock
         terminal = TestTerminal(size: size)
         terminal.read(Array("\u{1b}[?7l".utf8))
-        renderer = Renderer(colorDepth: capabilities.colorDepth, synchronizedOutput: true)
+        renderer = Renderer(capabilities: capabilities)
+        renderer.synchronizedOutput = true
         environment.quit = EnvironmentValues.Action { [unowned self] in didQuit = true }
         update()
     }

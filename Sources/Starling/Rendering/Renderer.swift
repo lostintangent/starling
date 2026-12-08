@@ -8,6 +8,9 @@ public struct Renderer {
     }
     /// Whether the terminal holds a frame until it's whole, with mode 2026.
     public var synchronizedOutput: Bool
+    /// Whether images draw with iTerm2's inline images, over their placeholders' cells, rather than with the
+    /// placeholder characters kitty's graphics protocol draws.
+    public var inlineImages: Bool
 
     /// The cells the terminal shows, as the buffer numbers them.
     private var front: [Cell] = []
@@ -35,13 +38,15 @@ public struct Renderer {
     /// The shape the terminal last drew its cursor in.
     private var shape: Cursor.Shape?
 
-    public init(colorDepth: ColorDepth = .truecolor, synchronizedOutput: Bool = true) {
+    public init(colorDepth: ColorDepth = .truecolor, synchronizedOutput: Bool = true, inlineImages: Bool = false) {
         self.colorDepth = colorDepth
         self.synchronizedOutput = synchronizedOutput
+        self.inlineImages = inlineImages
     }
 
     public init(capabilities: Capabilities) {
-        self.init(colorDepth: capabilities.colorDepth, synchronizedOutput: capabilities.synchronizedOutput)
+        self.init(colorDepth: capabilities.colorDepth, synchronizedOutput: capabilities.synchronizedOutput,
+                  inlineImages: capabilities.inlineImages && !capabilities.kittyGraphics)
     }
 
     /// Forgets what the terminal shows, so the next frame clears the screen and draws every cell, and sends again
@@ -73,7 +78,11 @@ public struct Renderer {
             sequences = []
         }
         let columns = size.columns
-        if !buffer.images.isEmpty { sendImages(of: buffer, start: start, into: &output) }
+        if inlineImages {
+            drawInlineImages(of: buffer, start: start, into: &output)
+        } else if !buffer.images.isEmpty {
+            sendImages(of: buffer, start: start, into: &output)
+        }
         buffer.cells.withUnsafeBufferPointer { cells in
             for row in 0..<size.rows where buffer.dirtyRows[row] {
                 buffer.dirtyRows[row] = false
@@ -137,6 +146,82 @@ public struct Renderer {
             output.append(contentsOf: image.transmission)
             if storedImages[image.id] == nil { storedBytes += image.storedBytes }
             storedImages[image.id] = StoredImage(bytes: image.storedBytes, lastDrawn: frames, isSent: true)
+        }
+    }
+
+    /// Draws each image whose placeholder cells changed as an inline image over the part of it that cells show, at
+    /// that part's top left, and never writes the placeholder characters themselves. The cells within that part
+    /// that show something else are written again after it, and another image among them is drawn again too.
+    private mutating func drawInlineImages(of buffer: Buffer, start: Int, into output: inout [UInt8]) {
+        var drawn: [UInt32: TerminalImage] = [:]
+        for image in buffer.images { drawn[image.id] = image }
+        buffer.images.removeAll(keepingCapacity: true)
+        let ids = buffer.imageIDs()
+        guard ids.contains(where: { $0 != nil }) else { return }
+        let size = buffer.size
+        let columns = size.columns
+        buffer.cells.withUnsafeBufferPointer { cells in
+            // Each image to draw, by its id and where its top left falls, which may be off the screen.
+            var pending: [Placement] = []
+            var placed: Set<Placement> = []
+            var changed: [Int] = []
+            func placement(at index: Int) -> Placement? {
+                let cell = cells[index]
+                guard let id = ids[Int(cell.style)], let position = buffer.placeholderPosition(of: cell) else { return nil }
+                return Placement(id: id, origin: Point(column: index % columns - position.column,
+                                                       row: index / columns - position.row))
+            }
+            for row in 0..<size.rows where buffer.dirtyRows[row] {
+                for index in row * columns..<(row + 1) * columns where cells[index] != front[index] {
+                    guard let found = placement(at: index) else { continue }
+                    changed.append(index)
+                    if placed.insert(found).inserted { pending.append(found) }
+                }
+            }
+            var next = 0
+            while next < pending.count {
+                let placing = pending[next]
+                next += 1
+                guard let image = drawn[placing.id] else { continue }
+                let origin = placing.origin
+                // The part of the image its own cells show.
+                var part: Rect?
+                let bounds = Rect(origin: origin, size: image.size).intersection(buffer.bounds)
+                for row in bounds.minRow..<max(bounds.minRow, bounds.maxRow) {
+                    for column in bounds.minColumn..<bounds.maxColumn {
+                        guard placement(at: row * columns + column) == placing else { continue }
+                        let cell = Rect(column: column, row: row, columns: 1, rows: 1)
+                        part = part.map { Rect(column: min($0.minColumn, column), row: min($0.minRow, row),
+                                               columns: max($0.maxColumn, column + 1) - min($0.minColumn, column),
+                                               rows: max($0.maxRow, row + 1) - min($0.minRow, row)) } ?? cell
+                    }
+                }
+                guard let part, let bytes = image.inlineImage(showing: Rect(
+                    column: part.minColumn - origin.column, row: part.minRow - origin.row,
+                    columns: part.size.columns, rows: part.size.rows))
+                else { continue }
+                if output.count == start { beginFrame(&output) }
+                move(to: part.origin, in: cells, columns: columns, into: &output)
+                setPen(cells[part.minRow * columns + part.minColumn].style, of: buffer, into: &output)
+                output.append(contentsOf: bytes)
+                position = nil
+                for row in part.minRow..<part.maxRow {
+                    for column in part.minColumn..<part.maxColumn {
+                        let index = row * columns + column
+                        if let shown = placement(at: index) {
+                            if shown == placing {
+                                front[index] = cells[index]
+                            } else if placed.insert(shown).inserted {
+                                pending.append(shown)
+                            }
+                        } else {
+                            front[index] = Cell(glyph: .unknown, style: 0)
+                            buffer.dirtyRows[row] = true
+                        }
+                    }
+                }
+            }
+            for index in changed { front[index] = cells[index] }
         }
     }
 
@@ -366,4 +451,10 @@ private struct StoredImage {
     var lastDrawn: Int
     /// Whether the terminal surely has it, which an invalidation leaves unknown until the image is sent again.
     var isSent: Bool
+}
+
+/// An image placed by its placeholders: its id, and where its top left falls.
+private struct Placement: Hashable {
+    var id: UInt32
+    var origin: Point
 }

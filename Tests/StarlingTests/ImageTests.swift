@@ -98,18 +98,70 @@ import StarlingTesting
         #expect([a, b, c].allSatisfy { fifth.contains(sends($0)) } && !fifth.contains("a=d"))
     }
 
-    @Test func withoutKittyGraphicsAnImageIsHalfBlocks() throws {
-        // Two cells: red over green on the left, and blue over nothing on the right.
-        let pixels: [UInt32] = [0xff00_00ff, 0xffff_0000, 0xff00_ff00, 0x0000_0000]
-        let context = try #require(CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8,
-                                             space: CGColorSpaceCreateDeviceRGB(),
+    /// A PNG of `pixels`, row after row, each red, green, blue and alpha from its low byte up.
+    private func png(width: Int, height: Int, _ pixels: [UInt32]) throws -> [UInt8] {
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                             bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        pixels.withUnsafeBytes { context.data!.copyMemory(from: $0.baseAddress!, byteCount: 16) }
+        pixels.withUnsafeBytes { context.data!.copyMemory(from: $0.baseAddress!, byteCount: pixels.count * 4) }
         let data = NSMutableData()
         let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
         CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
         #expect(CGImageDestinationFinalize(destination))
-        let image = TerminalImage(png: [UInt8](data as Data), size: Size(columns: 2, rows: 1))
+        return [UInt8](data as Data)
+    }
+
+    @Test func withInlineImagesTheRendererDrawsThePartOfAnImageItsCellsShow() throws {
+        // Two cells by two, each a pixel wide and two high: red above and blue below.
+        let (red, blue): (UInt32, UInt32) = (0xff00_00ff, 0xffff_0000)
+        let png = try png(width: 2, height: 4, [red, red, red, red, blue, blue, blue, blue])
+        let image = TerminalImage(png: png, size: Size(columns: 2, rows: 2))
+        let buffer = Buffer(size: Size(columns: 4, rows: 3))
+        var renderer = Renderer(synchronizedOutput: false, inlineImages: true)
+        func show(at origin: Point) {
+            buffer.images.insert(image)
+            for row in 0..<2 {
+                for column in 0..<2 {
+                    buffer.draw(image.placeholder(row: row, column: column),
+                                at: Point(column: origin.column + column, row: origin.row + row),
+                                style: Style(foreground: image.color, attributes: .placeholder))
+                }
+            }
+        }
+        func frame() -> String {
+            var output: [UInt8] = []
+            renderer.render(buffer, into: &output)
+            return String(decoding: output, as: UTF8.self)
+        }
+        func inlineImage(in text: String) throws -> (header: Substring, png: [UInt8], after: Substring) {
+            let start = try #require(text.range(of: "\u{1b}]1337;File="))
+            let colon = try #require(text[start.upperBound...].firstIndex(of: ":"))
+            let end = try #require(text[colon...].firstIndex(of: "\u{7}"))
+            let data = try #require(Data(base64Encoded: String(text[text.index(after: colon)..<end])))
+            return (text[start.upperBound..<colon], [UInt8](data), text[text.index(after: end)...])
+        }
+
+        // The whole image goes at its top left, and text over one of its cells is written after it.
+        show(at: Point(column: 1, row: 1))
+        buffer.draw("x", at: Point(column: 2, row: 1))
+        let first = frame()
+        let whole = try inlineImage(in: first)
+        #expect(first.contains("\u{1b}[2;2H"))
+        #expect(whole.header == "inline=1;size=\(png.count);width=2;height=2;preserveAspectRatio=0;doNotMoveCursor=1")
+        #expect(whole.png == png && whole.after.contains("x"))
+        #expect(!first.unicodeScalars.contains { $0.value == 0x10eeee })
+        // Scrolled up a row, only its blue half shows, cropped to a PNG of its own.
+        buffer.clear()
+        show(at: Point(column: 1, row: -1))
+        let part = try inlineImage(in: frame())
+        #expect(part.header.contains(";width=2;height=1;"))
+        #expect(HalfBlocks.pixels(of: part.png, size: Size(columns: 2, rows: 1)) == [blue, blue, blue, blue])
+    }
+
+    @Test func withoutKittyGraphicsAnImageIsHalfBlocks() throws {
+        // Two cells: red over green on the left, and blue over nothing on the right.
+        let image = TerminalImage(png: try png(width: 2, height: 2, [0xff00_00ff, 0xffff_0000, 0xff00_ff00, 0x0000_0000]),
+                                  size: Size(columns: 2, rows: 1))
         let host = TestHost(size: Size(columns: 4, rows: 1)) { Image(image) }
         #expect(host.screen == "▀▀")
         #expect(host.terminal.style(at: .zero).foreground == .rgb(255, 0, 0))
