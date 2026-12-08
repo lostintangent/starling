@@ -14,6 +14,20 @@ public struct Key: Hashable, Sendable {
         self.init(.character(character), modifiers)
     }
 
+    public static let enter = Key(.enter)
+    public static let tab = Key(.tab)
+    public static let backspace = Key(.backspace)
+    public static let escape = Key(.escape)
+    public static let up = Key(.up)
+    public static let down = Key(.down)
+    public static let left = Key(.left)
+    public static let right = Key(.right)
+    public static let home = Key(.home)
+    public static let end = Key(.end)
+    public static let pageUp = Key(.pageUp)
+    public static let pageDown = Key(.pageDown)
+    public static let delete = Key(.delete)
+
     public enum Code: Hashable, Sendable {
         case character(Character)
         case enter, tab, backspace, escape

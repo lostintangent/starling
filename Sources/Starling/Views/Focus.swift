@@ -44,6 +44,12 @@ public enum KeyPress {
     }
 }
 
+/// Whether a `.focused` view had the keyboard when it was last evaluated.
+final class FocusState {
+    let isFocused: Bool
+    init(isFocused: Bool) { self.isFocused = isFocused }
+}
+
 /// A view that may take the keyboard.
 @MainActor
 protocol FocusTarget {
@@ -89,6 +95,16 @@ struct Focused<Value: Hashable, Content: View>: View, TransparentModifier, Focus
 
     var isFocused: Bool { focus.current == value }
 
+    // Reading the focus while the node is evaluated tracks it, so the views inside learn when they gain or lose it.
+    func children(of node: Node, into children: inout [ChildView]) {
+        node.cache = FocusState(isFocused: isFocused)
+        collect(content, at: [], into: &children)
+    }
+
+    func inherit(_ inherited: inout Inherited, from node: Node) {
+        if (node.cache as? FocusState)?.isFocused == true { inherited.hasFocus = true }
+    }
+
     func mount(_ node: Node, in tree: ViewTree) { tree.focusTargets.insert(node.id) }
     func unmount(_ node: Node, from tree: ViewTree) { tree.focusTargets.remove(node.id) }
 }
@@ -114,12 +130,12 @@ struct TapHandler<Content: View>: View, TransparentModifier, InputHandler {
 extension ViewTree {
     /// Sends a key to the focused view, then its ancestors, until one handles it.
     package func handle(_ key: Key) -> Bool {
-        bubble(from: focusedNode()) { $0.handle(key, node: $1, tree: self) }
+        route { $0.handle(key, node: $1, tree: self) }
     }
 
     /// Sends pasted text to the focused view, then its ancestors.
     package func handle(paste text: String) -> Bool {
-        bubble(from: focusedNode()) { $0.handle(paste: text, node: $1, tree: self) }
+        route { $0.handle(paste: text, node: $1, tree: self) }
     }
 
     /// Sends the mouse to the topmost view under it, then its ancestors.
@@ -136,15 +152,20 @@ extension ViewTree {
         return false
     }
 
-    /// The deepest view inside the focused one along a single line of descent, such as a text editor inside its
-    /// `.focused` modifier, or the root when nothing has focus.
-    private func focusedNode() -> Node? {
+    /// Sends input to the focused view: first down through the views it wraps one inside another, outermost first,
+    /// so a handler between `.focused` and a text editor sees a key before the editor does, then up through its
+    /// ancestors.
+    private func route(_ handle: (any InputHandler, Node) -> KeyPress.Result) -> Bool {
         let focused = focusTargets.compactMap { nodes[$0] }
             .filter { ($0.view as? any FocusTarget)?.isFocused ?? false }
             .max { $0.depth < $1.depth }
-        var node = focused ?? root
-        while node?.children.count == 1 { node = node?.children[0] }
-        return node
+        guard let target = focused ?? root else { return false }
+        var node: Node? = target
+        while let next = node {
+            if let handler = next.view as? any InputHandler, handle(handler, next) == .handled { return true }
+            node = next.children.count == 1 ? next.children[0] : nil
+        }
+        return bubble(from: target.parent, handle)
     }
 
     private func node(at point: Point, in node: Node) -> Node? {

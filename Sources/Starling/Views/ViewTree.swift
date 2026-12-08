@@ -60,6 +60,8 @@ package final class ViewTree {
             let invalid = nodes.values.filter(\.isInvalid).sorted { $0.depth < $1.depth }
             guard !invalid.isEmpty || root.needsLayout else { break }
             for node in invalid where node.isInvalid && nodes[node.id] === node {
+                // A primitive draws what it read, so it draws again. A composite's children say what changed.
+                if node.primitive != nil, node.isPlaced { damage(node.frame) }
                 evaluate(node, fresh: false)
             }
             if root.needsLayout {
@@ -163,7 +165,7 @@ package final class ViewTree {
 
     private func reconcile(_ node: Node, with views: [ChildView]) {
         var inherited = node.inherited
-        node.primitive?.inherit(&inherited)
+        node.primitive?.inherit(&inherited, from: node)
         var old: [[IdentityPart]: Node] = [:]
         for child in node.children where old.updateValue(child, forKey: child.identity) != nil {
             // Only the first child with an identity is kept, so the others go.
@@ -215,6 +217,10 @@ package final class ViewTree {
 
     private func unmount(_ node: Node) {
         if node.isPlaced { damage(node.frame) }
+        if buffer.cursorOwner == node.id {
+            buffer.cursor = nil
+            buffer.cursorOwner = nil
+        }
         node.primitive?.unmount(node, from: self)
         nodes[node.id] = nil
         node.isTracked = false
@@ -302,7 +308,7 @@ package final class ViewTree {
         guard !visible.isEmpty else { return }
         node.primitive?.draw(node, in: Region(buffer: buffer, bounds: node.frame, clip: visible,
                                               style: node.inherited.style, opacity: node.inherited.opacity,
-                                              ink: ink, paper: paper))
+                                              ink: ink, paper: paper, node: node.id))
         for child in node.children { draw(child, clip: visible) }
     }
 

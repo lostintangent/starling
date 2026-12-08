@@ -68,11 +68,13 @@ struct Inherited: Equatable {
     var shimmer: Shimmer?
     /// Whether the mouse passes over the node, as it does over what a drawer dims.
     var isInert = false
+    /// Whether the node is inside the view that has the keyboard.
+    var hasFocus = false
 
     static func == (lhs: Inherited, rhs: Inherited) -> Bool {
         lhs.style == rhs.style && lhs.lineLimit == rhs.lineLimit && lhs.truncationMode == rhs.truncationMode
             && lhs.axis == rhs.axis && lhs.scrollPosition === rhs.scrollPosition && lhs.opacity == rhs.opacity
-            && lhs.shimmer == rhs.shimmer && lhs.isInert == rhs.isInert
+            && lhs.shimmer == rhs.shimmer && lhs.isInert == rhs.isInert && lhs.hasFocus == rhs.hasFocus
     }
 }
 
@@ -85,6 +87,8 @@ protocol Primitive: View where Body == Never {
     func children(of node: Node, into children: inout [ChildView])
     /// Changes what this node's children inherit.
     func inherit(_ inherited: inout Inherited)
+    /// Changes what this node's children inherit, for a primitive that keeps what it passes down on its node.
+    func inherit(_ inherited: inout Inherited, from node: Node)
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size
     /// Places the node's children within its bounds.
     func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree)
@@ -101,6 +105,7 @@ extension Primitive {
     func children(into children: inout [ChildView]) {}
     func children(of node: Node, into children: inout [ChildView]) { self.children(into: &children) }
     func inherit(_ inherited: inout Inherited) {}
+    func inherit(_ inherited: inout Inherited, from node: Node) { inherit(&inherited) }
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
         var size = Size.zero

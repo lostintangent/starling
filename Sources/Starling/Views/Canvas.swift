@@ -29,6 +29,8 @@ public struct Region {
     /// The terminal's own ink and fill, which a color mixes with when the terminal's own is all that's known.
     let ink: (UInt8, UInt8, UInt8)
     let paper: (UInt8, UInt8, UInt8)
+    /// The node drawing, which owns the cursor it places.
+    let node: Int
 
     public var size: Size { bounds.size }
 
@@ -46,10 +48,19 @@ public struct Region {
         buffer.fill(rect.intersection(clip), style: faded(style))
     }
 
-    /// Places the terminal's cursor in the region, as a text field does.
+    /// Places the terminal's cursor in the region, as a text field does. It stays until the view hides it or goes.
     public func showCursor(at point: Point, shape: Cursor.Shape = .bar) {
         let position = Point(column: bounds.minColumn + point.column, row: bounds.minRow + point.row)
-        if clip.contains(position) { buffer.cursor = Cursor(position: position, shape: shape) }
+        guard Rect(origin: bounds.origin, size: bounds.size).contains(position) else { return hideCursor() }
+        buffer.cursor = Cursor(position: position, shape: shape)
+        buffer.cursorOwner = node
+    }
+
+    /// Hides the terminal's cursor if this view placed it.
+    public func hideCursor() {
+        guard buffer.cursorOwner == node else { return }
+        buffer.cursor = nil
+        buffer.cursorOwner = nil
     }
 
     /// `color` mixed toward `other` by `amount`, where 0 keeps it and 1 is the other, with the terminal's own colors

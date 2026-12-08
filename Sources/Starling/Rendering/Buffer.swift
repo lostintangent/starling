@@ -5,6 +5,8 @@ public final class Buffer {
     public private(set) var size: Size
     /// Where the terminal shows its cursor once the frame is drawn, or nil to hide it.
     public var cursor: Cursor?
+    /// The node that placed the cursor, which hides it when it goes.
+    var cursorOwner: Int?
 
     var cells: [Cell]
     private(set) var styles: [Style] = [.plain]
