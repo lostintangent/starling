@@ -24,7 +24,7 @@ public struct Capabilities: Hashable, Sendable {
     /// The terminal's own foreground and background, from OSC 10 and 11.
     public let foreground: Color?
     public let background: Color?
-    /// Light or dark, as the terminal reports it, or else as its background is.
+    /// Light or dark, as the terminal's background is, or else as the terminal reports it.
     public let colorScheme: ColorScheme?
     /// A cell's size in pixels, the width and the height, for images made to fit cells.
     public let cellPixels: Size?
@@ -106,7 +106,9 @@ public struct Capabilities: Hashable, Sendable {
             depth = .ansi
         }
 
-        let scheme = reported ?? background.map(ColorScheme.init(background:))
+        // The background is what a person sees, so it decides light or dark when it's known. Ghostty answers the
+        // scheme query with the Mac's appearance, which needn't match its own theme.
+        let scheme = background.map(ColorScheme.init(background:)) ?? reported
 
         self.init(synchronizedOutput: has(2026), graphemeClustering: has(2027), colorSchemeReports: has(2031),
                   inBandResize: has(2048), kittyKeyboard: keyboard, kittyGraphics: graphics,

@@ -67,6 +67,15 @@ import StarlingTesting
         #expect(host.nextDeadline == nil)
     }
 
+    @Test func aRowCanChooseBetweenViews() {
+        let host = TestHost(size: Size(columns: 12, rows: 3)) {
+            List(1...3, id: \.self) { number in
+                if number.isMultiple(of: 2) { Text("even \(number)") } else { Text("odd \(number)").bold() }
+            }
+        }
+        #expect(host.screen == "odd 1\neven 2\nodd 3")
+    }
+
     @Test func rowsOfSeveralLinesScrollByLine() {
         let host = TestHost(size: Size(columns: 6, rows: 3)) {
             List { Text("one two three"); Text("four"); Text("five six") }

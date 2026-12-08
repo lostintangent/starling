@@ -130,15 +130,13 @@ final class FrameLoop {
                 tree.environment.cellPixels = pixels
             }
         case .colorScheme(let scheme):
-            tree.environment.colorScheme = scheme
+            // The terminal's new colors follow, and its background decides once it's known.
+            if tree.environment.background == nil { tree.environment.colorScheme = scheme }
         case .colors(let foreground, let background):
             if let foreground { tree.environment.foreground = foreground }
             if let background {
                 tree.environment.background = background
-                // Without the terminal's own word for light or dark, the background says which.
-                if !terminal.capabilities.colorSchemeReports {
-                    tree.environment.colorScheme = ColorScheme(background: background)
-                }
+                tree.environment.colorScheme = ColorScheme(background: background)
             }
         case .resume:
             renderer.invalidate()
