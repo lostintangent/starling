@@ -1,8 +1,10 @@
 import Testing
 @testable import Starling
 
-/// Each terminal's answers to the probe, as it sent them, with its environment. Terminal.app's and tmux's were
-/// captured on macOS 27, tmux running inside Terminal.app. VS Code's are xterm.js 6.0's, which its terminal runs.
+/// Each terminal's answers to the probe, with its environment. Terminal.app's and tmux's were captured on macOS 27,
+/// tmux running inside Terminal.app, and VS Code's are xterm.js 6.0's, which its terminal runs. Ghostty's, kitty's,
+/// iTerm2's and WezTerm's are read from their sources at Ghostty 1.4.0, kitty 0.51.1, iTerm2 3.6.11 and WezTerm's
+/// main branch, in their default configurations.
 @Suite struct CapabilitiesTests {
     private func capabilities(_ replies: String, _ environment: [String: String]) -> Capabilities {
         var decoder = InputDecoder()
@@ -49,6 +51,57 @@ import Testing
              "COLORTERM": "truecolor"])
         #expect(found == Capabilities(
             synchronizedOutput: true, inlineImages: true, colorDepth: .truecolor, name: "vscode 1.107.0"))
+    }
+
+    @Test func ghostty() {
+        let found = capabilities(
+            "\u{1b}[?2026;2$y\u{1b}[?2027;1$y\u{1b}[?2031;2$y\u{1b}[?2048;2$y\u{1b}[?0u\u{1b}_Gi=31;OK\u{1b}\\"
+                + "\u{1b}P>|ghostty 1.4.0\u{1b}\\\u{1b}]10;rgb:ffff/ffff/ffff\u{1b}\\\u{1b}]11;rgb:2828/2c2c/3434\u{1b}\\"
+                + "\u{1b}[?997;1n\u{1b}[?62;22;52c",
+            ["TERM": "xterm-ghostty", "TERM_PROGRAM": "ghostty", "TERM_PROGRAM_VERSION": "1.4.0", "COLORTERM": "truecolor"])
+        #expect(found == Capabilities(
+            synchronizedOutput: true, graphemeClustering: true, colorSchemeReports: true, inBandResize: true,
+            kittyKeyboard: true, kittyGraphics: true, colorDepth: .truecolor, name: "ghostty 1.4.0",
+            foreground: .rgb(255, 255, 255), background: .rgb(40, 44, 52), colorScheme: .dark))
+    }
+
+    @Test func kitty() {
+        let found = capabilities(
+            "\u{1b}[?2026;2$y\u{1b}[?2027;0$y\u{1b}[?2031;2$y\u{1b}[?2048;2$y\u{1b}[?0u\u{1b}_Gi=31;OK\u{1b}\\"
+                + "\u{1b}P>|kitty(0.51.1)\u{1b}\\\u{1b}]10;rgb:dddd/dddd/dddd\u{1b}\\\u{1b}]11;rgb:0000/0000/0000\u{1b}\\"
+                + "\u{1b}[?997;1n\u{1b}[?62;52;c",
+            ["TERM": "xterm-kitty", "COLORTERM": "truecolor"])
+        #expect(found == Capabilities(
+            synchronizedOutput: true, colorSchemeReports: true, inBandResize: true, kittyKeyboard: true,
+            kittyGraphics: true, colorDepth: .truecolor, name: "kitty(0.51.1)", foreground: .rgb(221, 221, 221),
+            background: .rgb(0, 0, 0), colorScheme: .dark))
+    }
+
+    @Test func iTerm2() {
+        // iTerm2 calls modes it doesn't know permanently reset, and 3.6 doesn't answer the color scheme query.
+        let found = capabilities(
+            "\u{1b}[?2026;2$y\u{1b}[?2027;4$y\u{1b}[?2031;2$y\u{1b}[?2048;2$y\u{1b}[?0u\u{1b}_Gi=31;OK\u{1b}\\"
+                + "\u{1b}P>|iTerm2 3.6.11\u{1b}\\\u{1b}]10;rgb:bbbb/bbbb/bbbb\u{1b}\\\u{1b}]11;rgb:0000/0000/0000\u{1b}\\"
+                + "\u{1b}[?64;1;2;4;6;17;18;21;22;52c",
+            ["TERM": "xterm-256color", "TERM_PROGRAM": "iTerm.app", "TERM_PROGRAM_VERSION": "3.6.11",
+             "COLORTERM": "truecolor"])
+        #expect(found == Capabilities(
+            synchronizedOutput: true, colorSchemeReports: true, inBandResize: true, kittyKeyboard: true,
+            kittyGraphics: true, inlineImages: true, sixel: true, colorDepth: .truecolor, name: "iTerm2 3.6.11",
+            foreground: .rgb(187, 187, 187), background: .rgb(0, 0, 0), colorScheme: .dark))
+    }
+
+    @Test func wezTerm() {
+        // WezTerm answers the kitty keyboard query only when its config turns the protocol on.
+        let found = capabilities(
+            "\u{1b}[?2026;2$y\u{1b}[?2027;3$y\u{1b}[?2031;0$y\u{1b}[?2048;0$y\u{1b}_Gi=31;OK\u{1b}\\"
+                + "\u{1b}P>|WezTerm 20240203-110809-5046fc22\u{1b}\\\u{1b}]10;rgb:b2b2/b2b2/b2b2\u{1b}\\"
+                + "\u{1b}]11;rgb:0000/0000/0000\u{1b}\\\u{1b}[?65;4;6;18;22;52c",
+            ["TERM": "xterm-256color", "TERM_PROGRAM": "WezTerm", "TERM_PROGRAM_VERSION": "20240203-110809-5046fc22"])
+        #expect(found == Capabilities(
+            synchronizedOutput: true, graphemeClustering: true, kittyGraphics: true, inlineImages: true, sixel: true,
+            colorDepth: .truecolor, name: "WezTerm 20240203-110809-5046fc22", foreground: .rgb(178, 178, 178),
+            background: .rgb(0, 0, 0), colorScheme: .dark))
     }
 
     @Test func aTerminalThatAnswersOnlyDA1GetsTheLeast() {

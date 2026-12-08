@@ -79,7 +79,7 @@ public enum ColumnWidth {
         return endsWithJoiner ? max(cellWidth, width) : nil
     }
 
-    /// A C0 or C1 control, or delete, which a canvas never prints.
+    /// A C0 or C1 control, or delete, which a buffer never prints.
     static func isControl(_ scalar: UInt32) -> Bool {
         scalar < 0x20 || scalar &- 0x7f < 0x21
     }

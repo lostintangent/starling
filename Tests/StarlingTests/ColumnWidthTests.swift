@@ -11,7 +11,7 @@ import Testing
         ("😀", 2), ("🫠", 2), ("👍🏽", 2), ("👩\u{200d}💻", 2), ("👨\u{200d}👩\u{200d}👧\u{200d}👦", 2), ("🇺🇸", 2),
         // A lone regional indicator is narrow until it pairs, and a lone skin tone is wide.
         ("🇺", 1), ("🏽", 2),
-        // Controls take no columns, so a canvas never prints them.
+        // Controls take no columns, so a buffer never prints them.
         ("\u{1b}", 0), ("\t", 0), ("\r\n", 0), ("\u{85}", 0),
     ] as [(Character, Int)])
     func characterTakesItsColumns(character: Character, columns: Int) {

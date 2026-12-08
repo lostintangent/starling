@@ -1,6 +1,6 @@
 import Starling
 
-/// A terminal that reads back what a renderer writes, so a test can render any canvas at any size and compare the
+/// A terminal that reads back what a renderer writes, so a test can render any buffer at any size and compare the
 /// cells a terminal would show. It understands what Starling writes: text, cursor moves, erasing, SGR, OSC 8 links
 /// and the modes, and it places each character in the cells its column width says, as a terminal with grapheme
 /// clustering does.
@@ -79,15 +79,15 @@ public struct TestTerminal {
         }.joined(separator: "\n")
     }
 
-    /// The first cell where this terminal shows something other than `canvas`, or nil when they look the same. A
+    /// The first cell where this terminal shows something other than `buffer`, or nil when they look the same. A
     /// blank's style counts only for what shows on a blank.
-    public func firstDifference(from canvas: Canvas) -> Point? {
-        guard canvas.size == size else { return .zero }
+    public func firstDifference(from buffer: Buffer) -> Point? {
+        guard buffer.size == size else { return .zero }
         for row in 0..<size.rows {
             for column in 0..<size.columns {
                 let point = Point(column: column, row: row)
                 let mine = cells[row * size.columns + column]
-                let theirs = TestCell(character: canvas.character(at: point), width: 1, style: canvas.style(at: point))
+                let theirs = TestCell(character: buffer.character(at: point), width: 1, style: buffer.style(at: point))
                 if mine.character != theirs.character || mine.visibleStyle != theirs.visibleStyle { return point }
             }
         }

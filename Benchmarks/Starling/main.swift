@@ -4,7 +4,8 @@ import Starling
 // StarlingBench measures the framework alone: widths, wrapping, and building, diffing and writing a frame. Run it
 // with `scripts/bench.sh StarlingBench`, or `swift run -c release StarlingBench [--report FILE]`.
 
-/// What a benchmark measured: the number its bar judges, which is the 99th percentile of its samples, and more.
+/// What a benchmark measured. Its value, which the bar judges, is the 99th percentile of the thread's CPU time, since
+/// wall time counts whatever else the Mac is running. Wall time's median and 99th percentile stand beside it.
 struct Measurement: Encodable {
     let name: String
     let unit: String
@@ -12,9 +13,18 @@ struct Measurement: Encodable {
     let bar: Double?
     let median: Double
     let maximum: Double
+    let wallMedian: Double
+    let wallP99: Double
     let samples: Int
     /// The bytes each frame writes, where the measurement renders one.
     let bytes: Int?
+}
+
+/// The CPU time this thread has used, in seconds.
+func threadTime() -> Double {
+    var time = timespec()
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time)
+    return Double(time.tv_sec) + Double(time.tv_nsec) / 1e9
 }
 
 /// Times `body` for `samples` runs after a few to warm up, in `unit`, and divides each time by `per`.
@@ -22,21 +32,28 @@ func measure(_ name: String, unit: String = "ms", bar: Double? = nil, samples: I
              per divisor: Double = 1, _ body: () -> Void) -> Measurement {
     for _ in 0..<20 { body() }
     let clock = ContinuousClock()
-    var times: [Double] = []
+    let scale = (unit == "ms" ? 1e3 : 1e6) / divisor
+    var times: [Double] = [], walls: [Double] = []
     times.reserveCapacity(samples)
+    walls.reserveCapacity(samples)
     for _ in 0..<samples {
+        let start = threadTime()
         let elapsed = clock.measure(body)
-        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
-        times.append((unit == "ms" ? seconds * 1e3 : seconds * 1e6) / divisor)
+        times.append((threadTime() - start) * scale)
+        walls.append((Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18) * scale)
     }
     times.sort()
-    let measurement = Measurement(name: name, unit: unit, value: times[min(times.count - 1, times.count * 99 / 100)],
-                                  bar: bar, median: times[times.count / 2], maximum: times.last!, samples: samples,
-                                  bytes: bytes)
+    walls.sort()
+    let p99 = min(samples - 1, samples * 99 / 100)
+    let measurement = Measurement(name: name, unit: unit, value: times[p99], bar: bar, median: times[samples / 2],
+                                  maximum: times.last!, wallMedian: walls[samples / 2], wallP99: walls[p99],
+                                  samples: samples, bytes: bytes)
     let judged = String(format: "%8.3f", measurement.value)
     let median = String(format: "%8.3f", measurement.median)
     let barText = bar.map { String(format: "  bar %g", $0) + (measurement.value > $0 ? "  OVER" : "") } ?? ""
+    let wall = String(format: "%8.3f", measurement.wallP99)
     print("\(name.padding(toLength: 46, withPad: " ", startingAt: 0)) p99 \(judged) \(unit)  median \(median) \(unit)"
+          + "  wall p99 \(wall)"
           + (bytes.map { "  \($0) bytes" } ?? "") + barText)
     return measurement
 }
@@ -58,41 +75,41 @@ measurements.append(measure("Wrap 1,000 characters at 80 columns", unit: "µs", 
 })
 
 let size = Size(columns: 200, rows: 60)
-let canvas = Canvas(size: size)
+let buffer = Buffer(size: size)
 var renderer = Renderer()
 var output: [UInt8] = []
 output.reserveCapacity(1 << 16)
 var offset = 0
 
 // Scrolling by a line changes nearly every cell, which makes it the heaviest frame there is.
-let frameBytes = Frame.bytes(of: { offset += 1; Frame.draw(on: canvas, scrolledTo: offset) }, on: canvas, renderer: &renderer)
+let frameBytes = Frame.bytes(of: { offset += 1; Frame.draw(on: buffer, scrolledTo: offset) }, on: buffer, renderer: &renderer)
 measurements.append(measure("Build and diff a 200×60 frame", bar: 4, bytes: frameBytes) {
     offset += 1
-    Frame.draw(on: canvas, scrolledTo: offset)
+    Frame.draw(on: buffer, scrolledTo: offset)
     output.removeAll(keepingCapacity: true)
-    renderer.render(canvas, into: &output)
+    renderer.render(buffer, into: &output)
 })
 
 renderer.invalidate()
-let wholeBytes = Frame.bytes(of: {}, on: canvas, renderer: &renderer)
+let wholeBytes = Frame.bytes(of: {}, on: buffer, renderer: &renderer)
 measurements.append(measure("Draw a 200×60 frame whole, as after a resize", bytes: wholeBytes) {
     renderer.invalidate()
     output.removeAll(keepingCapacity: true)
-    renderer.render(canvas, into: &output)
+    renderer.render(buffer, into: &output)
 })
 
 var phase = 0
-let shimmerBytes = Frame.bytes(of: { phase += 1; Frame.shimmer(on: canvas, phase: phase) }, on: canvas, renderer: &renderer)
+let shimmerBytes = Frame.bytes(of: { phase += 1; Frame.shimmer(on: buffer, phase: phase) }, on: buffer, renderer: &renderer)
 measurements.append(measure("Diff a frame where a shimmer moves", unit: "µs", bytes: shimmerBytes) {
     phase += 1
-    Frame.shimmer(on: canvas, phase: phase)
+    Frame.shimmer(on: buffer, phase: phase)
     output.removeAll(keepingCapacity: true)
-    renderer.render(canvas, into: &output)
+    renderer.render(buffer, into: &output)
 })
 
 measurements.append(measure("Diff a frame where nothing changed", unit: "µs") {
     output.removeAll(keepingCapacity: true)
-    renderer.render(canvas, into: &output)
+    renderer.render(buffer, into: &output)
     precondition(output.isEmpty)
 })
 
