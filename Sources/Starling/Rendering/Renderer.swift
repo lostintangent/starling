@@ -4,7 +4,7 @@
 public struct Renderer {
     /// How many colors the terminal draws. Each style's colors are brought down to it.
     public var colorDepth: ColorDepth {
-        didSet { if colorDepth != oldValue { invalidate() } }
+        didSet { if colorDepth != oldValue { frontSize = nil } }
     }
     /// Whether the terminal holds a frame until it's whole, with mode 2026.
     public var synchronizedOutput: Bool
@@ -23,8 +23,15 @@ public struct Renderer {
     private var position: Point?
     /// The cursor the terminal shows, or nil while it's hidden.
     private var cursor: Cursor?
-    /// The images the terminal has been sent, which it keeps for as long as the app runs.
-    private var sentImages: Set<UInt32> = []
+    /// The images the terminal keeps, by id, until the renderer deletes them.
+    private var storedImages: [UInt32: StoredImage] = [:]
+    /// The bytes the terminal keeps for `storedImages`.
+    private var storedBytes = 0
+    /// How many bytes of images the terminal may keep before the renderer deletes the ones no cell shows, well
+    /// under the quota past which a terminal evicts images itself, shown or not.
+    var imageBudget = 32 << 20
+    /// The frames that drew an image, which order the stored images by when one last drew them.
+    private var frames = 0
     /// The shape the terminal last drew its cursor in.
     private var shape: Cursor.Shape?
 
@@ -37,10 +44,12 @@ public struct Renderer {
         self.init(colorDepth: capabilities.colorDepth, synchronizedOutput: capabilities.synchronizedOutput)
     }
 
-    /// Forgets what the terminal shows, so the next frame clears the screen and draws every cell. Call it after
-    /// anything else may have written to the screen, such as a resume from the shell.
+    /// Forgets what the terminal shows, so the next frame clears the screen and draws every cell, and sends again
+    /// each image the frame draws. Call it, and draw every view again, after anything else may have written to the
+    /// screen, such as a resume from the shell, which takes the alternate screen's images with it.
     public mutating func invalidate() {
         frontSize = nil
+        for id in storedImages.keys { storedImages[id]!.isSent = false }
     }
 
     /// Appends the bytes that change what the terminal shows into `buffer`, or nothing if it already shows it.
@@ -64,13 +73,7 @@ public struct Renderer {
             sequences = []
         }
         let columns = size.columns
-        // An image goes before the first frame whose placeholders show it.
-        for image in buffer.images where !sentImages.contains(image.id) {
-            if output.count == start { beginFrame(&output) }
-            output.append(contentsOf: image.transmission)
-            sentImages.insert(image.id)
-        }
-        buffer.images.removeAll(keepingCapacity: true)
+        if !buffer.images.isEmpty { sendImages(of: buffer, start: start, into: &output) }
         buffer.cells.withUnsafeBufferPointer { cells in
             for row in 0..<size.rows where buffer.dirtyRows[row] {
                 buffer.dirtyRows[row] = false
@@ -99,6 +102,41 @@ public struct Renderer {
         if buffer.compact(alongside: &front) {
             sequences = []
             pen = nil
+        }
+    }
+
+    /// Sends each image the frame drew that the terminal doesn't have, before any of its placeholders. If that
+    /// takes the terminal past the budget, it first deletes the images no cell shows, those drawn longest ago first,
+    /// and sends any of them again on the frame that shows it.
+    private mutating func sendImages(of buffer: Buffer, start: Int, into output: inout [UInt8]) {
+        frames += 1
+        var sending: [TerminalImage] = []
+        var incoming = 0
+        for image in buffer.images {
+            if let stored = storedImages[image.id] {
+                storedImages[image.id]!.lastDrawn = frames
+                if !stored.isSent { sending.append(image) }
+            } else {
+                sending.append(image)
+                incoming += image.storedBytes
+            }
+        }
+        buffer.images.removeAll(keepingCapacity: true)
+        guard !sending.isEmpty else { return }
+        if output.count == start { beginFrame(&output) }
+        if storedBytes + incoming > imageBudget {
+            let kept = buffer.shownImages().union(sending.map(\.id))
+            let unseen = storedImages.filter { !kept.contains($0.key) }.sorted { $0.value.lastDrawn < $1.value.lastDrawn }
+            for (id, stored) in unseen where storedBytes + incoming > imageBudget {
+                output.append(contentsOf: TerminalImage.deletion(of: id))
+                storedImages[id] = nil
+                storedBytes -= stored.bytes
+            }
+        }
+        for image in sending {
+            output.append(contentsOf: image.transmission)
+            if storedImages[image.id] == nil { storedBytes += image.storedBytes }
+            storedImages[image.id] = StoredImage(bytes: image.storedBytes, lastDrawn: frames, isSent: true)
         }
     }
 
@@ -320,4 +358,12 @@ public struct Renderer {
         output.append("H")
         position = target
     }
+}
+
+/// An image the terminal keeps.
+private struct StoredImage {
+    var bytes: Int
+    var lastDrawn: Int
+    /// Whether the terminal surely has it, which an invalidation leaves unknown until the image is sent again.
+    var isSent: Bool
 }

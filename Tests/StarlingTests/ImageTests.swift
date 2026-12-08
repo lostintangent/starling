@@ -56,6 +56,48 @@ import StarlingTesting
         #expect(!String(decoding: second, as: UTF8.self).contains("\u{1b}_G"))
     }
 
+    @Test func pastItsBudgetTheRendererDeletesImagesNoCellShowsAndSendsThemAgainWhenShown() {
+        // The terminal keeps 100 bytes for each image, and may keep 250.
+        func image() -> TerminalImage { TerminalImage(png: [UInt8](repeating: 1, count: 100), size: Size(columns: 1, rows: 1)) }
+        let (a, b, c) = (image(), image(), image())
+        let buffer = Buffer(size: Size(columns: 3, rows: 1))
+        var renderer = Renderer(synchronizedOutput: false)
+        renderer.imageBudget = 250
+        func show(_ image: TerminalImage, at column: Int) {
+            buffer.images.insert(image)
+            buffer.draw(image.placeholder(row: 0, column: 0), at: Point(column: column, row: 0),
+                        style: Style(foreground: image.color, attributes: .placeholder))
+        }
+        func frame() -> String {
+            var output: [UInt8] = []
+            renderer.render(buffer, into: &output)
+            return String(decoding: output, as: UTF8.self)
+        }
+        func sends(_ image: TerminalImage) -> String { "a=T,U=1,f=100,q=2,i=\(image.id)," }
+        func deletes(_ image: TerminalImage) -> String { "a=d,d=I,q=2,i=\(image.id)\u{1b}" }
+
+        show(a, at: 0)
+        show(b, at: 1)
+        #expect(frame().contains(sends(b)))
+        // A goes out of sight, and C would take the terminal past its budget, so A is deleted before C is sent.
+        buffer.draw("x", at: .zero)
+        show(c, at: 2)
+        let third = frame()
+        #expect(third.contains(deletes(a)) && !third.contains(deletes(b)))
+        #expect(third.range(of: deletes(a))!.lowerBound < third.range(of: sends(c))!.lowerBound)
+        // A comes back and is sent again. Every image is shown, so none is deleted, even past the budget.
+        show(a, at: 0)
+        let fourth = frame()
+        #expect(fourth.contains(sends(a)) && !fourth.contains("a=d"))
+        // After an invalidation, the terminal may have lost them all, so each is sent again as it's drawn.
+        renderer.invalidate()
+        show(a, at: 0)
+        show(b, at: 1)
+        show(c, at: 2)
+        let fifth = frame()
+        #expect([a, b, c].allSatisfy { fifth.contains(sends($0)) } && !fifth.contains("a=d"))
+    }
+
     @Test func withoutKittyGraphicsAnImageIsHalfBlocks() throws {
         // Two cells: red over green on the left, and blue over nothing on the right.
         let pixels: [UInt32] = [0xff00_00ff, 0xffff_0000, 0xff00_ff00, 0x0000_0000]

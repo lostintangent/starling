@@ -4,19 +4,30 @@ import Synchronization
 /// transparent wherever the picture is. Where the terminal draws kitty graphics, Starling sends it once, before the
 /// first frame that shows it. Everywhere else it draws as half blocks.
 public final class TerminalImage: Hashable, Sendable {
-    /// The number the terminal knows the image by, which its placeholder cells carry in their ink.
+    /// The number the terminal knows the image by, which its placeholder cells carry in their 24-bit ink. Numbers
+    /// run from 1 to 16,777,215, then start again at 1.
     public let id: UInt32
     public let png: [UInt8]
     /// The cells the image fills.
     public let size: Size
+    /// The bytes a terminal keeps for the image: four for each pixel, since it keeps it decoded.
+    let storedBytes: Int
 
     public init(png: [UInt8], size: Size) {
-        id = Self.nextID.wrappingAdd(1, ordering: .relaxed).oldValue
+        id = UInt32(Self.count.wrappingAdd(1, ordering: .relaxed).oldValue % 0xff_ffff) + 1
         self.png = png
         self.size = size
+        storedBytes = Self.pixels(inPNG: png).map { $0 * 4 } ?? png.count
     }
 
-    private static let nextID = Atomic<UInt32>(1)
+    private static let count = Atomic<UInt64>(0)
+
+    /// The width times the height a PNG's header gives, or nil if the bytes don't start as a PNG does.
+    private static func pixels(inPNG png: [UInt8]) -> Int? {
+        guard png.count >= 24, png[12..<16].elementsEqual("IHDR".utf8) else { return nil }
+        func number(at offset: Int) -> Int { png[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) } }
+        return number(at: 16) * number(at: 20)
+    }
 
     /// The image as half blocks' pixels, decoded once on first use.
     var halfBlocks: [UInt32]? {
@@ -60,6 +71,15 @@ public final class TerminalImage: Hashable, Sendable {
             bytes.append("\u{1b}\\")
             start = end
         } while start < encoded.count
+        return bytes
+    }
+
+    /// The kitty graphics command that deletes the image with `id` and frees what the terminal kept for it.
+    static func deletion(of id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = []
+        bytes.append("\u{1b}_Ga=d,d=I,q=2,i=")
+        bytes.append(decimal: Int(id))
+        bytes.append("\u{1b}\\")
         return bytes
     }
 

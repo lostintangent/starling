@@ -33,6 +33,18 @@ public final class Buffer {
         dirtyRows = Array(repeating: true, count: max(0, size.rows))
     }
 
+    /// The ids of the images whose placeholders some cell shows.
+    func shownImages() -> Set<UInt32> {
+        let ids: [UInt32?] = styles.map { style in
+            guard style.attributes.contains(.placeholder), case .rgb(let red, let green, let blue) = style.foreground
+            else { return nil }
+            return UInt32(red) << 16 | UInt32(green) << 8 | UInt32(blue)
+        }
+        var shown: Set<UInt32> = []
+        for cell in cells { if let id = ids[Int(cell.style)] { shown.insert(id) } }
+        return shown
+    }
+
     /// Makes every cell blank in the terminal's own colors.
     public func clear() {
         cells.withUnsafeMutableBufferPointer { $0.update(repeating: .blank) }
