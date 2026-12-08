@@ -1,0 +1,67 @@
+import Observation
+import Testing
+import Starling
+import StarlingTesting
+
+@MainActor
+@Suite struct ListTests {
+    private let rows = (1...500).map { "row \($0)" }
+
+    @Test func buildsOnlyTheRowsAroundWhereItShows() {
+        var built = 0
+        let rows = rows
+        let host = TestHost(size: Size(columns: 12, rows: 4)) {
+            List(rows, id: \.self) { row in
+                built += 1
+                return Text(row)
+            }
+        }
+        #expect(host.screen == "row 1\nrow 2\nrow 3\nrow 4")
+        #expect(built < 20)
+    }
+
+    @Test func theWheelAndScrollPositionMoveIt() {
+        let position = ScrollPosition()
+        let rows = rows
+        let host = TestHost(size: Size(columns: 12, rows: 3)) {
+            List(rows, id: \.self) { Text($0) }.scrollPosition(position)
+        }
+        host.scroll(.down, at: Point(column: 1, row: 1))
+        #expect(host.screen == "row 4\nrow 5\nrow 6")
+        #expect(position.id == AnyHashable("row 4"))
+        position.scrollTo(id: "row 100")
+        #expect(host.screen == "row 98\nrow 99\nrow 100")
+        position.scrollTo(edge: .bottom)
+        #expect(host.screen == "row 498\nrow 499\nrow 500")
+        #expect(position.isAtEnd)
+        position.scroll(by: -1000)
+        #expect(host.screen == "row 1\nrow 2\nrow 3")
+    }
+
+    @Test func atItsEndItFollowsNewRows() {
+        let model = Rows(items: ["a", "b", "c", "d"])
+        let position = ScrollPosition(edge: .bottom)
+        let host = TestHost(size: Size(columns: 12, rows: 2)) {
+            List(model.items, id: \.self) { Text($0) }.scrollPosition(position)
+        }
+        #expect(host.screen == "c\nd")
+        model.items.append("e")
+        #expect(host.screen == "d\ne")
+    }
+
+    @Test func rowsOfSeveralLinesScrollByLine() {
+        let host = TestHost(size: Size(columns: 6, rows: 3)) {
+            List { Text("one two three"); Text("four"); Text("five six") }
+        }
+        #expect(host.screen == "one\ntwo\nthree")
+        host.scroll(.down, at: .zero)
+        #expect(host.screen == "four\nfive\nsix")
+    }
+}
+
+@MainActor
+@Observable
+private final class Rows {
+    var items: [String]
+    init(items: [String]) { self.items = items }
+}

@@ -1,0 +1,198 @@
+/// A view as Starling keeps it from frame to frame: its latest value, its children, the frame it was placed in, its
+/// cached sizes, and whether what it read has changed since it was last evaluated.
+@MainActor
+final class Node {
+    let id: Int
+    var view: any View
+    /// Where the node sits among its siblings, by position, branch or id.
+    let identity: [IdentityPart]
+    let viewType: ObjectIdentifier
+    let depth: Int
+    weak var parent: Node?
+    var children: [Node] = []
+    /// What the node's ancestors pass down: the style text draws in, and text's line limit and truncation.
+    var inherited: Inherited
+    var frame = Rect(column: 0, row: 0, columns: 0, rows: 0)
+    var isPlaced = false
+    /// Whether the node must be evaluated again, because something it read changed.
+    var isInvalid = true
+    /// Whether the node's cached sizes are out of date.
+    var needsLayout = true
+    var sizes: [(proposal: ProposedViewSize, size: Size)] = []
+    /// What a primitive keeps between frames, such as a text's wrapped lines or a list's row heights.
+    var cache: AnyObject?
+    /// Counts the node's tracked evaluations, so a change to what an earlier one read is ignored.
+    var generation = 0
+    /// Whether a change to what the node read will invalid it. Until one does, evaluating the node for another reason
+    /// reads without tracking, so registrations don't pile up on models that rarely change.
+    var isTracked = false
+
+    init(id: Int, view: any View, identity: [IdentityPart], parent: Node?, inherited: Inherited) {
+        self.id = id
+        self.view = view
+        self.identity = identity
+        viewType = ObjectIdentifier(type(of: view))
+        self.parent = parent
+        depth = (parent?.depth ?? -1) + 1
+        self.inherited = inherited
+    }
+
+    var primitive: (any Primitive)? { view as? any Primitive }
+}
+
+/// A part of a node's identity among its siblings.
+enum IdentityPart: Hashable {
+    case index(Int)
+    case first, second
+    case id(AnyHashable)
+}
+
+/// A view inside a primitive, with its identity among its siblings.
+struct ChildView {
+    var identity: [IdentityPart]
+    var view: any View
+}
+
+/// What a node's ancestors pass down to it.
+struct Inherited: Equatable {
+    /// The style text draws in, before its own styles apply.
+    var style = Style.plain
+    var lineLimit: Int?
+    var truncationMode = Text.TruncationMode.tail
+    /// The axis of the stack a node is in, which a spacer and a divider follow.
+    var axis: Axis?
+    var scrollPosition: ScrollPosition?
+
+    static func == (lhs: Inherited, rhs: Inherited) -> Bool {
+        lhs.style == rhs.style && lhs.lineLimit == rhs.lineLimit && lhs.truncationMode == rhs.truncationMode
+            && lhs.axis == rhs.axis && lhs.scrollPosition === rhs.scrollPosition
+    }
+}
+
+/// A view Starling lays out and draws itself, rather than composing others in a `body`.
+@MainActor
+protocol Primitive: View where Body == Never {
+    /// Adds the views inside this one, which become the node's children.
+    func children(into children: inout [ChildView])
+    /// Adds the views inside this one, for a primitive whose children depend on its node, such as a list's rows.
+    func children(of node: Node, into children: inout [ChildView])
+    /// Changes what this node's children inherit.
+    func inherit(_ inherited: inout Inherited)
+    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size
+    /// Places the node's children within its bounds.
+    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree)
+    /// Draws what this node shows itself, beneath its children.
+    func draw(_ node: Node, in region: Region)
+    /// Whether this value draws differently from `old`, the node's last value.
+    func drawsDifferently(from old: any View) -> Bool
+    func mount(_ node: Node, in tree: ViewTree)
+    func unmount(_ node: Node, from tree: ViewTree)
+}
+
+extension Primitive {
+    var body: Never { fatalError("A primitive view has no body.") }
+    func children(into children: inout [ChildView]) {}
+    func children(of node: Node, into children: inout [ChildView]) { self.children(into: &children) }
+    func inherit(_ inherited: inout Inherited) {}
+
+    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
+        var size = Size.zero
+        for child in node.children {
+            let childSize = tree.size(of: child, for: proposal)
+            size = Size(columns: max(size.columns, childSize.columns), rows: max(size.rows, childSize.rows))
+        }
+        return size
+    }
+
+    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) {
+        for child in node.children { tree.place(child, in: bounds) }
+    }
+
+    func draw(_ node: Node, in region: Region) {}
+
+    func drawsDifferently(from old: any View) -> Bool {
+        !areEqual(self, old)
+    }
+
+    func mount(_ node: Node, in tree: ViewTree) {}
+    func unmount(_ node: Node, from tree: ViewTree) {}
+}
+
+/// Gathers the views a view holds, flattening tuples, conditions, optionals and `ForEach` into a list.
+@MainActor
+func collect(_ view: any View, at path: [IdentityPart], into children: inout [ChildView]) {
+    if let identified = view as? any IdentifiedView {
+        children.append(ChildView(identity: path + [.id(identified.id)], view: view))
+    } else if let list = view as? any ViewList {
+        for element in list.elements(at: path) { collect(element.view, at: element.identity, into: &children) }
+    } else {
+        children.append(ChildView(identity: path, view: view))
+    }
+}
+
+/// A view that stands for a list of views, rather than one.
+@MainActor
+protocol ViewList {
+    /// The views it holds, one level down, each with its identity.
+    func elements(at path: [IdentityPart]) -> [ChildView]
+}
+
+/// A view with an identity of its own, from `.id`.
+@MainActor
+protocol IdentifiedView {
+    var id: AnyHashable { get }
+}
+
+extension EmptyView: ViewList {
+    func elements(at path: [IdentityPart]) -> [ChildView] { [] }
+}
+
+extension TupleView: ViewList {
+    func elements(at path: [IdentityPart]) -> [ChildView] {
+        var elements: [ChildView] = []
+        for view in repeat each content {
+            elements.append(ChildView(identity: path + [.index(elements.count)], view: view))
+        }
+        return elements
+    }
+}
+
+extension ConditionalView: ViewList {
+    func elements(at path: [IdentityPart]) -> [ChildView] {
+        switch choice {
+        case .first(let view): [ChildView(identity: path + [.first], view: view)]
+        case .second(let view): [ChildView(identity: path + [.second], view: view)]
+        }
+    }
+}
+
+extension Optional: ViewList where Wrapped: View {
+    func elements(at path: [IdentityPart]) -> [ChildView] {
+        map { [ChildView(identity: path + [.first], view: $0)] } ?? []
+    }
+}
+
+extension AnyView: ViewList {
+    func elements(at path: [IdentityPart]) -> [ChildView] {
+        [ChildView(identity: path + [.id(AnyHashable(ObjectIdentifier(type(of: view))))], view: view)]
+    }
+}
+
+extension ForEach: ViewList {
+    func elements(at path: [IdentityPart]) -> [ChildView] {
+        data.map { ChildView(identity: path + [.id(AnyHashable($0[keyPath: id]))], view: content($0)) }
+    }
+}
+
+/// Whether two views are equal values of one `Equatable` type.
+func areEqual(_ lhs: any View, _ rhs: any View) -> Bool {
+    guard let lhs = lhs as? any Equatable else { return false }
+    return lhs.isEqual(to: rhs)
+}
+
+extension Equatable {
+    fileprivate func isEqual(to other: Any) -> Bool {
+        guard let other = other as? Self else { return false }
+        return self == other
+    }
+}

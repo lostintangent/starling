@@ -1,0 +1,107 @@
+/// An app that runs in the terminal: its state, and the views its `body` makes of it. Starling runs the loop that
+/// turns the terminal's events into frames: it drains every event, routes each, and draws once, and it draws
+/// nothing while nothing changes.
+@MainActor
+public protocol App {
+    associatedtype Body: View
+    @ViewBuilder var body: Body { get }
+}
+
+extension App {
+    /// Takes over the terminal, runs the app until it quits or the terminal goes, and gives the terminal back.
+    public func run(environment: [String: String] = Terminal.environment, reduceMotion: Bool = false) async throws {
+        let terminal = try await Terminal.open(environment: environment)
+        defer { terminal.close() }
+        let loop = FrameLoop(terminal: terminal, content: AppRoot(app: self), reduceMotion: reduceMotion)
+        await loop.run()
+    }
+}
+
+/// The view an app's `body` is evaluated in, so the app's state is tracked like any view's.
+struct AppRoot<Root: App>: View {
+    let app: Root
+    var body: some View { app.body }
+}
+
+/// The frame loop: events in, one frame out.
+@MainActor
+final class FrameLoop {
+    private let terminal: Terminal
+    private let tree: ViewTree
+    private var renderer: Renderer
+    private var output: [UInt8] = []
+    private var events: [Event] = []
+    private var isRunning = true
+
+    init(terminal: Terminal, content: some View, reduceMotion: Bool) {
+        self.terminal = terminal
+        let environment = EnvironmentValues()
+        let capabilities = terminal.capabilities
+        environment.capabilities = capabilities
+        environment.colorScheme = capabilities.colorScheme ?? .dark
+        environment.foreground = capabilities.foreground
+        environment.background = capabilities.background
+        environment.reduceMotion = reduceMotion
+        tree = ViewTree(size: terminal.size, environment: environment, content: content)
+        renderer = Renderer(capabilities: capabilities)
+        output.reserveCapacity(1 << 16)
+    }
+
+    func run() async {
+        let (wakes, wake) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        tree.onInvalidate { wake.yield() }
+        tree.environment.quit = EnvironmentValues.Action { [unowned self] in
+            isRunning = false
+            wake.yield()
+        }
+        let terminal = terminal
+        tree.environment.suspend = EnvironmentValues.Action { terminal.suspend() }
+        let reading = Task { [unowned self] in
+            for await event in terminal.events {
+                events.append(event)
+                wake.yield()
+            }
+            isRunning = false
+            wake.yield()
+        }
+        defer { reading.cancel() }
+        draw()
+        for await _ in wakes {
+            let pending = events
+            events.removeAll(keepingCapacity: true)
+            for event in pending { handle(event) }
+            guard isRunning else { break }
+            draw()
+        }
+    }
+
+    private func handle(_ event: Event) {
+        switch event {
+        case .key(let key):
+            guard !tree.handle(key) else { return }
+            // Keys the app leaves alone keep their terminal meanings.
+            if key == Key("c", .control) { isRunning = false }
+            if key == Key("z", .control) { terminal.suspend() }
+        case .mouse(let mouse):
+            _ = tree.handle(mouse)
+        case .paste(let text):
+            _ = tree.handle(paste: text)
+        case .focus(let isFocused):
+            tree.environment.isFocused = isFocused
+        case .resize(let size):
+            tree.resize(to: size)
+        case .colorScheme(let scheme):
+            tree.environment.colorScheme = scheme
+        case .resume:
+            renderer.invalidate()
+            tree.invalidateAll()
+        }
+    }
+
+    private func draw() {
+        tree.update()
+        output.removeAll(keepingCapacity: true)
+        renderer.render(tree.buffer, into: &output)
+        if !output.isEmpty { terminal.write(output) }
+    }
+}

@@ -1,0 +1,259 @@
+/// Styled text, wrapped to the width it's offered. It's made of runs, each with its own emphasis over the style its
+/// view inherits, so `Text("\(Text(name).bold()) → \(Text(addressee).dim())")` keeps both.
+public struct Text: View, Primitive, Equatable {
+    public var body: Never { fatalError() }
+
+    var runs: [Run]
+
+    struct Run: Equatable {
+        var string: String
+        var emphasis = Emphasis()
+    }
+
+    /// Text exactly as it's written. A literal goes to `init(_: Content)` instead, so it can interpolate `Text`.
+    @_disfavoredOverload
+    public init(_ content: some StringProtocol) {
+        runs = [Run(string: String(content))]
+    }
+
+    public init(verbatim content: String) {
+        runs = [Run(string: content)]
+    }
+
+    /// Text with other text interpolated into it, each piece keeping its style.
+    public init(_ content: Content) {
+        runs = content.runs
+    }
+
+    /// How a line too long for its space ends: at its head, its middle or its tail, with an ellipsis.
+    public enum TruncationMode: Hashable, Sendable {
+        case head, middle, tail
+    }
+
+    /// Literal text with `Text`, strings and other values interpolated.
+    public struct Content: ExpressibleByStringInterpolation {
+        var runs: [Run]
+
+        public init(stringLiteral value: String) {
+            runs = [Run(string: value)]
+        }
+
+        public init(stringInterpolation: StringInterpolation) {
+            runs = stringInterpolation.runs
+        }
+
+        public struct StringInterpolation: StringInterpolationProtocol {
+            var runs: [Run] = []
+
+            public init(literalCapacity: Int, interpolationCount: Int) {}
+
+            public mutating func appendLiteral(_ literal: String) {
+                if !literal.isEmpty { runs.append(Run(string: literal)) }
+            }
+
+            @MainActor
+            public mutating func appendInterpolation(_ text: Text) {
+                runs.append(contentsOf: text.runs)
+            }
+
+            public mutating func appendInterpolation(_ value: some StringProtocol) {
+                runs.append(Run(string: String(value)))
+            }
+
+            public mutating func appendInterpolation(_ value: some CustomStringConvertible) {
+                runs.append(Run(string: value.description))
+            }
+        }
+    }
+
+    /// The text without its styles.
+    var string: String { runs.map(\.string).joined() }
+
+    func emphasized(_ change: (inout Emphasis) -> Void) -> Text {
+        var text = self
+        for index in text.runs.indices { change(&text.runs[index].emphasis) }
+        return text
+    }
+
+    public func bold(_ isActive: Bool = true) -> Text { emphasized { $0.set(.bold, isActive) } }
+    public func dim(_ isActive: Bool = true) -> Text { emphasized { $0.set(.dim, isActive) } }
+    public func italic(_ isActive: Bool = true) -> Text { emphasized { $0.set(.italic, isActive) } }
+    public func underline(_ isActive: Bool = true) -> Text { emphasized { $0.set(.underline, isActive) } }
+    public func strikethrough(_ isActive: Bool = true) -> Text { emphasized { $0.set(.strikethrough, isActive) } }
+    /// Swaps the ink and the fill, as a terminal's reverse video does.
+    public func inverse(_ isActive: Bool = true) -> Text { emphasized { $0.set(.inverse, isActive) } }
+    public func foregroundStyle(_ color: Color) -> Text { emphasized { $0.foreground = color } }
+    public func background(_ color: Color) -> Text { emphasized { $0.background = color } }
+    /// Makes the text a link the terminal opens, with OSC 8.
+    public func link(_ url: String) -> Text { emphasized { $0.link = url } }
+
+    // MARK: Layout
+
+    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
+        let lines = layout(of: node, width: proposal.columns, rows: proposal.rows)
+        let width = lines.reduce(0) { max($0, $1.width) }
+        return Size(columns: proposal.columns.map { min($0, width) } ?? width, rows: lines.count)
+    }
+
+    func draw(_ node: Node, in region: Region) {
+        let lines = layout(of: node, width: region.size.columns, rows: region.size.rows)
+        for (row, line) in lines.enumerated() where row < region.size.rows {
+            var column = 0
+            for piece in line.pieces {
+                column = region.draw(piece.text, at: Point(column: column, row: row),
+                                     style: runs[piece.run].emphasis.applied(to: region.style))
+            }
+        }
+    }
+
+    /// The lines the text takes at a width, which a node keeps for the width it was last laid out at.
+    private func layout(of node: Node, width: Int?, rows: Int?) -> [Line] {
+        let key = TextLayout.Key(width: width, rows: rows, lineLimit: node.inherited.lineLimit,
+                                 truncationMode: node.inherited.truncationMode)
+        if let cache = node.cache as? TextLayout, cache.text == self, let lines = cache.lines[key] { return lines }
+        let lines = Self.lines(of: runs, key: key)
+        let cache = (node.cache as? TextLayout).flatMap { $0.text == self ? $0 : nil } ?? TextLayout(text: self)
+        if cache.lines.count > 8 { cache.lines.removeAll() }
+        cache.lines[key] = lines
+        node.cache = cache
+        return lines
+    }
+
+    struct Line: Equatable {
+        var pieces: [Piece]
+        var width: Int
+    }
+
+    struct Piece: Equatable {
+        var text: Substring
+        var run: Int
+    }
+
+    private static func lines(of runs: [Run], key: TextLayout.Key) -> [Line] {
+        let string = runs.map(\.string).joined()
+        var bounds: [String.Index] = []
+        var index = string.startIndex
+        for run in runs {
+            index = string.utf8.index(index, offsetBy: run.string.utf8.count)
+            bounds.append(index)
+        }
+        func pieces(_ range: Range<String.Index>) -> [Piece] {
+            var pieces: [Piece] = []
+            var start = range.lowerBound
+            for (run, end) in bounds.enumerated() where end > start && start < range.upperBound {
+                let stop = min(end, range.upperBound)
+                if stop > start { pieces.append(Piece(text: string[start..<stop], run: run)) }
+                start = stop
+            }
+            return pieces
+        }
+        let maximum = max(1, min(key.lineLimit ?? .max, key.rows ?? .max))
+        var ranges: [Range<String.Index>]
+        if let width = key.width, key.lineLimit != 1 {
+            ranges = string.wrapped(toWidth: width).map { $0.startIndex..<$0.endIndex }
+        } else {
+            ranges = string.split(separator: "\n", omittingEmptySubsequences: false).map { $0.startIndex..<$0.endIndex }
+        }
+        guard !string.isEmpty else { return [] }
+        var lines: [Line] = []
+        for (number, range) in ranges.enumerated() {
+            let isLast = number == maximum - 1 && number < ranges.count - 1
+            // The last line that fits carries the rest of the text, which its truncation shows was cut.
+            let range = isLast ? range.lowerBound..<string.endIndex : range
+            let width = ColumnWidth.of(string[range])
+            if let limit = key.width, width > limit || isLast {
+                lines.append(truncated(pieces(range), to: limit, mode: isLast ? .tail : key.truncationMode,
+                                       force: isLast))
+            } else {
+                lines.append(Line(pieces: pieces(range), width: width))
+            }
+            if lines.count == maximum { break }
+        }
+        return lines
+    }
+
+    /// A line cut to `width` with an ellipsis where its mode says, or with one at its end when `force` says the
+    /// text went on past it.
+    private static func truncated(_ pieces: [Piece], to width: Int, mode: TruncationMode, force: Bool) -> Line {
+        let total = pieces.reduce(0) { $0 + ColumnWidth.of($1.text) }
+        guard total > width || force, width > 0 else { return Line(pieces: pieces, width: total) }
+        let ellipsisRun = pieces.last?.run ?? 0
+        func take(_ pieces: [Piece], columns: Int, fromEnd: Bool) -> [Piece] {
+            var taken: [Piece] = []
+            var remaining = columns
+            for piece in fromEnd ? pieces.reversed() : pieces {
+                var count = 0, isWhole = true
+                let characters = fromEnd ? Array(piece.text.reversed()) : Array(piece.text)
+                for character in characters {
+                    let characterWidth = ColumnWidth.of(character)
+                    guard characterWidth <= remaining else { isWhole = false; break }
+                    remaining -= characterWidth
+                    count += 1
+                }
+                let kept = fromEnd ? piece.text.suffix(count) : piece.text.prefix(count)
+                if !kept.isEmpty { taken.append(Piece(text: kept, run: piece.run)) }
+                if !isWhole { break }
+            }
+            return fromEnd ? taken.reversed() : taken
+        }
+        let room = width - 1
+        let ellipsis = Piece(text: "…", run: ellipsisRun)
+        var result: [Piece]
+        switch mode {
+        case .tail:
+            result = take(pieces, columns: room, fromEnd: false) + [ellipsis]
+        case .head:
+            result = [Piece(text: "…", run: pieces.first?.run ?? 0)] + take(pieces, columns: room, fromEnd: true)
+        case .middle:
+            result = take(pieces, columns: room - room / 2, fromEnd: false) + [ellipsis]
+                + take(pieces, columns: room / 2, fromEnd: true)
+        }
+        return Line(pieces: result, width: result.reduce(0) { $0 + ColumnWidth.of($1.text) })
+    }
+}
+
+/// A text's lines at the widths it was last laid out at.
+final class TextLayout {
+    struct Key: Hashable {
+        var width: Int?
+        var rows: Int?
+        var lineLimit: Int?
+        var truncationMode: Text.TruncationMode
+    }
+
+    let text: Text
+    var lines: [Key: [Text.Line]] = [:]
+
+    init(text: Text) {
+        self.text = text
+    }
+}
+
+/// What a run of text changes about the style it inherits.
+struct Emphasis: Hashable, Sendable {
+    var foreground: Color?
+    var background: Color?
+    var adding: Style.Attributes = []
+    var removing: Style.Attributes = []
+    var link: String?
+
+    mutating func set(_ attribute: Style.Attributes, _ isActive: Bool) {
+        if isActive {
+            adding.insert(attribute)
+            removing.remove(attribute)
+        } else {
+            removing.insert(attribute)
+            adding.remove(attribute)
+        }
+    }
+
+    func applied(to style: Style) -> Style {
+        var style = style
+        if let foreground { style.foreground = foreground }
+        if let background { style.background = background }
+        style.attributes.subtract(removing)
+        style.attributes.formUnion(adding)
+        if let link { style.link = link }
+        return style
+    }
+}

@@ -1,0 +1,199 @@
+/// Views side by side, left to right.
+public struct HStack<Content: View>: View, Primitive {
+    public var body: Never { fatalError() }
+
+    let alignment: VerticalAlignment
+    let spacing: Int
+    let content: Content
+
+    public init(alignment: VerticalAlignment = .center, spacing: Int = 0, @ViewBuilder content: () -> Content) {
+        self.alignment = alignment
+        self.spacing = spacing
+        self.content = content()
+    }
+
+    func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
+    func inherit(_ inherited: inout Inherited) { inherited.axis = .horizontal }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
+        Stack.sizes(of: node.children, axis: .horizontal, spacing: spacing, for: proposal, in: tree).size
+    }
+
+    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) {
+        Stack.place(node.children, axis: .horizontal, spacing: spacing,
+                    alignment: Alignment(horizontal: .leading, vertical: alignment), in: bounds, tree: tree)
+    }
+
+    func drawsDifferently(from old: any View) -> Bool { false }
+}
+
+/// Views one above another, top to bottom.
+public struct VStack<Content: View>: View, Primitive {
+    public var body: Never { fatalError() }
+
+    let alignment: HorizontalAlignment
+    let spacing: Int
+    let content: Content
+
+    public init(alignment: HorizontalAlignment = .center, spacing: Int = 0, @ViewBuilder content: () -> Content) {
+        self.alignment = alignment
+        self.spacing = spacing
+        self.content = content()
+    }
+
+    func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
+    func inherit(_ inherited: inout Inherited) { inherited.axis = .vertical }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
+        Stack.sizes(of: node.children, axis: .vertical, spacing: spacing, for: proposal, in: tree).size
+    }
+
+    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) {
+        Stack.place(node.children, axis: .vertical, spacing: spacing,
+                    alignment: Alignment(horizontal: alignment, vertical: .top), in: bounds, tree: tree)
+    }
+
+    func drawsDifferently(from old: any View) -> Bool { false }
+}
+
+/// Views on top of one another, the last on top.
+public struct ZStack<Content: View>: View, Primitive {
+    public var body: Never { fatalError() }
+
+    let alignment: Alignment
+    let content: Content
+
+    public init(alignment: Alignment = .center, @ViewBuilder content: () -> Content) {
+        self.alignment = alignment
+        self.content = content()
+    }
+
+    func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
+    func inherit(_ inherited: inout Inherited) { inherited.axis = nil }
+
+    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) {
+        for child in node.children {
+            let size = tree.size(of: child, for: ProposedViewSize(bounds.size))
+            tree.place(child, in: Rect(origin: alignment.origin(of: size, in: bounds), size: size))
+        }
+    }
+
+    func drawsDifferently(from old: any View) -> Bool { false }
+}
+
+/// Space that grows along its stack's axis to take what the other views leave.
+public struct Spacer: View, Primitive, Equatable {
+    public var body: Never { fatalError() }
+
+    let minLength: Int
+
+    public init(minLength: Int = 0) {
+        self.minLength = minLength
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
+        guard let axis = node.inherited.axis else {
+            return Size(columns: max(minLength, proposal.columns ?? 0), rows: max(minLength, proposal.rows ?? 0))
+        }
+        return Size(axis, along: max(minLength, proposal[axis] ?? minLength), across: 0)
+    }
+}
+
+/// A line across its stack: down the rows in a horizontal stack, and across the columns in a vertical one.
+public struct Divider: View, Primitive, Equatable {
+    public var body: Never { fatalError() }
+
+    public init() {}
+
+    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
+        node.inherited.axis == .horizontal
+            ? Size(columns: 1, rows: proposal.rows ?? 1)
+            : Size(columns: proposal.columns ?? 1, rows: 1)
+    }
+
+    func draw(_ node: Node, in region: Region) {
+        let vertical = node.inherited.axis == .horizontal
+        for row in 0..<region.size.rows {
+            let line = vertical ? "│" : String(repeating: "─", count: region.size.columns)
+            region.draw(line, at: Point(column: 0, row: row))
+            if !vertical { break }
+        }
+    }
+}
+
+/// How SwiftUI's stacks share space: each child is offered an even share of what's left, the least flexible first
+/// and the highest layout priority before the rest, and takes what it needs. Spacers come last.
+@MainActor
+enum Stack {
+    static func sizes(of children: [Node], axis: Axis, spacing: Int, for proposal: ProposedViewSize,
+                      in tree: ViewTree) -> (size: Size, sizes: [Size]) {
+        guard !children.isEmpty else { return (.zero, []) }
+        let across: Axis = axis == .horizontal ? .vertical : .horizontal
+        let spacingTotal = spacing * (children.count - 1)
+        var sizes = [Size](repeating: .zero, count: children.count)
+        if let available = proposal[axis] {
+            var remaining = max(0, available - spacingTotal)
+            var offer = proposal
+            var smallest = [Int](repeating: 0, count: children.count)
+            var flexibility = [Int](repeating: 0, count: children.count)
+            for (index, child) in children.enumerated() {
+                offer[axis] = 0
+                smallest[index] = tree.size(of: child, for: offer)[axis]
+                offer[axis] = remaining
+                flexibility[index] = tree.size(of: child, for: offer)[axis] - smallest[index]
+            }
+            // Spacers take only what the other views leave, so they're offered space last.
+            let priorities = children.map { $0.view is Spacer ? -Double.infinity : $0.layoutPriority }
+            let order = children.indices.sorted {
+                priorities[$0] != priorities[$1] ? priorities[$0] > priorities[$1] : flexibility[$0] < flexibility[$1]
+            }
+            var left = children.count
+            for (position, index) in order.enumerated() {
+                // A child of higher priority leaves the others at least their smallest sizes.
+                let reserved = order[(position + 1)...].reduce(0) {
+                    priorities[$1] < priorities[index] ? $0 + smallest[$1] : $0
+                }
+                let peers = order[position...].filter { priorities[$0] == priorities[index] }.count
+                offer[axis] = max(0, (remaining - reserved) / max(1, peers))
+                sizes[index] = tree.size(of: children[index], for: offer)
+                remaining -= sizes[index][axis]
+                left -= 1
+            }
+        } else {
+            for (index, child) in children.enumerated() { sizes[index] = tree.size(of: child, for: proposal) }
+        }
+        let along = sizes.reduce(spacingTotal) { $0 + $1[axis] }
+        let thickness = sizes.reduce(0) { max($0, $1[across]) }
+        return (Size(axis, along: along, across: thickness), sizes)
+    }
+
+    static func place(_ children: [Node], axis: Axis, spacing: Int, alignment: Alignment, in bounds: Rect,
+                      tree: ViewTree) {
+        let sizes = sizes(of: children, axis: axis, spacing: spacing, for: ProposedViewSize(bounds.size), in: tree).sizes
+        var position = axis == .horizontal ? bounds.minColumn : bounds.minRow
+        for (child, size) in zip(children, sizes) {
+            var origin = alignment.origin(of: size, in: bounds)
+            if axis == .horizontal { origin.column = position } else { origin.row = position }
+            tree.place(child, in: Rect(origin: origin, size: size))
+            position += size[axis] + spacing
+        }
+    }
+}
+
+extension Node {
+    /// The layout priority a stack gives this node, which `.layoutPriority` sets on it or on the view it wraps.
+    var layoutPriority: Double {
+        var node = self
+        while true {
+            if let priority = node.view as? any LayoutPriorityValue { return priority.priority }
+            guard node.children.count == 1, !(node.view is any StackLayout) else { return 0 }
+            node = node.children[0]
+        }
+    }
+}
+
+/// A stack, which a layout priority doesn't reach through.
+protocol StackLayout {}
+extension HStack: StackLayout {}
+extension VStack: StackLayout {}
+extension ZStack: StackLayout {}

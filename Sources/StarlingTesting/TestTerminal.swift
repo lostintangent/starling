@@ -70,13 +70,15 @@ public struct TestTerminal {
         String((0..<size.columns).compactMap { character(at: Point(column: $0, row: row)) })
     }
 
-    /// Every row, top to bottom, without the blanks that end each.
+    /// Every row, top to bottom, without the blanks that end each row or the empty rows that end the screen.
     public var screen: String {
-        (0..<size.rows).map { row in
+        var rows = (0..<size.rows).map { row in
             var line = text(ofRow: row)
             while line.last == " " { line.removeLast() }
             return line
-        }.joined(separator: "\n")
+        }
+        while rows.last?.isEmpty == true { rows.removeLast() }
+        return rows.joined(separator: "\n")
     }
 
     /// The first cell where this terminal shows something other than `buffer`, or nil when they look the same. A

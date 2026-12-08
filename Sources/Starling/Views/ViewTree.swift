@@ -1,0 +1,307 @@
+import Observation
+import Synchronization
+
+/// The nodes of a view and the buffer they draw on. Each update evaluates only the nodes whose reads changed,
+/// lays out only what they moved, and draws only the cells they cover, so a frame where nothing changed does nothing.
+@MainActor
+package final class ViewTree {
+    package let buffer: Buffer
+    package let environment: EnvironmentValues
+    let invalidations = Invalidations()
+    private(set) var root: Node!
+    private(set) var nodes: [Int: Node] = [:]
+    /// The nodes that may take the keyboard.
+    var focusTargets: Set<Int> = []
+    private var nextID = 0
+    private var damage: [Rect] = []
+
+    package init(size: Size, environment: EnvironmentValues, content: some View) {
+        buffer = Buffer(size: size)
+        self.environment = environment
+        environment.size = size
+        root = Node(id: nextID, view: content, identity: [], parent: nil, inherited: Inherited())
+        nextID += 1
+        nodes[root.id] = root
+        damage.append(buffer.bounds)
+    }
+
+    /// Calls `wake` when something a node read changes, from whatever thread changed it.
+    package func onInvalidate(_ wake: @escaping @Sendable () -> Void) {
+        invalidations.setWake(wake)
+    }
+
+    package func resize(to size: Size) {
+        guard size != buffer.size else { return }
+        buffer.resize(to: size)
+        environment.size = size
+        markNeedsLayout(root)
+        damage = [buffer.bounds]
+    }
+
+    /// Marks every node invalid, for a change every view may read, such as the color scheme.
+    package func invalidateAll() {
+        for node in nodes.values { node.isInvalid = true }
+        damage = [buffer.bounds]
+    }
+
+    /// Brings the buffer up to date and returns whether any of its cells may have changed.
+    @discardableResult
+    package func update() -> Bool {
+        // Laying out can move what a view reads, as a list settles where it's scrolled, so a few passes let the frame
+        // settle before it draws.
+        for _ in 0..<4 {
+            for (id, generation) in invalidations.drain() {
+                guard let node = nodes[id], node.generation == generation else { continue }
+                node.isTracked = false
+                node.isInvalid = true
+            }
+            let invalid = nodes.values.filter(\.isInvalid).sorted { $0.depth < $1.depth }
+            guard !invalid.isEmpty || root.needsLayout else { break }
+            for node in invalid where node.isInvalid && nodes[node.id] === node {
+                evaluate(node, fresh: false)
+            }
+            if root.needsLayout {
+                let bounds = buffer.bounds
+                _ = size(of: root, for: ProposedViewSize(bounds.size))
+                place(root, in: bounds)
+            }
+            if !invalidations.isPending, !needsAnotherPass { break }
+            needsAnotherPass = false
+        }
+        return drawDamage()
+    }
+
+    /// Marks a node invalid for a reason Observation doesn't see, such as time passing or a list finding it built
+    /// too few rows for its height.
+    func invalidate(_ node: Node) {
+        node.isInvalid = true
+        needsAnotherPass = true
+    }
+
+    private var needsAnotherPass = false
+
+    // MARK: Evaluating
+
+    private func evaluate(_ node: Node, fresh: Bool) {
+        node.isInvalid = false
+        var views: [ChildView] = []
+        let produce = {
+            EnvironmentValues.current = self.environment
+            if let primitive = node.primitive {
+                primitive.children(of: node, into: &views)
+            } else {
+                Starling.collect(node.view.body, at: [], into: &views)
+            }
+        }
+        if fresh || !node.isTracked { track(node, produce) } else { produce() }
+        reconcile(node, with: views)
+        markNeedsLayout(node)
+    }
+
+    /// Runs `work` for `node` with Observation tracking what it reads, so a change to any of it dirties the node.
+    func track<Result>(_ node: Node, _ work: () -> Result) -> Result {
+        node.generation &+= 1
+        node.isTracked = true
+        let invalidations = invalidations, id = node.id, generation = node.generation
+        return withObservationTracking(options: [.willSet]) {
+            work()
+        } onChange: { _ in
+            invalidations.add(id, generation)
+        }
+    }
+
+    private func reconcile(_ node: Node, with views: [ChildView]) {
+        var inherited = node.inherited
+        node.primitive?.inherit(&inherited)
+        var old: [[IdentityPart]: Node] = [:]
+        for child in node.children where old.updateValue(child, forKey: child.identity) != nil {
+            // Only the first child with an identity is kept, so the others go.
+            unmount(child)
+        }
+        var children: [Node] = []
+        children.reserveCapacity(views.count)
+        var seen = Set<[IdentityPart]>()
+        for var child in views {
+            // Two children with one id, as from a ForEach whose ids repeat, are told apart by position.
+            if !seen.insert(child.identity).inserted {
+                child.identity.append(.index(children.count))
+                seen.insert(child.identity)
+            }
+            if let existing = old.removeValue(forKey: child.identity) {
+                if existing.viewType == ObjectIdentifier(type(of: child.view)) {
+                    update(existing, with: child.view, inherited: inherited)
+                    children.append(existing)
+                    continue
+                }
+                unmount(existing)
+            }
+            children.append(mount(child, in: node, inherited: inherited))
+        }
+        for leftover in old.values { unmount(leftover) }
+        node.children = children
+    }
+
+    /// Gives a node a new value from its parent, and evaluates it again unless nothing changed.
+    private func update(_ node: Node, with view: any View, inherited: Inherited) {
+        let inheritanceChanged = inherited != node.inherited
+        guard node.isInvalid || inheritanceChanged || !areEqual(node.view, view) else { return }
+        if node.isPlaced, inheritanceChanged || (view as? any Primitive)?.drawsDifferently(from: node.view) ?? false {
+            damage(node.frame)
+        }
+        node.view = view
+        node.inherited = inherited
+        evaluate(node, fresh: true)
+    }
+
+    private func mount(_ child: ChildView, in parent: Node, inherited: Inherited) -> Node {
+        let node = Node(id: nextID, view: child.view, identity: child.identity, parent: parent, inherited: inherited)
+        nextID += 1
+        nodes[node.id] = node
+        node.primitive?.mount(node, in: self)
+        evaluate(node, fresh: true)
+        return node
+    }
+
+    private func unmount(_ node: Node) {
+        if node.isPlaced { damage(node.frame) }
+        node.primitive?.unmount(node, from: self)
+        nodes[node.id] = nil
+        node.isTracked = false
+        node.generation &+= 1
+        for child in node.children { unmount(child) }
+    }
+
+    // MARK: Layout
+
+    private func markNeedsLayout(_ node: Node) {
+        var current: Node? = node
+        while let next = current, !next.needsLayout || next === node {
+            next.needsLayout = true
+            current = next.parent
+        }
+    }
+
+    /// The size a node takes for a proposal, from its cache when nothing in it changed.
+    func size(of node: Node, for proposal: ProposedViewSize) -> Size {
+        if node.needsLayout {
+            node.sizes.removeAll(keepingCapacity: true)
+            node.needsLayout = false
+        }
+        if let cached = node.sizes.first(where: { $0.proposal == proposal }) { return cached.size }
+        let size: Size
+        if let primitive = node.primitive {
+            size = primitive.sizeThatFits(proposal, of: node, in: self)
+        } else if node.children.count == 1 {
+            size = self.size(of: node.children[0], for: proposal)
+        } else {
+            // A body of several views stacks them down the page.
+            size = node.contentSize(for: proposal, in: self)
+        }
+        if node.sizes.count == 8 { node.sizes.removeFirst() }
+        node.sizes.append((proposal, size))
+        return size
+    }
+
+    /// Places a node in `bounds`, damaging where it was and where it goes if they differ.
+    func place(_ node: Node, in bounds: Rect) {
+        if !node.isPlaced || node.frame != bounds {
+            if node.isPlaced { damage(node.frame) }
+            damage(bounds)
+            node.frame = bounds
+            node.isPlaced = true
+        }
+        if let primitive = node.primitive {
+            primitive.placeSubviews(of: node, in: bounds, tree: self)
+        } else {
+            node.placeContent(in: bounds, tree: self)
+        }
+    }
+
+    // MARK: Drawing
+
+    func damage(_ rect: Rect) {
+        let rect = rect.intersection(buffer.bounds)
+        guard !rect.isEmpty else { return }
+        damage.append(rect)
+    }
+
+    private func drawDamage() -> Bool {
+        guard !damage.isEmpty else { return false }
+        for rect in Self.merge(damage) {
+            buffer.fill(rect)
+            draw(root, clip: rect)
+        }
+        damage.removeAll(keepingCapacity: true)
+        return true
+    }
+
+    private func draw(_ node: Node, clip: Rect) {
+        let visible = node.frame.intersection(clip)
+        guard !visible.isEmpty else { return }
+        node.primitive?.draw(node, in: Region(buffer: buffer, bounds: node.frame, clip: visible,
+                                              style: node.inherited.style))
+        for child in node.children { draw(child, clip: visible) }
+    }
+
+    /// Joins rectangles that overlap or touch, and joins all of them once there are many, so a frame draws each
+    /// damaged cell once.
+    private static func merge(_ rects: [Rect]) -> [Rect] {
+        var merged: [Rect] = []
+        for rect in rects {
+            var current = rect
+            var index = 0
+            while index < merged.count {
+                let other = merged[index]
+                let touches = current.minColumn <= other.maxColumn && other.minColumn <= current.maxColumn
+                    && current.minRow <= other.maxRow && other.minRow <= current.maxRow
+                if touches {
+                    current = current.union(other)
+                    merged.remove(at: index)
+                    index = 0
+                } else {
+                    index += 1
+                }
+            }
+            merged.append(current)
+        }
+        if merged.count > 12 { return [merged.dropFirst().reduce(merged[0]) { $0.union($1) }] }
+        return merged
+    }
+}
+
+/// The nodes whose reads changed, gathered from whatever thread changed them until the frame loop takes them.
+final class Invalidations: Sendable {
+    private let state = Mutex<(pending: [(id: Int, generation: Int)], wake: (@Sendable () -> Void)?)>(([], nil))
+
+    func setWake(_ wake: @escaping @Sendable () -> Void) {
+        state.withLock { $0.wake = wake }
+    }
+
+    func add(_ id: Int, _ generation: Int) {
+        let wake = state.withLock { state in
+            state.pending.append((id, generation))
+            return state.wake
+        }
+        wake?()
+    }
+
+    var isPending: Bool { state.withLock { !$0.pending.isEmpty } }
+
+    func drain() -> [(id: Int, generation: Int)] {
+        state.withLock { state in
+            defer { state.pending.removeAll() }
+            return state.pending
+        }
+    }
+}
+
+extension Rect {
+    /// The smallest rectangle that covers both.
+    func union(_ other: Rect) -> Rect {
+        if isEmpty { return other }
+        if other.isEmpty { return self }
+        let column = min(minColumn, other.minColumn), row = min(minRow, other.minRow)
+        return Rect(column: column, row: row, columns: max(maxColumn, other.maxColumn) - column,
+                    rows: max(maxRow, other.maxRow) - row)
+    }
+}
