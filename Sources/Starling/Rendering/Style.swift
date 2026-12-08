@@ -28,6 +28,8 @@ public struct Style: Hashable, Sendable {
         public static let underline = Attributes(rawValue: 1 << 3)
         public static let inverse = Attributes(rawValue: 1 << 4)
         public static let strikethrough = Attributes(rawValue: 1 << 5)
+        /// A cell of a kitty graphics placeholder, whose ink is an image's id and is written exactly.
+        static let placeholder = Attributes(rawValue: 1 << 7)
     }
 
     /// Whether a blank cell in this style looks the same as one the terminal erases with it as the current style.

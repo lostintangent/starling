@@ -14,6 +14,8 @@ enum Reply: Hashable, Sendable {
     case version(String)
     /// OSC 10's foreground or OSC 11's background.
     case color(slot: Int, Color)
+    /// A cell's size in pixels, the answer to `CSI 16 t`, as a width and a height.
+    case cellPixels(Size)
 }
 
 /// What a terminal sends: an event for the app, or a reply for the terminal.

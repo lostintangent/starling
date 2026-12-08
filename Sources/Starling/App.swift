@@ -51,6 +51,7 @@ final class FrameLoop {
         environment.foreground = capabilities.foreground
         environment.background = capabilities.background
         environment.reduceMotion = reduceMotion
+        environment.cellPixels = terminal.cellPixels
         tree = ViewTree(size: terminal.size, environment: environment, content: content)
         renderer = Renderer(capabilities: capabilities)
         output.reserveCapacity(1 << 16)
@@ -125,6 +126,9 @@ final class FrameLoop {
             tree.environment.isFocused = isFocused
         case .resize(let size):
             tree.resize(to: size)
+            if let pixels = terminal.cellPixels, pixels != tree.environment.cellPixels {
+                tree.environment.cellPixels = pixels
+            }
         case .colorScheme(let scheme):
             tree.environment.colorScheme = scheme
         case .colors(let foreground, let background):

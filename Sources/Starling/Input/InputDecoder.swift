@@ -246,6 +246,8 @@ struct InputDecoder {
             inputs.append(.event(.focus(false)))
         case (nil, UInt8(ascii: "t")) where first == 48:
             inputs.append(.event(.resize(Size(columns: field(2), rows: field(1)))))
+        case (nil, UInt8(ascii: "t")) where first == 6:
+            inputs.append(.reply(.cellPixels(Size(columns: field(2), rows: field(1)))))
         case (nil, UInt8(ascii: "M")) where parameters.isEmpty:
             begin(.legacyMouse)
         case (nil, UInt8(ascii: "Z")):

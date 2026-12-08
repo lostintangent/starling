@@ -15,6 +15,8 @@ public final class EnvironmentValues {
     public package(set) var reduceMotion = false
     public package(set) var size = Size.zero
     public package(set) var capabilities = Capabilities()
+    /// A cell's size in pixels, the width and the height, for images made to fit cells, or nil where it isn't known.
+    public package(set) var cellPixels: Size?
     /// Ends the app and gives the terminal back.
     public package(set) var quit = Action {}
     /// Hands the terminal to the shell until the app is continued, as ⌃Z does.

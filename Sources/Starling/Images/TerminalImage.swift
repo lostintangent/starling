@@ -1,0 +1,89 @@
+import Synchronization
+
+/// A picture the terminal draws in a box of cells: PNG bytes the app made for that box at the terminal's cell size,
+/// transparent wherever the picture is. Starling sends it to the terminal once, before the first frame that shows it,
+/// with the kitty graphics protocol.
+public final class TerminalImage: Hashable, Sendable {
+    /// The number the terminal knows the image by, which its placeholder cells carry in their ink.
+    public let id: UInt32
+    public let png: [UInt8]
+    /// The cells the image fills.
+    public let size: Size
+
+    public init(png: [UInt8], size: Size) {
+        id = Self.nextID.wrappingAdd(1, ordering: .relaxed).oldValue
+        self.png = png
+        self.size = size
+    }
+
+    private static let nextID = Atomic<UInt32>(1)
+
+    public static func == (lhs: TerminalImage, rhs: TerminalImage) -> Bool { lhs.id == rhs.id }
+    public func hash(into hasher: inout Hasher) { hasher.combine(id) }
+
+    /// The ink a placeholder cell of this image carries: its id in 24 bits.
+    var color: Color {
+        .rgb(UInt8(truncatingIfNeeded: id >> 16), UInt8(truncatingIfNeeded: id >> 8), UInt8(truncatingIfNeeded: id))
+    }
+
+    /// The kitty graphics commands that send the image and give it a virtual placement its size, for Unicode
+    /// placeholders to show. The PNG goes in base64 chunks of 4,096 bytes, and the terminal answers nothing.
+    var transmission: [UInt8] {
+        var bytes: [UInt8] = []
+        let encoded = Base64.encode(png)
+        let chunk = 4096
+        var start = 0
+        repeat {
+            let end = min(encoded.count, start + chunk)
+            bytes.append("\u{1b}_G")
+            if start == 0 {
+                bytes.append("a=T,U=1,f=100,q=2,i=")
+                bytes.append(decimal: Int(id))
+                bytes.append(",c=")
+                bytes.append(decimal: size.columns)
+                bytes.append(",r=")
+                bytes.append(decimal: size.rows)
+                bytes.append(",")
+            }
+            bytes.append(end < encoded.count ? "m=1;" : "m=0;")
+            bytes.append(contentsOf: encoded[start..<end])
+            bytes.append("\u{1b}\\")
+            start = end
+        } while start < encoded.count
+        return bytes
+    }
+
+    /// The placeholder for the image's cell at `row` and `column`: U+10EEEE with a diacritic for each.
+    func placeholder(row: Int, column: Int) -> String {
+        var scalars = String.UnicodeScalarView()
+        scalars.append(Unicode.Scalar(0x10eeee)!)
+        scalars.append(Unicode.Scalar(Diacritics.values[min(row, Diacritics.values.count - 1)])!)
+        scalars.append(Unicode.Scalar(Diacritics.values[min(column, Diacritics.values.count - 1)])!)
+        return String(scalars)
+    }
+}
+
+/// Base64, for the bytes of an image.
+enum Base64 {
+    private static let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".utf8)
+
+    static func encode(_ bytes: [UInt8]) -> [UInt8] {
+        var output: [UInt8] = []
+        output.reserveCapacity((bytes.count + 2) / 3 * 4)
+        var index = 0
+        while index + 3 <= bytes.count {
+            let value = UInt32(bytes[index]) << 16 | UInt32(bytes[index + 1]) << 8 | UInt32(bytes[index + 2])
+            for shift in [18, 12, 6, 0] { output.append(alphabet[Int(value >> UInt32(shift) & 63)]) }
+            index += 3
+        }
+        let remaining = bytes.count - index
+        if remaining > 0 {
+            let value = UInt32(bytes[index]) << 16 | (remaining == 2 ? UInt32(bytes[index + 1]) << 8 : 0)
+            output.append(alphabet[Int(value >> 18 & 63)])
+            output.append(alphabet[Int(value >> 12 & 63)])
+            output.append(remaining == 2 ? alphabet[Int(value >> 6 & 63)] : UInt8(ascii: "="))
+            output.append(UInt8(ascii: "="))
+        }
+        return output
+    }
+}

@@ -22,6 +22,9 @@ public final class Terminal: Sendable {
     /// The terminal's size in cells.
     public var size: Size { reader.size }
 
+    /// A cell's size in pixels, as the terminal last reported it with its size, or as the probe found it.
+    public var cellPixels: Size? { reader.cellPixels ?? capabilities.cellPixels }
+
     /// Takes over the terminal the process runs in. It enters raw mode and the alternate screen, probes what the
     /// terminal can do, and turns on the mouse, bracketed paste and focus reports, and the kitty keyboard protocol,
     /// in-band resizes and color scheme reports where the terminal has them.
@@ -136,6 +139,7 @@ private final class Reader: @unchecked Sendable {
     private let input: Int32
     private let output: Int32
     private let sizeLock: Mutex<Size>
+    private let pixelLock = Mutex<Size?>(nil)
     private var decoder = InputDecoder()
     private var sources: [any DispatchSourceProtocol] = []
     private var buffer = [UInt8](repeating: 0, count: 4096)
@@ -154,7 +158,9 @@ private final class Reader: @unchecked Sendable {
     init(input: Int32, output: Int32) {
         self.input = input
         self.output = output
-        sizeLock = Mutex(Self.measure(output) ?? Size(columns: 80, rows: 24))
+        let measured = Self.measure(output)
+        sizeLock = Mutex(measured?.cells ?? Size(columns: 80, rows: 24))
+        pixelLock.withLock { $0 = measured?.cellPixels }
         (events, continuation) = AsyncStream.makeStream(of: Event.self)
         let read = DispatchSource.makeReadSource(fileDescriptor: input, queue: queue)
         read.setEventHandler { [unowned self] in readAvailable() }
@@ -163,6 +169,7 @@ private final class Reader: @unchecked Sendable {
     }
 
     var size: Size { sizeLock.withLock { $0 } }
+    var cellPixels: Size? { pixelLock.withLock { $0 } }
 
     /// Waits for the probe's replies until DA1's, or until the timeout passes without it.
     func probe(timeoutMilliseconds: Int) async -> ProbeResult {
@@ -266,7 +273,10 @@ private final class Reader: @unchecked Sendable {
     private static let colorQuery: [UInt8] = Array("\u{1b}]10;?\u{1b}\\\u{1b}]11;?\u{1b}\\\u{1b}[c".utf8)
 
     private func resized() {
-        if let size = Self.measure(output) { resize(to: size) }
+        guard let measured = Self.measure(output) else { return }
+        // The cell's pixels change with the font, which a resize reports too.
+        pixelLock.withLock { $0 = measured.cellPixels ?? $0 }
+        resize(to: measured.cells)
     }
 
     private func resize(to size: Size) {
@@ -284,10 +294,14 @@ private final class Reader: @unchecked Sendable {
         continuation.yield(.resume)
     }
 
-    private static func measure(_ descriptor: Int32) -> Size? {
+    /// The terminal's size in cells and, where it says, a cell's size in pixels.
+    private static func measure(_ descriptor: Int32) -> (cells: Size, cellPixels: Size?)? {
         var size = winsize()
         guard ioctl(descriptor, TIOCGWINSZ, &size) == 0, size.ws_col > 0, size.ws_row > 0 else { return nil }
-        return Size(columns: Int(size.ws_col), rows: Int(size.ws_row))
+        let cells = Size(columns: Int(size.ws_col), rows: Int(size.ws_row))
+        let pixels = size.ws_xpixel > 0 && size.ws_ypixel > 0
+            ? Size(columns: Int(size.ws_xpixel) / cells.columns, rows: Int(size.ws_ypixel) / cells.rows) : nil
+        return (cells, pixels)
     }
 }
 

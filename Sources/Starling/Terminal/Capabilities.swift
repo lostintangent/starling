@@ -26,11 +26,14 @@ public struct Capabilities: Hashable, Sendable {
     public let background: Color?
     /// Light or dark, as the terminal reports it, or else as its background is.
     public let colorScheme: ColorScheme?
+    /// A cell's size in pixels, the width and the height, for images made to fit cells.
+    public let cellPixels: Size?
 
     public init(synchronizedOutput: Bool = false, graphemeClustering: Bool = false, colorSchemeReports: Bool = false,
                 inBandResize: Bool = false, kittyKeyboard: Bool = false, kittyGraphics: Bool = false,
                 inlineImages: Bool = false, sixel: Bool = false, colorDepth: ColorDepth = .ansi, name: String? = nil,
-                foreground: Color? = nil, background: Color? = nil, colorScheme: ColorScheme? = nil) {
+                foreground: Color? = nil, background: Color? = nil, colorScheme: ColorScheme? = nil,
+                cellPixels: Size? = nil) {
         self.synchronizedOutput = synchronizedOutput
         self.graphemeClustering = graphemeClustering
         self.colorSchemeReports = colorSchemeReports
@@ -44,10 +47,11 @@ public struct Capabilities: Hashable, Sendable {
         self.foreground = foreground
         self.background = background
         self.colorScheme = colorScheme
+        self.cellPixels = cellPixels
     }
 
     /// The probe: DECRQM for modes 2026, 2027, 2031 and 2048, the kitty keyboard flags, a kitty graphics query
-    /// for a one-pixel image, XTVERSION, OSC 10 and 11, the color scheme, and DA1 last.
+    /// for a one-pixel image, XTVERSION, OSC 10 and 11, the color scheme, a cell's size in pixels, and DA1 last.
     static let probe: [UInt8] = Array((
         "\u{1b}[?2026$p\u{1b}[?2027$p\u{1b}[?2031$p\u{1b}[?2048$p"
             + "\u{1b}[?u"
@@ -55,6 +59,7 @@ public struct Capabilities: Hashable, Sendable {
             + "\u{1b}[>0q"
             + "\u{1b}]10;?\u{1b}\\\u{1b}]11;?\u{1b}\\"
             + "\u{1b}[?996n"
+            + "\u{1b}[16t"
             + "\u{1b}[c"
     ).utf8)
 
@@ -66,6 +71,7 @@ public struct Capabilities: Hashable, Sendable {
         var keyboard = false, graphics = false
         var version: String?
         var foreground: Color?, background: Color?
+        var cellPixels: Size?
         for reply in replies {
             switch reply {
             case .mode(let mode, let setting): modes[mode] = setting
@@ -75,6 +81,7 @@ public struct Capabilities: Hashable, Sendable {
             case .version(let text): version = text.isEmpty ? nil : text
             case .color(10, let color): foreground = color
             case .color(_, let color): background = color
+            case .cellPixels(let size): cellPixels = size.columns > 0 && size.rows > 0 ? size : nil
             }
         }
         // A mode the terminal can set: set, reset, or permanently set.
@@ -104,6 +111,7 @@ public struct Capabilities: Hashable, Sendable {
         self.init(synchronizedOutput: has(2026), graphemeClustering: has(2027), colorSchemeReports: has(2031),
                   inBandResize: has(2048), kittyKeyboard: keyboard, kittyGraphics: graphics,
                   inlineImages: isOne(of: "iterm", "wezterm", "vscode"), sixel: attributes.dropFirst().contains(4),
-                  colorDepth: depth, name: name, foreground: foreground, background: background, colorScheme: scheme)
+                  colorDepth: depth, name: name, foreground: foreground, background: background, colorScheme: scheme,
+                  cellPixels: cellPixels)
     }
 }

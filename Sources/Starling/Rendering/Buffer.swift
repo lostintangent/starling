@@ -7,6 +7,8 @@ public final class Buffer {
     public var cursor: Cursor?
     /// The node that placed the cursor, which hides it when it goes.
     var cursorOwner: Int?
+    /// The images the frame's placeholders show, which the renderer sends the terminal before any of their cells.
+    var images: Set<TerminalImage> = []
 
     var cells: [Cell]
     /// The rows drawn on since the renderer last read the buffer, so a frame compares only those.

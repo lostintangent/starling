@@ -23,6 +23,8 @@ public struct Renderer {
     private var position: Point?
     /// The cursor the terminal shows, or nil while it's hidden.
     private var cursor: Cursor?
+    /// The images the terminal has been sent, which it keeps for as long as the app runs.
+    private var sentImages: Set<UInt32> = []
     /// The shape the terminal last drew its cursor in.
     private var shape: Cursor.Shape?
 
@@ -62,6 +64,13 @@ public struct Renderer {
             sequences = []
         }
         let columns = size.columns
+        // An image goes before the first frame whose placeholders show it.
+        for image in buffer.images where !sentImages.contains(image.id) {
+            if output.count == start { beginFrame(&output) }
+            output.append(contentsOf: image.transmission)
+            sentImages.insert(image.id)
+        }
+        buffer.images.removeAll(keepingCapacity: true)
         buffer.cells.withUnsafeBufferPointer { cells in
             for row in 0..<size.rows where buffer.dirtyRows[row] {
                 buffer.dirtyRows[row] = false
@@ -238,7 +247,8 @@ public struct Renderer {
         if attributes.contains(.underline) { bytes.append(";4") }
         if attributes.contains(.inverse) { bytes.append(";7") }
         if attributes.contains(.strikethrough) { bytes.append(";9") }
-        appendColor(style.foreground.reduced(to: colorDepth), base: 30, into: &bytes)
+        appendColor(attributes.contains(.placeholder) ? style.foreground : style.foreground.reduced(to: colorDepth),
+                    base: 30, into: &bytes)
         appendColor(style.background.reduced(to: colorDepth), base: 40, into: &bytes)
         bytes.append("m")
         return bytes
