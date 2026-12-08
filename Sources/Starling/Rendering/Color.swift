@@ -93,3 +93,24 @@ extension Color {
         return 2 * dr * dr + 4 * dg * dg + 3 * db * db
     }
 }
+
+extension Color {
+    /// The red, green and blue this color draws as, where the terminal's own colors are `foreground` or
+    /// `background`.
+    func components(default: (UInt8, UInt8, UInt8)) -> (UInt8, UInt8, UInt8) {
+        switch self {
+        case .default: `default`
+        case .palette(let index): Self.rgb(ofPalette: index)
+        case .rgb(let red, let green, let blue): (red, green, blue)
+        }
+    }
+
+    /// The color `amount` of the way from `start` to `end`, where 0 is `start` and 1 is `end`.
+    static func mix(_ start: (UInt8, UInt8, UInt8), _ end: (UInt8, UInt8, UInt8), by amount: Double) -> Color {
+        let amount = min(1, max(0, amount))
+        func channel(_ a: UInt8, _ b: UInt8) -> UInt8 {
+            UInt8((Double(a) + (Double(b) - Double(a)) * amount).rounded())
+        }
+        return .rgb(channel(start.0, end.0), channel(start.1, end.1), channel(start.2, end.2))
+    }
+}

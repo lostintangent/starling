@@ -62,10 +62,17 @@ struct Inherited: Equatable {
     /// The axis of the stack a node is in, which a spacer and a divider follow.
     var axis: Axis?
     var scrollPosition: ScrollPosition?
+    /// How much of its own colors a node shows, the rest the terminal's background, as it fades in or dims.
+    var opacity = 1.0
+    /// Where a shimmer's highlight is, for the text inside it.
+    var shimmer: Shimmer?
+    /// Whether the mouse passes over the node, as it does over what a drawer dims.
+    var isInert = false
 
     static func == (lhs: Inherited, rhs: Inherited) -> Bool {
         lhs.style == rhs.style && lhs.lineLimit == rhs.lineLimit && lhs.truncationMode == rhs.truncationMode
-            && lhs.axis == rhs.axis && lhs.scrollPosition === rhs.scrollPosition
+            && lhs.axis == rhs.axis && lhs.scrollPosition === rhs.scrollPosition && lhs.opacity == rhs.opacity
+            && lhs.shimmer == rhs.shimmer && lhs.isInert == rhs.isInert
     }
 }
 

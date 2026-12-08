@@ -1,3 +1,7 @@
+#if canImport(Darwin)
+import Darwin
+#endif
+
 /// An app that runs in the terminal: its state, and the views its `body` makes of it. Starling runs the loop that
 /// turns the terminal's events into frames: it drains every event, routes each, and draws once, and it draws
 /// nothing while nothing changes.
@@ -32,6 +36,11 @@ final class FrameLoop {
     private var output: [UInt8] = []
     private var events: [Event] = []
     private var isRunning = true
+    private let clock = ContinuousClock()
+    private let start: ContinuousClock.Instant
+    /// The wake for the next moment the views wait on, which exists only while something moves or waits on time.
+    private var timer: Task<Void, Never>?
+    private var timerDeadline: Duration?
 
     init(terminal: Terminal, content: some View, reduceMotion: Bool) {
         self.terminal = terminal
@@ -45,6 +54,10 @@ final class FrameLoop {
         tree = ViewTree(size: terminal.size, environment: environment, content: content)
         renderer = Renderer(capabilities: capabilities)
         output.reserveCapacity(1 << 16)
+        start = clock.now
+        var now = timespec()
+        clock_gettime(CLOCK_REALTIME, &now)
+        tree.wallClockAtZero = Double(now.tv_sec) + Double(now.tv_nsec) / 1e9
     }
 
     func run() async {
@@ -64,14 +77,36 @@ final class FrameLoop {
             isRunning = false
             wake.yield()
         }
-        defer { reading.cancel() }
+        defer {
+            reading.cancel()
+            timer?.cancel()
+        }
         draw()
+        schedule(wake)
         for await _ in wakes {
+            let now = start.duration(to: clock.now)
+            if let deadline = timerDeadline, deadline <= now { timerDeadline = nil }
+            tree.advance(to: now)
             let pending = events
             events.removeAll(keepingCapacity: true)
             for event in pending { handle(event) }
             guard isRunning else { break }
             draw()
+            schedule(wake)
+        }
+    }
+
+    /// Sets the one timer the loop keeps, for the next moment the views wait on, or clears it when none do.
+    private func schedule(_ wake: AsyncStream<Void>.Continuation) {
+        let deadline = tree.nextDeadline
+        guard deadline != timerDeadline else { return }
+        timer?.cancel()
+        timerDeadline = deadline
+        guard let deadline else { return }
+        let clock = clock, instant = start.advanced(by: deadline)
+        timer = Task {
+            try? await Task.sleep(until: instant, clock: clock)
+            if !Task.isCancelled { wake.yield() }
         }
     }
 

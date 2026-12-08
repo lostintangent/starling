@@ -47,9 +47,11 @@ package final class ViewTree {
     /// Brings the buffer up to date and returns whether any of its cells may have changed.
     @discardableResult
     package func update() -> Bool {
+        Self.current = self
         // Laying out can move what a view reads, as a list settles where it's scrolled, so a few passes let the frame
         // settle before it draws.
         for _ in 0..<4 {
+            needsAnotherPass = false
             for (id, generation) in invalidations.drain() {
                 guard let node = nodes[id], node.generation == generation else { continue }
                 node.isTracked = false
@@ -66,7 +68,6 @@ package final class ViewTree {
                 place(root, in: bounds)
             }
             if !invalidations.isPending, !needsAnotherPass { break }
-            needsAnotherPass = false
         }
         return drawDamage()
     }
@@ -79,6 +80,56 @@ package final class ViewTree {
     }
 
     private var needsAnotherPass = false
+
+    // MARK: Time
+
+    /// How long the tree has run, on its host's clock: a continuous clock in a terminal, and a test clock in a test.
+    package private(set) var time = Duration.zero
+    /// The wall clock's seconds since 1970 when `time` was zero, for schedules that follow the wall clock.
+    package var wallClockAtZero = 0.0
+    /// The nodes whose schedules invalidate them as time passes.
+    var timelines: Set<Int> = []
+    /// The nodes that move, and want the next frame.
+    private var animating: Set<Int> = []
+    /// The tree evaluating views, for the views that read its time.
+    static var current: ViewTree?
+    /// How often a motion that moves every frame draws: 60 times a second.
+    nonisolated static let frameInterval = Duration.nanoseconds(16_666_667)
+
+    /// Whether motion holds still: while the terminal's window isn't focused, and always under reduced motion.
+    var isMotionPaused: Bool { environment.reduceMotion || !environment.isFocused }
+
+    /// Evaluates `node` again on the next frame, for a node that's moving.
+    func requestFrame(for node: Node) {
+        animating.insert(node.id)
+    }
+
+    /// Moves the tree's time on, invalidating each node whose schedule has come due.
+    package func advance(to time: Duration) {
+        self.time = time
+        for id in timelines {
+            if let node = nodes[id], let deadline = deadline(of: node), deadline <= time { invalidate(node) }
+        }
+        for id in animating {
+            if let node = nodes[id] { invalidate(node) }
+        }
+        animating.removeAll()
+    }
+
+    /// When the tree next needs a frame for time alone, or nil when nothing it shows moves or waits on the clock.
+    package var nextDeadline: Duration? {
+        var next = animating.isEmpty ? nil : time + Self.frameInterval
+        for id in timelines {
+            if let node = nodes[id], let deadline = deadline(of: node) { next = min(next ?? deadline, deadline) }
+        }
+        return next
+    }
+
+    private func deadline(of node: Node) -> Duration? {
+        guard let state = node.cache as? TimelineState else { return nil }
+        if state.schedule.isMotion, isMotionPaused { return nil }
+        return state.schedule.next(after: state.evaluatedAt, wallClockAtZero: wallClockAtZero)
+    }
 
     // MARK: Evaluating
 
@@ -219,6 +270,17 @@ package final class ViewTree {
 
     // MARK: Drawing
 
+    /// The terminal's own ink and fill, as it reported them, or as its light or dark usually are.
+    private var ink: (UInt8, UInt8, UInt8) {
+        environment.foreground?.components(default: (0, 0, 0))
+            ?? (environment.colorScheme == .dark ? (0xf2, 0xf2, 0xf2) : (0x1d, 0x1d, 0x1f))
+    }
+
+    private var paper: (UInt8, UInt8, UInt8) {
+        environment.background?.components(default: (0, 0, 0))
+            ?? (environment.colorScheme == .dark ? (0x1e, 0x1e, 0x1e) : (0xff, 0xff, 0xff))
+    }
+
     func damage(_ rect: Rect) {
         let rect = rect.intersection(buffer.bounds)
         guard !rect.isEmpty else { return }
@@ -239,7 +301,8 @@ package final class ViewTree {
         let visible = node.frame.intersection(clip)
         guard !visible.isEmpty else { return }
         node.primitive?.draw(node, in: Region(buffer: buffer, bounds: node.frame, clip: visible,
-                                              style: node.inherited.style))
+                                              style: node.inherited.style, opacity: node.inherited.opacity,
+                                              ink: ink, paper: paper))
         for child in node.children { draw(child, clip: visible) }
     }
 

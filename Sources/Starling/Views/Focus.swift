@@ -149,6 +149,8 @@ extension ViewTree {
 
     private func node(at point: Point, in node: Node) -> Node? {
         guard node.frame.contains(point) else { return nil }
+        // What a drawer dims takes no clicks of its own, so they go to the drawer.
+        if node.inherited.isInert { return node }
         for child in node.children.reversed() {
             if let hit = self.node(at: point, in: child) { return hit }
         }

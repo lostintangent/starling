@@ -16,7 +16,7 @@ public struct Canvas: View, Primitive {
 }
 
 /// The rectangle of the buffer a view draws in, with its own coordinates from its top left and a clip, and the
-/// style it inherits.
+/// style it inherits. A region that's fading in or dimmed mixes every color it draws toward the terminal's background.
 public struct Region {
     let buffer: Buffer
     /// Where the view is, in the buffer's coordinates.
@@ -24,6 +24,11 @@ public struct Region {
     let clip: Rect
     /// The style the view inherits from its ancestors' modifiers.
     public let style: Style
+    /// How much of its own colors the region shows.
+    let opacity: Double
+    /// The terminal's own ink and fill, which a color mixes with when the terminal's own is all that's known.
+    let ink: (UInt8, UInt8, UInt8)
+    let paper: (UInt8, UInt8, UInt8)
 
     public var size: Size { bounds.size }
 
@@ -31,19 +36,36 @@ public struct Region {
     @discardableResult
     public func draw(_ text: some StringProtocol, at point: Point, style: Style? = nil) -> Int {
         let start = Point(column: bounds.minColumn + point.column, row: bounds.minRow + point.row)
-        return buffer.draw(text, at: start, style: style ?? self.style, clip: clip) - bounds.minColumn
+        return buffer.draw(text, at: start, style: faded(style ?? self.style), clip: clip) - bounds.minColumn
     }
 
     /// Fills a rectangle of the region with blanks in `style`.
     public func fill(_ rect: Rect, style: Style) {
         let rect = Rect(origin: Point(column: bounds.minColumn + rect.minColumn, row: bounds.minRow + rect.minRow),
                         size: rect.size)
-        buffer.fill(rect.intersection(clip), style: style)
+        buffer.fill(rect.intersection(clip), style: faded(style))
     }
 
     /// Places the terminal's cursor in the region, as a text field does.
     public func showCursor(at point: Point, shape: Cursor.Shape = .bar) {
         let position = Point(column: bounds.minColumn + point.column, row: bounds.minRow + point.row)
         if clip.contains(position) { buffer.cursor = Cursor(position: position, shape: shape) }
+    }
+
+    /// `color` mixed toward `other` by `amount`, where 0 keeps it and 1 is the other, with the terminal's own colors
+    /// standing in for `.default`.
+    public func mix(_ color: Color, with other: Color, by amount: Double, isBackground: Bool = false) -> Color {
+        let fallback = isBackground ? paper : ink
+        return Color.mix(color.components(default: fallback), other.components(default: fallback), by: amount)
+    }
+
+    private func faded(_ style: Style) -> Style {
+        guard opacity < 1 else { return style }
+        var style = style
+        style.foreground = Color.mix(paper, style.foreground.components(default: ink), by: opacity)
+        if style.background != .default {
+            style.background = Color.mix(paper, style.background.components(default: paper), by: opacity)
+        }
+        return style
     }
 }

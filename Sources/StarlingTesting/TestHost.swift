@@ -13,8 +13,13 @@ public final class TestHost {
     private var renderer = Renderer()
     private var output: [UInt8] = []
 
+    /// How long the host has run, on its test clock, which moves only when a test advances it.
+    public private(set) var time = Duration.zero
+
+    /// A host whose test clock starts at `wallClock`, in seconds since 1970, for views that follow the wall clock.
     public init<Content: View>(size: Size, colorScheme: ColorScheme = .dark, reduceMotion: Bool = false,
                                capabilities: Capabilities = Capabilities(colorDepth: .truecolor),
+                               wallClock: Double = 0,
                                @ViewBuilder content: @escaping @MainActor () -> Content) {
         environment = EnvironmentValues()
         environment.colorScheme = colorScheme
@@ -23,6 +28,7 @@ public final class TestHost {
         environment.foreground = capabilities.foreground
         environment.background = capabilities.background
         tree = ViewTree(size: size, environment: environment, content: Root(content: content))
+        tree.wallClockAtZero = wallClock
         terminal = TestTerminal(size: size)
         terminal.read(Array("\u{1b}[?7l".utf8))
         renderer = Renderer(colorDepth: capabilities.colorDepth, synchronizedOutput: true)
@@ -43,6 +49,22 @@ public final class TestHost {
         renderer.render(tree.buffer, into: &output)
         terminal.read(output)
     }
+
+    /// Moves the test clock on, drawing each moment the views wait on along the way, as the frame loop would.
+    public func advance(by duration: Duration) {
+        let end = time + duration
+        while let deadline = tree.nextDeadline, deadline <= end {
+            time = deadline
+            tree.advance(to: time)
+            update()
+        }
+        time = end
+        tree.advance(to: time)
+        update()
+    }
+
+    /// When the views next wait on the clock, or nil when nothing moves or waits on time, as at rest.
+    public var nextDeadline: Duration? { tree.nextDeadline }
 
     /// Presses a key, and reports whether a view handled it.
     @discardableResult

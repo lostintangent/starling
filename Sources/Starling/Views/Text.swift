@@ -97,11 +97,22 @@ public struct Text: View, Primitive, Equatable {
 
     func draw(_ node: Node, in region: Region) {
         let lines = layout(of: node, width: region.size.columns, rows: region.size.rows)
+        let shimmer = node.inherited.shimmer
         for (row, line) in lines.enumerated() where row < region.size.rows {
             var column = 0
             for piece in line.pieces {
-                column = region.draw(piece.text, at: Point(column: column, row: row),
-                                     style: runs[piece.run].emphasis.applied(to: region.style))
+                let style = runs[piece.run].emphasis.applied(to: region.style)
+                guard let shimmer else {
+                    column = region.draw(piece.text, at: Point(column: column, row: row), style: style)
+                    continue
+                }
+                // A shimmer mixes each character's ink toward its highlight by how near the highlight it is.
+                for character in piece.text {
+                    let amount = shimmer.amount(at: column, width: line.width)
+                    let ink = amount == 0 ? style
+                        : style.foreground(region.mix(style.foreground, with: shimmer.highlight, by: amount))
+                    column = region.draw(String(character), at: Point(column: column, row: row), style: ink)
+                }
             }
         }
     }
