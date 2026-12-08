@@ -1,0 +1,95 @@
+/// A cell's ink or fill: the terminal's own, one of its 256 palette entries, or an exact color.
+public enum Color: Hashable, Sendable {
+    /// The terminal's own foreground or background.
+    case `default`
+    /// An entry of the terminal's palette. The first 16 are the ANSI colors, which follow the terminal's theme.
+    case palette(UInt8)
+    case rgb(UInt8, UInt8, UInt8)
+
+    /// The color whose red, green and blue are written as six hexadecimal digits, as in 0xf5a623.
+    public init(hex: UInt32) {
+        self = .rgb(UInt8(truncatingIfNeeded: hex >> 16), UInt8(truncatingIfNeeded: hex >> 8),
+                    UInt8(truncatingIfNeeded: hex))
+    }
+}
+
+/// How many colors a terminal draws. A renderer brings each color down to the nearest the terminal has.
+public enum ColorDepth: Int, Hashable, Sendable, Comparable {
+    /// No color at all, for `NO_COLOR`. Bold, italic and the other attributes still draw.
+    case none
+    /// The 16 ANSI colors.
+    case ansi
+    /// The 256-color palette.
+    case palette
+    /// Any color, in 24 bits.
+    case truecolor
+
+    public static func < (lhs: ColorDepth, rhs: ColorDepth) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+extension Color {
+    /// The nearest color a terminal of `depth` draws, or the terminal's own where it draws none.
+    public func reduced(to depth: ColorDepth) -> Color {
+        switch (self, depth) {
+        case (.default, _), (_, .truecolor): self
+        case (_, .none): .default
+        case (.palette(let index), .palette): .palette(index)
+        case (.palette(let index), .ansi): index < 16 ? self : .palette(Self.nearestANSI(to: Self.rgb(ofPalette: index)))
+        case (.rgb(let r, let g, let b), .palette): .palette(Self.nearestPalette(to: (r, g, b)))
+        case (.rgb(let r, let g, let b), .ansi): .palette(Self.nearestANSI(to: (r, g, b)))
+        }
+    }
+
+    /// The xterm palette's channel levels for its 6 by 6 by 6 cube.
+    private static let cubeLevels: InlineArray<6, Int> = [0, 95, 135, 175, 215, 255]
+
+    /// The colors xterm gives the ANSI 16, which stand in for the terminal's theme when choosing among them.
+    private static let ansiColors: InlineArray<16, (Int, Int, Int)> = [
+        (0, 0, 0), (205, 0, 0), (0, 205, 0), (205, 205, 0), (0, 0, 238), (205, 0, 205), (0, 205, 205), (229, 229, 229),
+        (127, 127, 127), (255, 0, 0), (0, 255, 0), (255, 255, 0), (92, 92, 255), (255, 0, 255), (0, 255, 255),
+        (255, 255, 255),
+    ]
+
+    static func rgb(ofPalette index: UInt8) -> (UInt8, UInt8, UInt8) {
+        let index = Int(index)
+        if index < 16 {
+            let (r, g, b) = ansiColors[index]
+            return (UInt8(r), UInt8(g), UInt8(b))
+        }
+        if index >= 232 {
+            let level = UInt8(8 + (index - 232) * 10)
+            return (level, level, level)
+        }
+        let cube = index - 16
+        return (UInt8(cubeLevels[cube / 36]), UInt8(cubeLevels[cube / 6 % 6]), UInt8(cubeLevels[cube % 6]))
+    }
+
+    private static func nearestPalette(to color: (UInt8, UInt8, UInt8)) -> UInt8 {
+        let (r, g, b) = (Int(color.0), Int(color.1), Int(color.2))
+        func level(_ channel: Int) -> Int {
+            channel < 48 ? 0 : channel < 115 ? 1 : (channel - 35) / 40
+        }
+        let cube = (level(r), level(g), level(b))
+        let cubeColor = (cubeLevels[cube.0], cubeLevels[cube.1], cubeLevels[cube.2])
+        let gray = min(23, max(0, ((r + g + b) / 3 - 3) / 10))
+        let grayLevel = 8 + gray * 10
+        let cubeDistance = distance((r, g, b), cubeColor)
+        let grayDistance = distance((r, g, b), (grayLevel, grayLevel, grayLevel))
+        return grayDistance < cubeDistance ? UInt8(232 + gray) : UInt8(16 + cube.0 * 36 + cube.1 * 6 + cube.2)
+    }
+
+    private static func nearestANSI(to color: (UInt8, UInt8, UInt8)) -> UInt8 {
+        var best = 0, bestDistance = Int.max
+        for index in 0..<16 {
+            let candidate = distance((Int(color.0), Int(color.1), Int(color.2)), ansiColors[index])
+            if candidate < bestDistance { (best, bestDistance) = (index, candidate) }
+        }
+        return UInt8(best)
+    }
+
+    /// The squared distance between two colors, weighted for how the eye sees red, green and blue.
+    private static func distance(_ a: (Int, Int, Int), _ b: (Int, Int, Int)) -> Int {
+        let (dr, dg, db) = (a.0 - b.0, a.1 - b.1, a.2 - b.2)
+        return 2 * dr * dr + 4 * dg * dg + 3 * db * db
+    }
+}
