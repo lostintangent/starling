@@ -42,6 +42,12 @@ extension TestTerminal {
                 var characters = "", positions: [String] = []
                 for cell in column..<end {
                     guard let character = character(at: Point(column: cell, row: row)), character != " " else { continue }
+                    // Blocks and box drawing are shapes, as Ghostty and iTerm2 draw them, not a font's glyphs.
+                    if let shape = Self.shape(for: character, x: cell * cellWidth, y: y, width: cellWidth,
+                                              height: cellHeight, color: hex(front)) {
+                        svg += shape
+                        continue
+                    }
                     characters += String(character).xmlEscaped
                     positions.append(String(cell * cellWidth))
                     // A character of several scalars still takes one position.
@@ -60,6 +66,65 @@ extension TestTerminal {
             }
         }
         return svg + "</g>\n</svg>\n"
+    }
+
+    /// A block element as the rectangle it fills, or a light box-drawing line as strokes through the cell's middle,
+    /// or nil for any other character.
+    private static func shape(for character: Character, x: Int, y: Int, width: Int, height: Int, color: String) -> String? {
+        guard let scalar = character.unicodeScalars.first?.value, character.unicodeScalars.count == 1 else { return nil }
+        let w = Double(width), h = Double(height), left = Double(x), top = Double(y)
+        func rect(_ dx: Double, _ dy: Double, _ rw: Double, _ rh: Double, opacity: Double = 1) -> String {
+            "<rect x=\"\(left + dx)\" y=\"\(top + dy)\" width=\"\(rw)\" height=\"\(rh)\" fill=\"\(color)\""
+                + (opacity < 1 ? " fill-opacity=\"\(opacity)\"" : "") + "/>\n"
+        }
+        switch scalar {
+        case 0x2580: return rect(0, 0, w, h / 2)
+        case 0x2581...0x2588:
+            let fraction = Double(scalar - 0x2580) / 8
+            return rect(0, h * (1 - fraction), w, h * fraction)
+        case 0x2589...0x258f:
+            let fraction = Double(0x2590 - scalar) / 8
+            return rect(0, 0, w * fraction, h)
+        case 0x2590: return rect(w / 2, 0, w / 2, h)
+        case 0x2591, 0x2592, 0x2593: return rect(0, 0, w, h, opacity: Double(scalar - 0x2590) / 4)
+        case 0x2594: return rect(0, 0, w, h / 8)
+        case 0x2595: return rect(w * 7 / 8, 0, w / 8, h)
+        default: break
+        }
+        // Light lines: which of the four arms from the cell's middle each draws, and whether its corner is round.
+        let arms: (up: Bool, right: Bool, down: Bool, left: Bool, round: Bool)
+        switch scalar {
+        case 0x2500: arms = (false, true, false, true, false)
+        case 0x2502: arms = (true, false, true, false, false)
+        case 0x250c: arms = (false, true, true, false, false)
+        case 0x2510: arms = (false, false, true, true, false)
+        case 0x2514: arms = (true, true, false, false, false)
+        case 0x2518: arms = (true, false, false, true, false)
+        case 0x251c: arms = (true, true, true, false, false)
+        case 0x2524: arms = (true, false, true, true, false)
+        case 0x252c: arms = (false, true, true, true, false)
+        case 0x2534: arms = (true, true, false, true, false)
+        case 0x253c: arms = (true, true, true, true, false)
+        case 0x256d: arms = (false, true, true, false, true)
+        case 0x256e: arms = (false, false, true, true, true)
+        case 0x256f: arms = (true, false, false, true, true)
+        case 0x2570: arms = (true, true, false, false, true)
+        default: return nil
+        }
+        let cx = left + w / 2, cy = top + h / 2
+        var path = ""
+        if arms.round {
+            // A rounded corner curves from one arm's end through the middle to the other's.
+            let start = arms.up ? "\(cx),\(top)" : "\(cx),\(top + h)"
+            let end = arms.right ? "\(left + w),\(cy)" : "\(left),\(cy)"
+            path = "M\(start) Q\(cx),\(cy) \(end)"
+        } else {
+            if arms.up { path += "M\(cx),\(top) L\(cx),\(cy) " }
+            if arms.down { path += "M\(cx),\(cy) L\(cx),\(top + h) " }
+            if arms.left { path += "M\(left),\(cy) L\(cx),\(cy) " }
+            if arms.right { path += "M\(cx),\(cy) L\(left + w),\(cy) " }
+        }
+        return "<path d=\"\(path)\" stroke=\"\(color)\" stroke-width=\"1\" fill=\"none\"/>\n"
     }
 
     private static func rgb(_ color: Color?) -> (Int, Int, Int)? {
