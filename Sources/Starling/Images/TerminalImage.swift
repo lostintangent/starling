@@ -1,8 +1,8 @@
 import Synchronization
 
 /// A picture the terminal draws in a box of cells: PNG bytes the app made for that box at the terminal's cell size,
-/// transparent wherever the picture is. Starling sends it to the terminal once, before the first frame that shows it,
-/// with the kitty graphics protocol.
+/// transparent wherever the picture is. Where the terminal draws kitty graphics, Starling sends it once, before the
+/// first frame that shows it. Everywhere else it draws as half blocks.
 public final class TerminalImage: Hashable, Sendable {
     /// The number the terminal knows the image by, which its placeholder cells carry in their ink.
     public let id: UInt32
@@ -17,6 +17,16 @@ public final class TerminalImage: Hashable, Sendable {
     }
 
     private static let nextID = Atomic<UInt32>(1)
+
+    /// The image as half blocks' pixels, decoded once on first use.
+    var halfBlocks: [UInt32]? {
+        decoded.withLock { pixels in
+            if pixels == nil { pixels = HalfBlocks.pixels(of: png, size: size) ?? [] }
+            return pixels!.isEmpty ? nil : pixels
+        }
+    }
+
+    private let decoded = Mutex<[UInt32]?>(nil)
 
     public static func == (lhs: TerminalImage, rhs: TerminalImage) -> Bool { lhs.id == rhs.id }
     public func hash(into hasher: inout Hasher) { hasher.combine(id) }

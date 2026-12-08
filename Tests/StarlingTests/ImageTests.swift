@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
 @testable import Starling
 import StarlingTesting
@@ -15,7 +17,10 @@ import StarlingTesting
 
     @Test func anImageIsSentOnceThenShownByItsPlaceholders() {
         let image = TerminalImage(png: png, size: Size(columns: 3, rows: 2))
-        let host = TestHost(size: Size(columns: 6, rows: 2)) { HStack { Image(image); Text("ok") } }
+        let host = TestHost(size: Size(columns: 6, rows: 2),
+                            capabilities: Capabilities(kittyGraphics: true, colorDepth: .truecolor)) {
+            HStack { Image(image); Text("ok") }
+        }
         // The placeholder cells carry the image's id in their ink, each a cell wide.
         let id = image.id
         let ink = host.terminal.style(at: Point(column: 1, row: 1)).foreground
@@ -49,6 +54,26 @@ import StarlingTesting
         var second: [UInt8] = []
         renderer.render(buffer, into: &second)
         #expect(!String(decoding: second, as: UTF8.self).contains("\u{1b}_G"))
+    }
+
+    @Test func withoutKittyGraphicsAnImageIsHalfBlocks() throws {
+        // Two cells: red over green on the left, and blue over nothing on the right.
+        let pixels: [UInt32] = [0xff00_00ff, 0xffff_0000, 0xff00_ff00, 0x0000_0000]
+        let context = try #require(CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8,
+                                             space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        pixels.withUnsafeBytes { context.data!.copyMemory(from: $0.baseAddress!, byteCount: 16) }
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+        #expect(CGImageDestinationFinalize(destination))
+        let image = TerminalImage(png: [UInt8](data as Data), size: Size(columns: 2, rows: 1))
+        let host = TestHost(size: Size(columns: 4, rows: 1)) { Image(image) }
+        #expect(host.screen == "▀▀")
+        #expect(host.terminal.style(at: .zero).foreground == .rgb(255, 0, 0))
+        #expect(host.terminal.style(at: .zero).background == .rgb(0, 255, 0))
+        #expect(host.terminal.style(at: Point(column: 1, row: 0)).foreground == .rgb(0, 0, 255))
+        #expect(host.terminal.style(at: Point(column: 1, row: 0)).background == .default)
     }
 
     @Test func thePlaceholderCharacterTakesOneCell() {

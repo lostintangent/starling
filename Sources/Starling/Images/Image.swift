@@ -1,7 +1,6 @@
-/// A picture in a box of cells, drawn with the kitty graphics protocol's Unicode placeholders, so it's ordinary cells
-/// that scroll, clip and diff like text. It's only for a terminal whose capabilities say it draws kitty graphics, and
-/// an app shows something else, such as an avatar's initial, everywhere else. Under a fade or a dim it shows the
-/// variant `faded` makes for its opacity, since a terminal can't mix an image's colors itself.
+/// A picture in a box of cells. Where the terminal draws kitty graphics, it's drawn with Unicode placeholders, so it's
+/// ordinary cells that scroll, clip and diff like text, and under a fade or a dim it shows the variant `faded` makes
+/// for its opacity, since a terminal can't mix an image's colors itself. Everywhere else it's a half-block thumbnail.
 public struct Image: View, Primitive {
     public var body: Never { fatalError() }
 
@@ -15,7 +14,16 @@ public struct Image: View, Primitive {
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size { image.size }
 
+    // Reading the capabilities while the node is evaluated keeps how it draws with it.
+    func children(of node: Node, into children: inout [ChildView]) {
+        node.cache = ImageState(usesPlaceholders: EnvironmentValues.current.capabilities.kittyGraphics)
+    }
+
     func draw(_ node: Node, in region: Region) {
+        guard (node.cache as? ImageState)?.usesPlaceholders ?? false else {
+            if let pixels = image.halfBlocks { HalfBlocks.draw(pixels, size: image.size, in: region) }
+            return
+        }
         let opacity = node.inherited.opacity
         let shown = opacity < 1 ? faded?(opacity) ?? image : image
         region.buffer.images.insert(shown)
@@ -31,4 +39,9 @@ public struct Image: View, Primitive {
     }
 
     func drawsDifferently(from old: any View) -> Bool { (old as? Image)?.image != image }
+}
+
+final class ImageState {
+    let usesPlaceholders: Bool
+    init(usesPlaceholders: Bool) { self.usesPlaceholders = usesPlaceholders }
 }
