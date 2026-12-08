@@ -1,0 +1,80 @@
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+/// Building the bytes Starling writes to a terminal: text, numbers and control sequences, appended to a buffer that
+/// keeps its capacity from frame to frame.
+extension [UInt8] {
+    /// Appends ASCII text, such as the fixed part of a control sequence.
+    mutating func append(_ text: StaticString) {
+        text.withUTF8Buffer { append(contentsOf: $0) }
+    }
+
+    /// Appends a number in decimal.
+    mutating func append(decimal value: Int) {
+        guard value >= 10 else {
+            append(UInt8(truncatingIfNeeded: value) &+ 0x30)
+            return
+        }
+        var digits: InlineArray<20, UInt8> = .init(repeating: 0)
+        var count = 0
+        var remaining = value
+        while remaining > 0 {
+            digits[count] = UInt8(truncatingIfNeeded: remaining % 10) &+ 0x30
+            remaining /= 10
+            count += 1
+        }
+        while count > 0 {
+            count -= 1
+            append(digits[count])
+        }
+    }
+
+    /// Appends a scalar in UTF-8.
+    mutating func append(scalar value: UInt32) {
+        switch value {
+        case ..<0x80:
+            append(UInt8(truncatingIfNeeded: value))
+        case ..<0x800:
+            append(UInt8(truncatingIfNeeded: 0xc0 | value >> 6))
+            append(UInt8(truncatingIfNeeded: 0x80 | value & 0x3f))
+        case ..<0x1_0000:
+            append(UInt8(truncatingIfNeeded: 0xe0 | value >> 12))
+            append(UInt8(truncatingIfNeeded: 0x80 | value >> 6 & 0x3f))
+            append(UInt8(truncatingIfNeeded: 0x80 | value & 0x3f))
+        default:
+            append(UInt8(truncatingIfNeeded: 0xf0 | value >> 18))
+            append(UInt8(truncatingIfNeeded: 0x80 | value >> 12 & 0x3f))
+            append(UInt8(truncatingIfNeeded: 0x80 | value >> 6 & 0x3f))
+            append(UInt8(truncatingIfNeeded: 0x80 | value & 0x3f))
+        }
+    }
+
+    /// Appends text from elsewhere, such as a title or a link, without its controls, so nothing it holds can end
+    /// the sequence it's in or start one of its own.
+    mutating func append(sanitized text: some StringProtocol) {
+        for scalar in text.unicodeScalars where !ColumnWidth.isControl(scalar.value) {
+            append(scalar: scalar.value)
+        }
+    }
+}
+
+/// Writes all of `bytes` to a file descriptor, through interruptions and partial writes. Returns false if the
+/// descriptor fails, as it does once the terminal has gone.
+@discardableResult
+func writeAll(_ bytes: UnsafeRawBufferPointer, to descriptor: Int32) -> Bool {
+    guard var base = bytes.baseAddress else { return true }
+    var remaining = bytes.count
+    while remaining > 0 {
+        let written = write(descriptor, base, remaining)
+        if written < 0 {
+            if errno == EINTR || errno == EAGAIN { continue }
+            return false
+        }
+        base += written
+        remaining -= written
+    }
+    return true
+}

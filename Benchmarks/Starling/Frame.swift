@@ -1,0 +1,74 @@
+import Starling
+
+/// Text like a channel's: prose with names, code, the odd emoji and CJK.
+enum Corpus {
+    static let words = [
+        "the", "lead", "shipped", "a", "fix", "for", "wrapping", "`Canvas.draw`", "which", "now", "keeps", "wide",
+        "characters", "whole", "✓", "done", "and", "reviewed", "by", "@designer", "before", "merging", "🚀", "into",
+        "main", "日本語", "テキスト", "with", "benchmarks", "under", "their", "bars", "—", "see", "#42", "thanks!",
+    ]
+
+    static func text(characters: Int) -> String {
+        var text = ""
+        var index = 7
+        while text.count < characters {
+            index = (index &* 1_103_515_245 &+ 12345) & 0x7fff_ffff
+            text += words[index % words.count]
+            text += index % 23 == 0 ? "\n" : " "
+        }
+        return text
+    }
+}
+
+/// A frame like toy's at 200 columns: a channel list down the left, a transcript of rows with avatars, names, times
+/// and wrapped messages, and a status bar.
+enum Frame {
+    static let lines: [String] = Corpus.text(characters: 40_000).wrapped(toWidth: 150).map(String.init)
+    static let wash = Style(background: .rgb(36, 36, 44))
+    static let border = Style(foreground: .rgb(70, 70, 82))
+    static let name = Style(foreground: .rgb(245, 166, 35), attributes: .bold)
+    static let dim = Style(foreground: .rgb(140, 140, 150))
+    static let body = Style.plain
+    static let avatars = [Color.rgb(109, 40, 217), .rgb(15, 118, 110), .rgb(190, 24, 93), .rgb(37, 99, 235)]
+
+    static func draw(on canvas: Canvas, scrolledTo offset: Int) {
+        let size = canvas.size
+        canvas.clear()
+        canvas.fill(Rect(column: 0, row: 0, columns: 30, rows: size.rows - 1), style: wash)
+        for row in 0..<(size.rows - 1) {
+            canvas.draw(row % 3 == 0 ? "•" : " ", at: Point(column: 1, row: row), style: wash.foreground(.rgb(59, 130, 246)))
+            canvas.draw("channel-\((row + offset / 8) % 97)", at: Point(column: 3, row: row), style: wash)
+            canvas.draw("│", at: Point(column: 30, row: row), style: border)
+            let line = (row + offset) % lines.count
+            if line % 4 == 0 {
+                canvas.draw(" L ", at: Point(column: 32, row: row), style: Style(foreground: .rgb(255, 255, 255),
+                                                                                background: avatars[line % 4]))
+                let end = canvas.draw("Lead", at: Point(column: 36, row: row), style: name)
+                canvas.draw("→ Designer · 2:41 PM", at: Point(column: end + 1, row: row), style: dim)
+            } else {
+                canvas.draw(lines[line], at: Point(column: 36, row: row), style: body,
+                            clip: Rect(column: 31, row: 0, columns: size.columns - 31, rows: size.rows))
+            }
+        }
+        canvas.draw(" live · 3 servers · ⌃K palette  ? keys", at: Point(column: 0, row: size.rows - 1), style: dim)
+    }
+
+    /// A presence line whose 40 cells of text take a sweep of lighter ink, one step a frame.
+    static func shimmer(on canvas: Canvas, phase: Int) {
+        let text = Array("2 agents are working · wiring the form…")
+        for (index, character) in text.enumerated() {
+            let distance = abs(index - phase % 60)
+            let level = UInt8(150 + max(0, 90 - distance * 15))
+            canvas.draw(String(character), at: Point(column: 36 + index, row: 57),
+                        style: Style(foreground: .rgb(level, level, level)))
+        }
+    }
+
+    /// The bytes one frame writes after `change`.
+    static func bytes(of change: () -> Void, on canvas: Canvas, renderer: inout Renderer) -> Int {
+        change()
+        var output: [UInt8] = []
+        renderer.render(canvas, into: &output)
+        return output.count
+    }
+}

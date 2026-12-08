@@ -1,0 +1,8 @@
+{
+  "name": "starling-reference",
+  "private": true,
+  "description": "The pinned Unicode 11 provider that Starling's column widths come from, the same one Thrush pins.",
+  "dependencies": {
+    "@xterm/addon-unicode11": "0.9.0"
+  }
+}

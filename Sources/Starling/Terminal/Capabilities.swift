@@ -1,0 +1,114 @@
+/// What a terminal can do, asked once at launch with one burst of queries that ends in DA1. Every terminal answers
+/// DA1, so its answer marks the end of the others, and a terminal that answers nothing is given up on after a
+/// moment. The answers, read with what the environment says, make an immutable value.
+public struct Capabilities: Hashable, Sendable {
+    /// Mode 2026: the terminal shows a frame only once it's whole.
+    public let synchronizedOutput: Bool
+    /// Mode 2027: the terminal gives a character of several scalars the cells its grapheme cluster takes.
+    public let graphemeClustering: Bool
+    /// Mode 2031: the terminal reports switching between light and dark.
+    public let colorSchemeReports: Bool
+    /// Mode 2048: the terminal reports resizes in band.
+    public let inBandResize: Bool
+    /// The kitty keyboard protocol, which tells apart keys the legacy encodings can't, such as Shift+Enter.
+    public let kittyKeyboard: Bool
+    /// The kitty graphics protocol.
+    public let kittyGraphics: Bool
+    /// iTerm2's inline images, which iTerm2, WezTerm and VS Code draw.
+    public let inlineImages: Bool
+    /// Sixel graphics, which DA1's attribute 4 announces.
+    public let sixel: Bool
+    public let colorDepth: ColorDepth
+    /// The terminal's name and version, such as "ghostty 1.2.3", from XTVERSION or else `TERM_PROGRAM`.
+    public let name: String?
+    /// The terminal's own foreground and background, from OSC 10 and 11.
+    public let foreground: Color?
+    public let background: Color?
+    /// Light or dark, as the terminal reports it, or else as its background is.
+    public let colorScheme: ColorScheme?
+
+    public init(synchronizedOutput: Bool = false, graphemeClustering: Bool = false, colorSchemeReports: Bool = false,
+                inBandResize: Bool = false, kittyKeyboard: Bool = false, kittyGraphics: Bool = false,
+                inlineImages: Bool = false, sixel: Bool = false, colorDepth: ColorDepth = .ansi, name: String? = nil,
+                foreground: Color? = nil, background: Color? = nil, colorScheme: ColorScheme? = nil) {
+        self.synchronizedOutput = synchronizedOutput
+        self.graphemeClustering = graphemeClustering
+        self.colorSchemeReports = colorSchemeReports
+        self.inBandResize = inBandResize
+        self.kittyKeyboard = kittyKeyboard
+        self.kittyGraphics = kittyGraphics
+        self.inlineImages = inlineImages
+        self.sixel = sixel
+        self.colorDepth = colorDepth
+        self.name = name
+        self.foreground = foreground
+        self.background = background
+        self.colorScheme = colorScheme
+    }
+
+    /// The probe: DECRQM for modes 2026, 2027, 2031 and 2048, the kitty keyboard flags, a kitty graphics query
+    /// for a one-pixel image, XTVERSION, OSC 10 and 11, the color scheme, and DA1 last.
+    static let probe: [UInt8] = Array((
+        "\u{1b}[?2026$p\u{1b}[?2027$p\u{1b}[?2031$p\u{1b}[?2048$p"
+            + "\u{1b}[?u"
+            + "\u{1b}_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\u{1b}\\"
+            + "\u{1b}[>0q"
+            + "\u{1b}]10;?\u{1b}\\\u{1b}]11;?\u{1b}\\"
+            + "\u{1b}[?996n"
+            + "\u{1b}[c"
+    ).utf8)
+
+    /// Reads the probe's replies, and the color scheme if the terminal reported one, with the environment's
+    /// `TERM`, `TERM_PROGRAM`, `COLORTERM` and `NO_COLOR`.
+    init(replies: [Reply], colorScheme reported: ColorScheme? = nil, environment: [String: String]) {
+        var modes: [Int: Int] = [:]
+        var attributes: [Int] = []
+        var keyboard = false, graphics = false
+        var version: String?
+        var foreground: Color?, background: Color?
+        for reply in replies {
+            switch reply {
+            case .mode(let mode, let setting): modes[mode] = setting
+            case .deviceAttributes(let values): attributes = values
+            case .keyboardFlags: keyboard = true
+            case .graphics(let ok): graphics = ok
+            case .version(let text): version = text.isEmpty ? nil : text
+            case .color(10, let color): foreground = color
+            case .color(_, let color): background = color
+            }
+        }
+        // A mode the terminal can set: set, reset, or permanently set.
+        func has(_ mode: Int) -> Bool { [1, 2, 3].contains(modes[mode] ?? 0) }
+
+        let program = environment["TERM_PROGRAM"].flatMap { $0.isEmpty ? nil : $0 }
+        let name = version ?? program.map { program in
+            environment["TERM_PROGRAM_VERSION"].map { "\(program) \($0)" } ?? program
+        }
+        let identity = (version ?? program ?? "").lowercased()
+        func isOne(of names: String...) -> Bool { names.contains { identity.hasPrefix($0) } }
+
+        let depth: ColorDepth
+        if let noColor = environment["NO_COLOR"], !noColor.isEmpty {
+            depth = .none
+        } else if ["truecolor", "24bit"].contains(environment["COLORTERM"]?.lowercased() ?? "")
+                    || isOne(of: "ghostty", "kitty", "wezterm", "iterm", "vscode", "xterm.js", "tmux") {
+            depth = .truecolor
+        } else if (environment["TERM"] ?? "").contains("256color") {
+            depth = .palette
+        } else {
+            depth = .ansi
+        }
+
+        let scheme = reported ?? background.map { background in
+            guard case .rgb(let red, let green, let blue) = background else { return .dark }
+            // Rec. 709's weights, on the gamma-encoded channels, which is enough to tell light from dark.
+            let lightness = 0.2126 * Double(red) + 0.7152 * Double(green) + 0.0722 * Double(blue)
+            return lightness > 127.5 ? .light : .dark
+        }
+
+        self.init(synchronizedOutput: has(2026), graphemeClustering: has(2027), colorSchemeReports: has(2031),
+                  inBandResize: has(2048), kittyKeyboard: keyboard, kittyGraphics: graphics,
+                  inlineImages: isOne(of: "iterm", "wezterm", "vscode"), sixel: attributes.dropFirst().contains(4),
+                  colorDepth: depth, name: name, foreground: foreground, background: background, colorScheme: scheme)
+    }
+}

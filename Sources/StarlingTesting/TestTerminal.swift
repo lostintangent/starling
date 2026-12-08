@@ -1,0 +1,367 @@
+import Starling
+
+/// A terminal that reads back what a renderer writes, so a test can render any canvas at any size and compare the
+/// cells a terminal would show. It understands what Starling writes: text, cursor moves, erasing, SGR, OSC 8 links
+/// and the modes, and it places each character in the cells its column width says, as a terminal with grapheme
+/// clustering does.
+public struct TestTerminal {
+    public private(set) var size: Size
+    /// Where the cursor is, and whether it shows.
+    public private(set) var cursorPosition = Point.zero
+    public private(set) var isCursorVisible = true
+    public private(set) var cursorShape: Cursor.Shape?
+    /// Whether writing past the last column wraps to the next row, which Starling turns off.
+    public private(set) var autowrap = true
+    /// Whether a frame is being held with synchronized output.
+    public private(set) var isSynchronizing = false
+    /// Every byte the terminal has read, for a test that measures what a frame costs.
+    public private(set) var bytesRead = 0
+
+    private var cells: [TestCell]
+    private var pen = Style.plain
+    private var state = State.ground
+    private var sequence: [UInt8] = []
+    private var text: [UInt8] = []
+
+    public init(size: Size) {
+        self.size = size
+        cells = Array(repeating: .blank, count: size.columns * size.rows)
+    }
+
+    /// Changes the size as a window's resize does, keeping the cells that still fit at the top left.
+    public mutating func resize(to newSize: Size) {
+        var resized = Array(repeating: TestCell.blank, count: newSize.columns * newSize.rows)
+        for row in 0..<min(size.rows, newSize.rows) {
+            for column in 0..<min(size.columns, newSize.columns) {
+                resized[row * newSize.columns + column] = cells[row * size.columns + column]
+            }
+            // A wide character the new edge cuts in half is gone.
+            if newSize.columns < size.columns, newSize.columns > 0,
+               resized[row * newSize.columns + newSize.columns - 1].width == 2 {
+                resized[row * newSize.columns + newSize.columns - 1] = .blank
+            }
+        }
+        cells = resized
+        size = newSize
+        cursorPosition = Point(column: min(cursorPosition.column, max(0, newSize.columns - 1)),
+                               row: min(cursorPosition.row, max(0, newSize.rows - 1)))
+    }
+
+    /// Reads bytes as a terminal would.
+    public mutating func read(_ bytes: some Sequence<UInt8>) {
+        for byte in bytes {
+            bytesRead += 1
+            read(byte)
+        }
+        flushText()
+    }
+
+    /// The character in a cell, which is nil for the right half of a wide one.
+    public func character(at point: Point) -> Character? {
+        cells[point.row * size.columns + point.column].character
+    }
+
+    public func style(at point: Point) -> Style {
+        cells[point.row * size.columns + point.column].style
+    }
+
+    /// The characters of a row, with each wide one once.
+    public func text(ofRow row: Int) -> String {
+        String((0..<size.columns).compactMap { character(at: Point(column: $0, row: row)) })
+    }
+
+    /// Every row, top to bottom, without the blanks that end each.
+    public var screen: String {
+        (0..<size.rows).map { row in
+            var line = text(ofRow: row)
+            while line.last == " " { line.removeLast() }
+            return line
+        }.joined(separator: "\n")
+    }
+
+    /// The first cell where this terminal shows something other than `canvas`, or nil when they look the same. A
+    /// blank's style counts only for what shows on a blank.
+    public func firstDifference(from canvas: Canvas) -> Point? {
+        guard canvas.size == size else { return .zero }
+        for row in 0..<size.rows {
+            for column in 0..<size.columns {
+                let point = Point(column: column, row: row)
+                let mine = cells[row * size.columns + column]
+                let theirs = TestCell(character: canvas.character(at: point), width: 1, style: canvas.style(at: point))
+                if mine.character != theirs.character || mine.visibleStyle != theirs.visibleStyle { return point }
+            }
+        }
+        return nil
+    }
+
+    /// Whether this terminal shows the same cells as another.
+    public func looksLike(_ other: TestTerminal) -> Bool {
+        size == other.size && zip(cells, other.cells).allSatisfy { mine, theirs in
+            mine.character == theirs.character && mine.visibleStyle == theirs.visibleStyle
+        }
+    }
+
+    // MARK: Reading
+
+    private enum State {
+        case ground, escape, csi, string, stringEscape
+    }
+
+    private mutating func read(_ byte: UInt8) {
+        switch state {
+        case .ground:
+            if byte >= 0x20 && byte != 0x7f {
+                text.append(byte)
+                return
+            }
+            flushText()
+            switch byte {
+            case 0x1b: state = .escape
+            case 0x0d: cursorPosition.column = 0
+            case 0x0a: lineFeed()
+            case 0x08: cursorPosition.column = max(0, cursorPosition.column - 1)
+            default: break
+            }
+        case .escape:
+            sequence.removeAll(keepingCapacity: true)
+            switch byte {
+            case UInt8(ascii: "["): state = .csi
+            case UInt8(ascii: "]"), UInt8(ascii: "P"), UInt8(ascii: "_"), UInt8(ascii: "^"), UInt8(ascii: "X"):
+                sequence.append(byte)
+                state = .string
+            default: state = .ground
+            }
+        case .csi:
+            if byte >= 0x40 && byte <= 0x7e {
+                state = .ground
+                dispatchCSI(final: byte)
+            } else if byte == 0x18 || byte == 0x1a {
+                state = .ground
+            } else {
+                sequence.append(byte)
+            }
+        case .string:
+            switch byte {
+            case 0x07:
+                state = .ground
+                dispatchString()
+            case 0x1b: state = .stringEscape
+            case 0x18, 0x1a: state = .ground
+            default: sequence.append(byte)
+            }
+        case .stringEscape:
+            state = .ground
+            dispatchString()
+            if byte != UInt8(ascii: "\\") {
+                state = .escape
+                read(byte)
+            }
+        }
+    }
+
+    private mutating func flushText() {
+        guard !text.isEmpty else { return }
+        defer { text.removeAll(keepingCapacity: true) }
+        for character in String(decoding: text, as: UTF8.self) {
+            let width = ColumnWidth.of(character)
+            guard width > 0 else { continue }
+            if cursorPosition.column + width > size.columns {
+                guard autowrap else {
+                    // Without autowrap, a character past the edge overwrites the last cell.
+                    if width == 1, size.columns > 0 {
+                        cursorPosition.column = size.columns - 1
+                        place(character, width: 1)
+                        cursorPosition.column = size.columns - 1
+                    }
+                    continue
+                }
+                cursorPosition.column = 0
+                lineFeed()
+            }
+            place(character, width: width)
+            cursorPosition.column = min(cursorPosition.column + width, size.columns - (autowrap ? 0 : 1))
+        }
+    }
+
+    private mutating func place(_ character: Character, width: Int) {
+        let row = cursorPosition.row, column = cursorPosition.column
+        prepare(row: row, from: column, to: min(column + width, size.columns))
+        cells[row * size.columns + column] = TestCell(character: character, width: width, style: pen)
+        if width == 2, column + 1 < size.columns {
+            cells[row * size.columns + column + 1] = TestCell(character: nil, width: 0, style: pen)
+        }
+    }
+
+    /// Readies the cells from `start` to `end` on a row to be overwritten: a wide character that starts before them
+    /// or ends after them loses its other half, as a terminal blanks it.
+    private mutating func prepare(row: Int, from start: Int, to end: Int) {
+        let base = row * size.columns
+        if start > 0, start < size.columns, cells[base + start].width == 0 {
+            cells[base + start - 1] = TestCell(character: " ", width: 1, style: cells[base + start - 1].style)
+        }
+        if end < size.columns, cells[base + end].width == 0 {
+            cells[base + end] = TestCell(character: " ", width: 1, style: cells[base + end].style)
+        }
+    }
+
+    private mutating func lineFeed() {
+        if cursorPosition.row + 1 < size.rows {
+            cursorPosition.row += 1
+            return
+        }
+        cells.removeFirst(size.columns)
+        cells.append(contentsOf: repeatElement(TestCell.blank, count: size.columns))
+    }
+
+    private mutating func dispatchCSI(final: UInt8) {
+        let isPrivate = sequence.first == UInt8(ascii: "?")
+        let intermediate = sequence.last.flatMap { (0x20...0x2f).contains($0) ? $0 : nil }
+        let numbers = String(decoding: sequence.filter { (0x30...0x3b).contains($0) }, as: UTF8.self)
+            .split(separator: ";", omittingEmptySubsequences: false).map { Int($0) ?? 0 }
+        func parameter(_ index: Int, default value: Int) -> Int {
+            index < numbers.count && numbers[index] != 0 ? numbers[index] : value
+        }
+        let lastColumn = max(0, size.columns - 1), lastRow = max(0, size.rows - 1)
+        switch final {
+        case UInt8(ascii: "H"), UInt8(ascii: "f"):
+            cursorPosition = Point(column: min(parameter(1, default: 1) - 1, lastColumn),
+                                   row: min(parameter(0, default: 1) - 1, lastRow))
+        case UInt8(ascii: "A"): cursorPosition.row = max(0, cursorPosition.row - parameter(0, default: 1))
+        case UInt8(ascii: "B"): cursorPosition.row = min(lastRow, cursorPosition.row + parameter(0, default: 1))
+        case UInt8(ascii: "C"): cursorPosition.column = min(lastColumn, cursorPosition.column + parameter(0, default: 1))
+        case UInt8(ascii: "D"): cursorPosition.column = max(0, cursorPosition.column - parameter(0, default: 1))
+        case UInt8(ascii: "G"): cursorPosition.column = min(lastColumn, parameter(0, default: 1) - 1)
+        case UInt8(ascii: "d"): cursorPosition.row = min(lastRow, parameter(0, default: 1) - 1)
+        case UInt8(ascii: "K"):
+            let row = cursorPosition.row
+            let range = switch parameter(0, default: 0) {
+            case 0: cursorPosition.column..<size.columns
+            case 1: 0..<(cursorPosition.column + 1)
+            default: 0..<size.columns
+            }
+            erase(row: row, columns: range)
+        case UInt8(ascii: "J"):
+            switch parameter(0, default: 0) {
+            case 0:
+                erase(row: cursorPosition.row, columns: cursorPosition.column..<size.columns)
+                for row in (cursorPosition.row + 1)..<max(cursorPosition.row + 1, size.rows) {
+                    erase(row: row, columns: 0..<size.columns)
+                }
+            case 1:
+                for row in 0..<cursorPosition.row { erase(row: row, columns: 0..<size.columns) }
+                erase(row: cursorPosition.row, columns: 0..<(cursorPosition.column + 1))
+            default:
+                for row in 0..<size.rows { erase(row: row, columns: 0..<size.columns) }
+            }
+        case UInt8(ascii: "X"):
+            let start = cursorPosition.column
+            erase(row: cursorPosition.row, columns: start..<min(size.columns, start + parameter(0, default: 1)))
+        case UInt8(ascii: "m"):
+            applySGR(numbers.isEmpty ? [0] : numbers)
+        case UInt8(ascii: "q") where intermediate == UInt8(ascii: " "):
+            cursorShape = switch parameter(0, default: 0) {
+            case 1, 2: .block
+            case 3, 4: .underline
+            case 5, 6: .bar
+            default: nil
+            }
+        case UInt8(ascii: "h"), UInt8(ascii: "l"):
+            guard isPrivate else { return }
+            let on = final == UInt8(ascii: "h")
+            for mode in numbers {
+                switch mode {
+                case 7: autowrap = on
+                case 25: isCursorVisible = on
+                case 2026: isSynchronizing = on
+                default: break
+                }
+            }
+        default:
+            break
+        }
+    }
+
+    private mutating func erase(row: Int, columns: Range<Int>) {
+        guard row < size.rows, !columns.isEmpty else { return }
+        prepare(row: row, from: columns.lowerBound, to: columns.upperBound)
+        // Erasing fills with the pen's background alone, as terminals with background color erase do.
+        let blank = TestCell(character: " ", width: 1, style: Style(background: pen.background))
+        for column in columns.clamped(to: 0..<size.columns) { cells[row * size.columns + column] = blank }
+    }
+
+    private mutating func applySGR(_ numbers: [Int]) {
+        var index = 0
+        func color(at index: inout Int) -> Color {
+            guard index + 1 < numbers.count else { return .default }
+            if numbers[index + 1] == 5, index + 2 < numbers.count {
+                index += 2
+                return .palette(UInt8(clamping: numbers[index]))
+            }
+            if numbers[index + 1] == 2, index + 4 < numbers.count {
+                defer { index += 4 }
+                return .rgb(UInt8(clamping: numbers[index + 2]), UInt8(clamping: numbers[index + 3]),
+                            UInt8(clamping: numbers[index + 4]))
+            }
+            return .default
+        }
+        while index < numbers.count {
+            let number = numbers[index]
+            switch number {
+            case 0:
+                let link = pen.link
+                pen = .plain
+                pen.link = link
+            case 1: pen.attributes.insert(.bold)
+            case 2: pen.attributes.insert(.dim)
+            case 3: pen.attributes.insert(.italic)
+            case 4: pen.attributes.insert(.underline)
+            case 7: pen.attributes.insert(.inverse)
+            case 9: pen.attributes.insert(.strikethrough)
+            case 22: pen.attributes.subtract([.bold, .dim])
+            case 23: pen.attributes.remove(.italic)
+            case 24: pen.attributes.remove(.underline)
+            case 27: pen.attributes.remove(.inverse)
+            case 29: pen.attributes.remove(.strikethrough)
+            case 30...37: pen.foreground = .palette(UInt8(number - 30))
+            case 38: pen.foreground = color(at: &index)
+            case 39: pen.foreground = .default
+            case 40...47: pen.background = .palette(UInt8(number - 40))
+            case 48: pen.background = color(at: &index)
+            case 49: pen.background = .default
+            case 90...97: pen.foreground = .palette(UInt8(number - 90 + 8))
+            case 100...107: pen.background = .palette(UInt8(number - 100 + 8))
+            default: break
+            }
+            index += 1
+        }
+    }
+
+    private mutating func dispatchString() {
+        // OSC 8: "]8;parameters;URL", where an empty URL ends the link.
+        guard sequence.starts(with: Array("]8;".utf8)) else { return }
+        let body = sequence.dropFirst(3)
+        guard let separator = body.firstIndex(of: UInt8(ascii: ";")) else { return }
+        let target = String(decoding: body[(separator + 1)...], as: UTF8.self)
+        pen.link = target.isEmpty ? nil : target
+    }
+}
+
+/// A cell of a test terminal: a character, nil for the right half of a wide one, its width and its style.
+private struct TestCell: Equatable {
+    var character: Character?
+    var width: Int
+    var style: Style
+
+    static let blank = TestCell(character: " ", width: 1, style: .plain)
+
+    /// The parts of the style that show: all of them on a character, and on a blank only the fill, and what
+    /// shows on a blank, such as an underline.
+    var visibleStyle: Style {
+        guard character == " " else { return style }
+        var visible = Style(background: style.background,
+                            attributes: style.attributes.intersection([.underline, .strikethrough, .inverse]),
+                            link: style.link)
+        if style.attributes.contains(.inverse) { visible.foreground = style.foreground }
+        return visible
+    }
+}

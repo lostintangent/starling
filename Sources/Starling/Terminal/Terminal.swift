@@ -1,2 +1,277 @@
-/// The terminal Starling draws into and reads input from.
-public enum Terminal {}
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+import Dispatch
+import Synchronization
+
+/// The terminal Starling draws into and reads from: the process's controlling terminal, taken over in raw mode on
+/// the alternate screen with the best modes it has, and put back exactly as it was however the app exits, crashes
+/// included.
+public final class Terminal: Sendable {
+    /// What the terminal can do, from the probe at launch.
+    public let capabilities: Capabilities
+    /// Keys, the mouse, paste, focus, resizes and the rest, in the order they happen. It finishes when the terminal
+    /// goes away or closes.
+    public let events: AsyncStream<Event>
+
+    private let reader: Reader
+    private let output: Int32
+
+    /// The terminal's size in cells.
+    public var size: Size { reader.size }
+
+    /// Takes over the terminal the process runs in. It enters raw mode and the alternate screen, probes what the
+    /// terminal can do, and turns on the mouse, bracketed paste and focus reports, and the kitty keyboard protocol,
+    /// in-band resizes and color scheme reports where the terminal has them.
+    public static func open(environment: [String: String] = Terminal.environment) async throws(TerminalError)
+        -> Terminal {
+        guard let path = devicePath() else { throw .notATerminal }
+        let input = Darwin.open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY)
+        let output = Darwin.open(path, O_WRONLY | O_CLOEXEC | O_NOCTTY)
+        guard input >= 0, output >= 0 else { throw .notATerminal }
+        // Until the probe says which modes the terminal has, leaving undoes every mode any terminal might have.
+        try RawMode.enter(output, leave: leaveSequence(for: nil))
+        let reader = Reader(input: input, output: output)
+        writeAll(enterScreen + Capabilities.probe, to: output)
+        let probe = await reader.probe(timeoutMilliseconds: 500)
+        let capabilities = Capabilities(replies: probe.replies, colorScheme: probe.colorScheme,
+                                        environment: environment)
+        RawMode.setLeave(leaveSequence(for: capabilities))
+        let modes = enterModes(for: capabilities)
+        writeAll(modes, to: output)
+        reader.start(reentering: enterScreen + modes)
+        return Terminal(capabilities: capabilities, reader: reader, output: output)
+    }
+
+    private init(capabilities: Capabilities, reader: Reader, output: Int32) {
+        self.capabilities = capabilities
+        self.reader = reader
+        self.output = output
+        events = reader.events
+    }
+
+    /// Writes bytes to the terminal in one go, such as a frame from a renderer.
+    public func write(_ bytes: [UInt8]) {
+        writeAll(bytes, to: output)
+    }
+
+    /// Hands the terminal back to the shell and stops the app, as ⌃Z does elsewhere. When the shell continues the
+    /// app, the terminal is taken over again and `events` delivers `.resume`.
+    public func suspend() {
+        kill(0, SIGTSTP)
+    }
+
+    /// Puts the terminal back as it was and finishes `events`.
+    public func close() {
+        reader.stop()
+        RawMode.restore()
+    }
+
+    /// The process's environment.
+    public static var environment: [String: String] {
+        var values: [String: String] = [:]
+        var entry = environ
+        while let pointer = entry.pointee {
+            let text = String(cString: pointer)
+            if let separator = text.firstIndex(of: "=") {
+                values[String(text[..<separator])] = String(text[text.index(after: separator)...])
+            }
+            entry += 1
+        }
+        return values
+    }
+
+    // MARK: Modes
+
+    /// The alternate screen, the title saved to be put back, a hidden cursor, and no autowrap, so writing the last
+    /// cell never scrolls.
+    private static let enterScreen: [UInt8] = Array("\u{1b}[?1049h\u{1b}[22;0t\u{1b}[?25l\u{1b}[?7l".utf8)
+
+    /// The mouse's buttons and drags in SGR's encoding, bracketed paste, focus, and the modes the terminal has.
+    private static func enterModes(for capabilities: Capabilities) -> [UInt8] {
+        var text = "\u{1b}[?1000h\u{1b}[?1002h\u{1b}[?1006h\u{1b}[?2004h\u{1b}[?1004h"
+        // The kitty keyboard protocol's first flag tells apart keys the legacy encodings share, such as Esc.
+        if capabilities.kittyKeyboard { text += "\u{1b}[>1u" }
+        if capabilities.colorSchemeReports { text += "\u{1b}[?2031h" }
+        if capabilities.inBandResize { text += "\u{1b}[?2048h" }
+        return Array(text.utf8)
+    }
+
+    /// What undoes the modes `capabilities` turns on, or every mode any terminal might have when it's nil. A cancel
+    /// first ends any sequence a crash cut short.
+    private static func leaveSequence(for capabilities: Capabilities?) -> [UInt8] {
+        var text = "\u{18}\u{1b}[?2026l"
+        if capabilities?.inBandResize ?? true { text += "\u{1b}[?2048l" }
+        if capabilities?.colorSchemeReports ?? true { text += "\u{1b}[?2031l" }
+        if capabilities?.kittyKeyboard ?? false { text += "\u{1b}[<u" }
+        text += "\u{1b}[?1004l\u{1b}[?2004l\u{1b}[?1006l\u{1b}[?1002l\u{1b}[?1000l"
+        text += "\u{1b}]8;;\u{1b}\\\u{1b}[0m\u{1b}[0 q\u{1b}[?7h\u{1b}[?25h\u{1b}[?1049l\u{1b}[23;0t"
+        return Array(text.utf8)
+    }
+
+    /// The path of the terminal the process runs in: its input's, output's or error's, or else the controlling
+    /// terminal's. The device's own path matters, since macOS can't watch /dev/tty for input.
+    private static func devicePath() -> String? {
+        for descriptor in [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO] where isatty(descriptor) != 0 {
+            if let name = ttyname(descriptor) { return String(cString: name) }
+        }
+        let descriptor = Darwin.open("/dev/tty", O_RDONLY | O_NOCTTY)
+        guard descriptor >= 0 else { return nil }
+        defer { Darwin.close(descriptor) }
+        return ttyname(descriptor).map { String(cString: $0) }
+    }
+}
+
+/// Reads the terminal's input on a queue of its own: its bytes, the resizes SIGWINCH announces, and SIGCONT after a
+/// stop. It decodes the bytes into events for the app and replies for the probe.
+private final class Reader: @unchecked Sendable {
+    typealias ProbeResult = (replies: [Reply], colorScheme: ColorScheme?)
+
+    // Everything but `sizeLock` is touched only on `queue`.
+    let events: AsyncStream<Event>
+    private let continuation: AsyncStream<Event>.Continuation
+    private let queue = DispatchQueue(label: "Starling.Terminal.Reader")
+    private let input: Int32
+    private let output: Int32
+    private let sizeLock: Mutex<Size>
+    private var decoder = InputDecoder()
+    private var sources: [any DispatchSourceProtocol] = []
+    private var buffer = [UInt8](repeating: 0, count: 4096)
+    private var inputs: [Input] = []
+    /// What takes the terminal over again after a stop.
+    private var reentering: [UInt8] = []
+    /// Counts the waits for more bytes after an Esc, so only the latest reads it as the key.
+    private var escapeWait = 0
+    /// The probe's replies so far, which the reader collects from the moment it starts until DA1's.
+    private var probed: ProbeResult = ([], nil)
+    private var isProbing = true
+    private var probeWaiter: CheckedContinuation<ProbeResult, Never>?
+
+    init(input: Int32, output: Int32) {
+        self.input = input
+        self.output = output
+        sizeLock = Mutex(Self.measure(output) ?? Size(columns: 80, rows: 24))
+        (events, continuation) = AsyncStream.makeStream(of: Event.self)
+        let read = DispatchSource.makeReadSource(fileDescriptor: input, queue: queue)
+        read.setEventHandler { [unowned self] in readAvailable() }
+        read.resume()
+        sources.append(read)
+    }
+
+    var size: Size { sizeLock.withLock { $0 } }
+
+    /// Waits for the probe's replies until DA1's, or until the timeout passes without it.
+    func probe(timeoutMilliseconds: Int) async -> ProbeResult {
+        await withCheckedContinuation { waiter in
+            queue.async { [self] in
+                guard isProbing else { return waiter.resume(returning: probed) }
+                probeWaiter = waiter
+                queue.asyncAfter(deadline: .now() + .milliseconds(timeoutMilliseconds)) { [self] in finishProbe() }
+            }
+        }
+    }
+
+    private func finishProbe() {
+        guard isProbing else { return }
+        isProbing = false
+        probeWaiter?.resume(returning: probed)
+        probeWaiter = nil
+    }
+
+    /// Starts delivering resizes and continuing after a stop, once the terminal is taken over.
+    func start(reentering: [UInt8]) {
+        queue.sync {
+            self.reentering = reentering
+            for signal in [SIGWINCH, SIGCONT] {
+                let source = DispatchSource.makeSignalSource(signal: signal, queue: queue)
+                source.setEventHandler { [unowned self] in signal == SIGWINCH ? resized() : continued() }
+                source.resume()
+                sources.append(source)
+            }
+        }
+    }
+
+    func stop() {
+        queue.sync {
+            for source in sources { source.cancel() }
+            sources.removeAll()
+            continuation.finish()
+        }
+    }
+
+    private func readAvailable() {
+        while true {
+            let count = buffer.withUnsafeMutableBytes { read(input, $0.baseAddress, $0.count) }
+            if count > 0 {
+                decoder.decode(buffer[..<count], into: &inputs)
+                deliver()
+                continue
+            }
+            if count == 0 || errno != EAGAIN && errno != EINTR {
+                // The terminal has gone.
+                continuation.finish()
+                sources.first?.cancel()
+            }
+            break
+        }
+        guard decoder.isPending else { return }
+        escapeWait += 1
+        let wait = escapeWait
+        // An Esc with nothing after it for this long is the key, not the start of a sequence.
+        queue.asyncAfter(deadline: .now() + .milliseconds(25)) { [self] in
+            guard wait == escapeWait else { return }
+            decoder.flush(into: &inputs)
+            deliver()
+        }
+    }
+
+    private func deliver() {
+        for input in inputs {
+            switch input {
+            case .reply(let reply):
+                guard isProbing else { continue }
+                probed.replies.append(reply)
+                if case .deviceAttributes = reply { finishProbe() }
+            case .event(.colorScheme(let scheme)) where isProbing:
+                probed.colorScheme = scheme
+            case .event(.resize(let size)):
+                resize(to: size)
+            case .event(let event):
+                continuation.yield(event)
+            }
+        }
+        inputs.removeAll(keepingCapacity: true)
+    }
+
+    private func resized() {
+        if let size = Self.measure(output) { resize(to: size) }
+    }
+
+    private func resize(to size: Size) {
+        let changed = sizeLock.withLock { current in
+            defer { current = size }
+            return current != size
+        }
+        if changed { continuation.yield(.resize(size)) }
+    }
+
+    private func continued() {
+        RawMode.reenter()
+        writeAll(reentering, to: output)
+        resized()
+        continuation.yield(.resume)
+    }
+
+    private static func measure(_ descriptor: Int32) -> Size? {
+        var size = winsize()
+        guard ioctl(descriptor, TIOCGWINSZ, &size) == 0, size.ws_col > 0, size.ws_row > 0 else { return nil }
+        return Size(columns: Int(size.ws_col), rows: Int(size.ws_row))
+    }
+}
+
+/// Writes all of `bytes` to a file descriptor.
+private func writeAll(_ bytes: [UInt8], to descriptor: Int32) {
+    _ = bytes.withUnsafeBytes { writeAll($0, to: descriptor) }
+}
