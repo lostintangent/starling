@@ -116,3 +116,6 @@ struct Faded<Content: View>: View, TransparentModifier {
         if isInert { inherited.isInert = true }
     }
 }
+
+// A container or modifier is Equatable when what it holds is, so a row that hasn't changed skips its subtree.
+extension Faded: @MainActor Equatable where Content: Equatable {}

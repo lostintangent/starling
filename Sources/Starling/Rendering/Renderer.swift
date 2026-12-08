@@ -56,13 +56,15 @@ public struct Renderer {
             link = nil
             position = nil
             front = Array(repeating: .blank, count: buffer.cells.count)
+            buffer.dirtyRows = Array(repeating: true, count: size.rows)
             frontSize = size
             self.buffer = ObjectIdentifier(buffer)
             sequences = []
         }
         let columns = size.columns
         buffer.cells.withUnsafeBufferPointer { cells in
-            for row in 0..<size.rows {
+            for row in 0..<size.rows where buffer.dirtyRows[row] {
+                buffer.dirtyRows[row] = false
                 let base = row * columns
                 var column = 0
                 while column < columns {

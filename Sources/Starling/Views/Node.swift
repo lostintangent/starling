@@ -3,12 +3,18 @@
 @MainActor
 final class Node {
     let id: Int
-    var view: any View
+    var view: any View {
+        didSet { primitive = view as? any Primitive }
+    }
+    /// The view as a primitive, cast once whenever the view changes rather than whenever it's laid out or drawn.
+    private(set) var primitive: (any Primitive)?
     /// Where the node sits among its siblings, by position, branch or id.
     let identity: [IdentityPart]
     let viewType: ObjectIdentifier
     let depth: Int
-    weak var parent: Node?
+    /// The node's parent, which outlives it while it's mounted. It's unowned, since a weak reference would give every
+    /// node a side table and slow every retain in a traversal.
+    unowned(unsafe) var parent: Node?
     var children: [Node] = []
     /// What the node's ancestors pass down: the style text draws in, and text's line limit and truncation.
     var inherited: Inherited
@@ -19,10 +25,17 @@ final class Node {
     /// Whether the node's cached sizes are out of date.
     var needsLayout = true
     var sizes: [(proposal: ProposedViewSize, size: Size)] = []
+    /// The sizes the node had before its content changed this frame, which tell whether its ancestors must move.
+    var staleSizes: [(proposal: ProposedViewSize, size: Size)] = []
+    /// The layout pass that last placed the node.
+    var placedInPass = 0
     /// What a primitive keeps between frames, such as a text's wrapped lines or a list's row heights.
     var cache: AnyObject?
     /// Counts the node's tracked evaluations, so a change to what an earlier one read is ignored.
     var generation = 0
+    /// Counts the values the node's parent has given it, so what a primitive derives from its value, such as a
+    /// text's lines, holds until the value changes.
+    var version = 0
     /// Whether a change to what the node read will invalid it. Until one does, evaluating the node for another reason
     /// reads without tracking, so registrations don't pile up on models that rarely change.
     var isTracked = false
@@ -35,9 +48,8 @@ final class Node {
         self.parent = parent
         depth = (parent?.depth ?? -1) + 1
         self.inherited = inherited
+        primitive = view as? any Primitive
     }
-
-    var primitive: (any Primitive)? { view as? any Primitive }
 }
 
 /// A part of a node's identity among its siblings.

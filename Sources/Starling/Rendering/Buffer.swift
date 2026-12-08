@@ -9,6 +9,8 @@ public final class Buffer {
     var cursorOwner: Int?
 
     var cells: [Cell]
+    /// The rows drawn on since the renderer last read the buffer, so a frame compares only those.
+    var dirtyRows: [Bool]
     private(set) var styles: [Style] = [.plain]
     private var styleIndices: [Style: UInt32] = [.plain: 0]
     private(set) var graphemes: [String] = []
@@ -17,6 +19,7 @@ public final class Buffer {
     public init(size: Size) {
         self.size = size
         cells = Array(repeating: .blank, count: max(0, size.columns * size.rows))
+        dirtyRows = Array(repeating: true, count: max(0, size.rows))
     }
 
     public var bounds: Rect { Rect(origin: .zero, size: size) }
@@ -25,11 +28,13 @@ public final class Buffer {
     public func resize(to size: Size) {
         self.size = size
         cells = Array(repeating: .blank, count: max(0, size.columns * size.rows))
+        dirtyRows = Array(repeating: true, count: max(0, size.rows))
     }
 
     /// Makes every cell blank in the terminal's own colors.
     public func clear() {
         cells.withUnsafeMutableBufferPointer { $0.update(repeating: .blank) }
+        dirtyRows.withUnsafeMutableBufferPointer { $0.update(repeating: true) }
     }
 
     /// Makes the cells of `rect` blank in `style`, splitting any wide character across its edges.
@@ -38,6 +43,7 @@ public final class Buffer {
         guard !rect.isEmpty else { return }
         let cell = Cell(glyph: .space, style: intern(style))
         for row in rect.minRow..<rect.maxRow {
+            dirtyRows[row] = true
             prepare(row: row, from: rect.minColumn, to: rect.maxColumn)
             let start = row * size.columns
             for column in rect.minColumn..<rect.maxColumn { cells[start + column] = cell }
@@ -54,6 +60,7 @@ public final class Buffer {
             return point.column + ColumnWidth.of(text)
         }
         let style = intern(style)
+        dirtyRows[point.row] = true
         let row = point.row * size.columns
         var column = point.column
         let utf8 = text.utf8

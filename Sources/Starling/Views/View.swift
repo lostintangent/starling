@@ -52,6 +52,15 @@ public struct TupleView<each Content: View>: View {
     public var body: Never { fatalError() }
 }
 
+extension TupleView: @MainActor Equatable where repeat each Content: Equatable {
+    public static func == (lhs: TupleView, rhs: TupleView) -> Bool {
+        for (left, right) in repeat (each lhs.content, each rhs.content) {
+            if left != right { return false }
+        }
+        return true
+    }
+}
+
 /// One of two views, as an `if` or a `switch` in a `body` chooses.
 public struct ConditionalView<First: View, Second: View>: View {
     enum Choice {
@@ -64,6 +73,16 @@ public struct ConditionalView<First: View, Second: View>: View {
     init(_ choice: Choice) { self.choice = choice }
 
     public var body: Never { fatalError() }
+}
+
+extension ConditionalView: @MainActor Equatable where First: Equatable, Second: Equatable {
+    public static func == (lhs: ConditionalView, rhs: ConditionalView) -> Bool {
+        switch (lhs.choice, rhs.choice) {
+        case (.first(let left), .first(let right)): left == right
+        case (.second(let left), .second(let right)): left == right
+        default: false
+        }
+    }
 }
 
 extension Optional: View where Wrapped: View {

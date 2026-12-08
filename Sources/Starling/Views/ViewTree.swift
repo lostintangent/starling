@@ -58,17 +58,13 @@ package final class ViewTree {
                 node.isInvalid = true
             }
             let invalid = nodes.values.filter(\.isInvalid).sorted { $0.depth < $1.depth }
-            guard !invalid.isEmpty || root.needsLayout else { break }
+            guard !invalid.isEmpty || root.needsLayout || !changed.isEmpty else { break }
             for node in invalid where node.isInvalid && nodes[node.id] === node {
                 // A primitive draws what it read, so it draws again. A composite's children say what changed.
                 if node.primitive != nil, node.isPlaced { damage(node.frame) }
                 evaluate(node, fresh: false)
             }
-            if root.needsLayout {
-                let bounds = buffer.bounds
-                _ = size(of: root, for: ProposedViewSize(bounds.size))
-                place(root, in: bounds)
-            }
+            layOutChanges()
             if !invalidations.isPending, !needsAnotherPass { break }
         }
         return drawDamage()
@@ -148,7 +144,7 @@ package final class ViewTree {
         }
         if fresh || !node.isTracked { track(node, produce) } else { produce() }
         reconcile(node, with: views)
-        markNeedsLayout(node)
+        contentChanged(node)
     }
 
     /// Runs `work` for `node` with Observation tracking what it reads, so a change to any of it dirties the node.
@@ -166,6 +162,13 @@ package final class ViewTree {
     private func reconcile(_ node: Node, with views: [ChildView]) {
         var inherited = node.inherited
         node.primitive?.inherit(&inherited, from: node)
+        // Most often the children come back as they were, in order, and each keeps its node.
+        if views.count == node.children.count, zip(views, node.children).allSatisfy({ view, child in
+            view.identity == child.identity && child.viewType == ObjectIdentifier(type(of: view.view))
+        }) {
+            for (view, child) in zip(views, node.children) { update(child, with: view.view, inherited: inherited) }
+            return
+        }
         var old: [[IdentityPart]: Node] = [:]
         for child in node.children where old.updateValue(child, forKey: child.identity) != nil {
             // Only the first child with an identity is kept, so the others go.
@@ -201,6 +204,7 @@ package final class ViewTree {
         if node.isPlaced, inheritanceChanged || (view as? any Primitive)?.drawsDifferently(from: node.view) ?? false {
             damage(node.frame)
         }
+        if !areEqual(node.view, view) { node.version &+= 1 }
         node.view = view
         node.inherited = inherited
         evaluate(node, fresh: true)
@@ -230,6 +234,44 @@ package final class ViewTree {
 
     // MARK: Layout
 
+    /// The nodes whose content changed this frame, which layout visits shallowest first.
+    private var changed: [Node] = []
+    private var pass = 0
+
+    /// Notes that a node's content changed, keeping the sizes it had, so layout can tell whether it still fits.
+    private func contentChanged(_ node: Node) {
+        if !node.needsLayout { node.staleSizes = node.sizes }
+        node.needsLayout = true
+        changed.append(node)
+    }
+
+    /// Lays out what changed. A node that's still every size it was asked for is placed again in its own frame, and
+    /// nothing around it moves. One whose size changed lays out its ancestors from the root.
+    private func layOutChanges() {
+        pass &+= 1
+        let pending = changed.sorted { $0.depth < $1.depth }
+        changed.removeAll(keepingCapacity: true)
+        for node in pending where !root.needsLayout {
+            guard nodes[node.id] === node, node.placedInPass != pass else { continue }
+            // A node that's never been placed is placed by its parent, which changed when it was mounted.
+            guard node.isPlaced, node !== root else {
+                if node === root { markNeedsLayout(root) }
+                continue
+            }
+            let stale = node.staleSizes
+            if !stale.isEmpty, stale.allSatisfy({ size(of: node, for: $0.proposal) == $0.size }) {
+                place(node, in: node.frame)
+            } else {
+                markNeedsLayout(node)
+            }
+        }
+        if root.needsLayout {
+            let bounds = buffer.bounds
+            _ = size(of: root, for: ProposedViewSize(bounds.size))
+            place(root, in: bounds)
+        }
+    }
+
     private func markNeedsLayout(_ node: Node) {
         var current: Node? = node
         while let next = current, !next.needsLayout || next === node {
@@ -244,7 +286,9 @@ package final class ViewTree {
             node.sizes.removeAll(keepingCapacity: true)
             node.needsLayout = false
         }
-        if let cached = node.sizes.first(where: { $0.proposal == proposal }) { return cached.size }
+        // Layout's hot paths use loops rather than closures, since a closure formed on the main actor checks its
+        // executor each time a standard library function calls it.
+        for cached in node.sizes where cached.proposal == proposal { return cached.size }
         let size: Size
         if let primitive = node.primitive {
             size = primitive.sizeThatFits(proposal, of: node, in: self)
@@ -261,6 +305,7 @@ package final class ViewTree {
 
     /// Places a node in `bounds`, damaging where it was and where it goes if they differ.
     func place(_ node: Node, in bounds: Rect) {
+        node.placedInPass = pass
         if !node.isPlaced || node.frame != bounds {
             if node.isPlaced { damage(node.frame) }
             damage(bounds)
@@ -312,7 +357,7 @@ package final class ViewTree {
         for child in node.children { draw(child, clip: visible) }
     }
 
-    /// Joins rectangles that overlap or touch, and joins all of them once there are many, so a frame draws each
+    /// Joins rectangles that overlap or touch, and joins all of them once there are very many, so a frame draws each
     /// damaged cell once.
     private static func merge(_ rects: [Rect]) -> [Rect] {
         var merged: [Rect] = []
@@ -333,7 +378,8 @@ package final class ViewTree {
             }
             merged.append(current)
         }
-        if merged.count > 12 { return [merged.dropFirst().reduce(merged[0]) { $0.union($1) }] }
+        // Many small rects, as a screen of spinners makes, draw faster apart than as the one rect that covers them.
+        if merged.count > 64 { return [merged.dropFirst().reduce(merged[0]) { $0.union($1) }] }
         return merged
     }
 }

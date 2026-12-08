@@ -250,3 +250,12 @@ struct Identified<Content: View>: View, Primitive, IdentifiedView {
     func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) { node.placeContent(in: bounds, tree: tree) }
     func drawsDifferently(from old: any View) -> Bool { false }
 }
+
+// A container or modifier is Equatable when what it holds is, so a row that hasn't changed skips its subtree.
+extension Padding: @MainActor Equatable where Content: Equatable {}
+extension FixedFrame: @MainActor Equatable where Content: Equatable {}
+extension FlexibleFrame: @MainActor Equatable where Content: Equatable {}
+extension LayoutPriority: @MainActor Equatable where Content: Equatable {}
+extension BackgroundColor: @MainActor Equatable where Content: Equatable {}
+extension Decoration: @MainActor Equatable where Decorating: Equatable, Content: Equatable {}
+extension Identified: @MainActor Equatable where Content: Equatable {}

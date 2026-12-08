@@ -64,3 +64,7 @@ struct TextSettings<Content: View>: View, Primitive {
     func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) { node.placeContent(in: bounds, tree: tree) }
     func drawsDifferently(from old: any View) -> Bool { false }
 }
+
+// A container or modifier is Equatable when what it holds is, so a row that hasn't changed skips its subtree.
+extension Styled: @MainActor Equatable where Content: Equatable {}
+extension TextSettings: @MainActor Equatable where Content: Equatable {}

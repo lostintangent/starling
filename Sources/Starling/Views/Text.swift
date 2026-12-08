@@ -91,8 +91,10 @@ public struct Text: View, Primitive, Equatable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
         let lines = layout(of: node, width: proposal.columns, rows: proposal.rows)
-        let width = lines.reduce(0) { max($0, $1.width) }
-        return Size(columns: proposal.columns.map { min($0, width) } ?? width, rows: lines.count)
+        var width = 0
+        for line in lines { width = max(width, line.width) }
+        if let columns = proposal.columns { width = min(width, columns) }
+        return Size(columns: width, rows: lines.count)
     }
 
     func draw(_ node: Node, in region: Region) {
@@ -121,12 +123,16 @@ public struct Text: View, Primitive, Equatable {
     private func layout(of node: Node, width: Int?, rows: Int?) -> [Line] {
         let key = TextLayout.Key(width: width, rows: rows, lineLimit: node.inherited.lineLimit,
                                  truncationMode: node.inherited.truncationMode)
-        if let cache = node.cache as? TextLayout, cache.text == self, let lines = cache.lines[key] { return lines }
+        // A text's lines hold until its node is given a different text.
+        let cache = (node.cache as? TextLayout).flatMap { $0.version == node.version ? $0 : nil }
+            ?? TextLayout(version: node.version, runs: runs)
+        node.cache = cache
+        // Most text is one line that fits, as a label is, and that's the same line at any width it fits in.
+        if let line = cache.line, line.width <= key.width ?? .max, key.rows ?? 1 >= 1 { return [line] }
+        if let lines = cache.lines[key] { return lines }
         let lines = Self.lines(of: runs, key: key)
-        let cache = (node.cache as? TextLayout).flatMap { $0.text == self ? $0 : nil } ?? TextLayout(text: self)
         if cache.lines.count > 8 { cache.lines.removeAll() }
         cache.lines[key] = lines
-        node.cache = cache
         return lines
     }
 
@@ -232,11 +238,22 @@ final class TextLayout {
         var truncationMode: Text.TruncationMode
     }
 
-    let text: Text
+    /// The value of its node the lines are for.
+    let version: Int
     var lines: [Key: [Text.Line]] = [:]
+    /// The text as one line, when it has no line breaks.
+    let line: Text.Line?
 
-    init(text: Text) {
-        self.text = text
+    init(version: Int, runs: [Text.Run]) {
+        self.version = version
+        if runs.contains(where: { $0.string.contains(where: \.isNewline) }) {
+            line = nil
+        } else {
+            let pieces = runs.enumerated().compactMap { index, run in
+                run.string.isEmpty ? nil : Text.Piece(text: run.string[...], run: index)
+            }
+            line = pieces.isEmpty ? nil : Text.Line(pieces: pieces, width: runs.reduce(0) { $0 + ColumnWidth.of($1.string) })
+        }
     }
 }
 

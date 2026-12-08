@@ -57,3 +57,6 @@ struct ShimmerPhase<Content: View>: View, TransparentModifier {
         inherited.shimmer = Shimmer(step: step, highlight: highlight)
     }
 }
+
+// A container or modifier is Equatable when what it holds is, so a row that hasn't changed skips its subtree.
+extension ShimmerPhase: @MainActor Equatable where Content: Equatable {}

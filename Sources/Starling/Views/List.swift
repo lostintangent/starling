@@ -36,11 +36,12 @@ public struct List<Content: View>: View, Primitive, InputHandler {
         state.builtFor = viewport
         guard rows.count > 0 else { return }
         let position = node.inherited.scrollPosition ?? state.position
-        let anchor = rows.index(of: position.id) ?? 0
+        let anchor = rows.index(of: position.id, near: state.anchorIndex) ?? 0
+        state.anchorIndex = anchor
         let center = switch position.request {
         case .edge(.top): 0
         case .edge(.bottom): rows.count - 1
-        case .id(let id): rows.index(of: id) ?? anchor
+        case .id(let id): rows.index(of: id, near: anchor) ?? anchor
         case .lines(let lines): anchor + lines
         case nil: position.isAtEnd ? rows.count - 1 : anchor
         }
@@ -131,6 +132,8 @@ public struct List<Content: View>: View, Primitive, InputHandler {
 final class ListState {
     /// The list's height when it was last laid out.
     var viewport: Int?
+    /// Where the row at the list's top was among its rows, where a search for it starts next time.
+    var anchorIndex = 0
     /// The height the list built its rows for.
     var builtFor = 0
     var window = 0..<0
@@ -292,20 +295,34 @@ struct Rows {
         fatalError("A list has no row at \(index).")
     }
 
-    func index(of id: AnyHashable?) -> Int? {
-        guard let id else { return nil }
-        var base = 0
-        for segment in segments {
-            switch segment {
-            case .view(let rowID, _):
-                if rowID == id { return base }
-                base += 1
-            case .lazy(let rows):
-                if let index = rows.index(of: id) { return base + index }
-                base += rows.count
+    /// The index of the row with `id`, searched for outward from `hint`, since a row a list looks for is usually near
+    /// where it was.
+    func index(of id: AnyHashable?, near hint: Int = 0) -> Int? {
+        guard let id, count > 0 else { return nil }
+        let hint = min(max(0, hint), count - 1)
+        for distance in 0..<count {
+            for index in [hint - distance, hint + distance] where index >= 0 && index < count && (distance > 0 || index == hint) {
+                if self.id(at: index) == id { return index }
             }
+            if hint - distance < 0, hint + distance >= count { break }
         }
         return nil
+    }
+
+    /// The id of the row at `index`.
+    func id(at index: Int) -> AnyHashable {
+        var index = index
+        for segment in segments {
+            switch segment {
+            case .view(let id, _):
+                if index == 0 { return id }
+                index -= 1
+            case .lazy(let rows):
+                if index < rows.count { return rows.id(at: index) }
+                index -= rows.count
+            }
+        }
+        fatalError("A list has no row at \(index).")
     }
 }
 

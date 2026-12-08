@@ -113,6 +113,49 @@ measurements.append(measure("Diff a frame where nothing changed", unit: "µs") {
     precondition(output.isEmpty)
 })
 
+// The same screen through views: a whole frame from nothing, as after a resize, then a scroll that changes every
+// message, then a moment when only the spinners move.
+let screen = Screen()
+let tree = ViewTree(size: size, environment: EnvironmentValues(), content: ScreenView(screen: screen))
+var viewRenderer = Renderer()
+var time = Duration.zero
+measurements.append(measure("Lay out and draw a 200×60 screen of views whole") {
+    tree.resize(to: Size(columns: 199, rows: 60))
+    tree.resize(to: size)
+    tree.update()
+    output.removeAll(keepingCapacity: true)
+    viewRenderer.render(tree.buffer, into: &output)
+})
+// Scrolling a channel: a list of 5,000 messages moves a line, and only the rows that come into view are built.
+let transcriptPosition = ScrollPosition(edge: .bottom)
+let messages = (0..<5000).map { Frame.lines[$0 % Frame.lines.count] }
+let transcript = ViewTree(size: size, environment: EnvironmentValues(),
+                          content: TranscriptView(messages: messages, position: transcriptPosition))
+transcript.environment.reduceMotion = true
+transcript.update()
+var transcriptRenderer = Renderer()
+var direction = -1
+measurements.append(measure("Scroll a 5,000-message transcript by a line", bar: 4) {
+    if transcriptPosition.isAtEnd { direction = -1 } else if transcriptPosition.id == AnyHashable(0) { direction = 1 }
+    transcriptPosition.scroll(by: direction)
+    transcript.update()
+    output.removeAll(keepingCapacity: true)
+    transcriptRenderer.render(transcript.buffer, into: &output)
+})
+measurements.append(measure("Evaluate every view on a 200×60 screen again") {
+    screen.offset += 1
+    tree.update()
+    output.removeAll(keepingCapacity: true)
+    viewRenderer.render(tree.buffer, into: &output)
+})
+measurements.append(measure("Turn a screen of views' spinners", unit: "µs") {
+    time += .milliseconds(150)
+    tree.advance(to: time)
+    tree.update()
+    output.removeAll(keepingCapacity: true)
+    viewRenderer.render(tree.buffer, into: &output)
+})
+
 let arguments = CommandLine.arguments
 if let index = arguments.firstIndex(of: "--report"), index + 1 < arguments.count {
     let encoder = JSONEncoder()
