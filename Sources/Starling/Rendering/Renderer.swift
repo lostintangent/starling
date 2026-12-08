@@ -78,10 +78,13 @@ public struct Renderer {
             sequences = []
         }
         let columns = size.columns
-        if inlineImages {
-            drawInlineImages(of: buffer, start: start, into: &output)
-        } else if !buffer.images.isEmpty {
-            sendImages(of: buffer, start: start, into: &output)
+        // Only an image's own drawing puts its placeholders in cells, so a frame that drew none changed none.
+        if !buffer.images.isEmpty {
+            if inlineImages {
+                drawInlineImages(of: buffer, start: start, into: &output)
+            } else {
+                sendImages(of: buffer, start: start, into: &output)
+            }
         }
         buffer.cells.withUnsafeBufferPointer { cells in
             for row in 0..<size.rows where buffer.dirtyRows[row] {
@@ -157,7 +160,6 @@ public struct Renderer {
         for image in buffer.images { drawn[image.id] = image }
         buffer.images.removeAll(keepingCapacity: true)
         let ids = buffer.imageIDs()
-        guard ids.contains(where: { $0 != nil }) else { return }
         let size = buffer.size
         let columns = size.columns
         buffer.cells.withUnsafeBufferPointer { cells in
