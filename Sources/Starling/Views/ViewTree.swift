@@ -46,7 +46,7 @@ package final class ViewTree {
         guard size != buffer.size else { return }
         buffer.resize(to: size)
         environment.size = size
-        markNeedsLayout(root)
+        root.needsLayout = true
         damage = [buffer.bounds]
     }
 
@@ -294,7 +294,9 @@ package final class ViewTree {
     }
 
     /// Lays out what changed. A node that's still every size it was asked for is placed again in its own frame, and
-    /// nothing around it moves. One whose size changed lays out its ancestors from the root.
+    /// nothing around it moves. One whose size changed asks the same of its parent, and so on up, so a change lays out
+    /// only as far as the nearest ancestor whose size holds, such as a pane of a fixed width, and only the root's
+    /// change lays out the whole screen.
     private func layOutChanges() {
         pass &+= 1
         let pending = changed.sorted { $0.depth < $1.depth }
@@ -303,15 +305,23 @@ package final class ViewTree {
             guard nodes[node.id] === node, node.placedInPass != pass else { continue }
             // A node that's never been placed is placed by its parent, which changed when it was mounted.
             guard node.isPlaced, node !== root else {
-                if node === root { markNeedsLayout(root) }
+                if node === root { root.needsLayout = true }
                 continue
             }
-            let stale = node.staleSizes
-            if !stale.isEmpty, stale.allSatisfy({ size(of: node, for: $0.proposal) == $0.size }) {
-                place(node, in: node.frame)
-            } else {
-                markNeedsLayout(node)
+            var current = node
+            while !holdsItsSizes(current) {
+                guard let parent = current.parent, parent.isPlaced else {
+                    root.needsLayout = true
+                    break
+                }
+                // The parent measures again from what its changed child is now.
+                if !parent.needsLayout {
+                    parent.staleSizes = parent.sizes
+                    parent.needsLayout = true
+                }
+                current = parent
             }
+            if !root.needsLayout { place(current, in: current.frame) }
         }
         if root.needsLayout {
             let bounds = buffer.bounds
@@ -320,12 +330,11 @@ package final class ViewTree {
         }
     }
 
-    private func markNeedsLayout(_ node: Node) {
-        var current: Node? = node
-        while let next = current, !next.needsLayout || next === node {
-            next.needsLayout = true
-            current = next.parent
-        }
+    /// Whether a node that changed, or whose child did, is still every size it was asked for before.
+    private func holdsItsSizes(_ node: Node) -> Bool {
+        guard !node.staleSizes.isEmpty else { return false }
+        for stale in node.staleSizes where size(of: node, for: stale.proposal) != stale.size { return false }
+        return true
     }
 
     /// The size a node takes for a proposal, from its cache when nothing in it changed.

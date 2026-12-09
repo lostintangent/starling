@@ -1,6 +1,6 @@
 import Observation
 import Testing
-import Starling
+@testable import Starling
 import StarlingTesting
 
 @MainActor
@@ -8,6 +8,33 @@ import StarlingTesting
 private final class Mentioning {
     var isOpen = true
     var picked: [String] = []
+}
+
+@MainActor
+@Observable
+private final class Typing {
+    var draft = "hi"
+}
+
+/// What's typed, which only this view reads.
+private struct Draft: View {
+    let typing: Typing
+
+    var body: some View { Text(typing.draft) }
+}
+
+/// A view that counts the times it's placed.
+private struct Placed: View, Primitive {
+    final class Count { var value = 0 }
+    let count: Count
+
+    var body: Never { fatalError() }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
+        Size(columns: 4, rows: 1)
+    }
+
+    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) { count.value += 1 }
 }
 
 @MainActor
@@ -25,6 +52,21 @@ private final class Mentioning {
                            right
             a b
             """)
+    }
+
+    @Test func aChangeLaysOutOnlyAsFarAsTheNearestAncestorWhoseSizeHolds() {
+        let typing = Typing(), placed = Placed.Count()
+        let host = TestHost(size: Size(columns: 30, rows: 2)) {
+            VStack(alignment: .leading) {
+                Placed(count: placed)
+                HStack(spacing: 1) { Draft(typing: typing); Spacer(); Text("⏎") }.frame(width: 20)
+            }
+        }
+        #expect(placed.value == 1)
+        // The draft grows, but its row is as wide as ever, so nothing outside the row is placed again.
+        typing.draft = "hello there"
+        #expect(host.screen == "\nhello there        ⏎")
+        #expect(placed.value == 1)
     }
 
     @Test func paddingFramesAndAlignment() {
