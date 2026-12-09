@@ -78,15 +78,17 @@ struct TextSettings<Content: View>: View, Modifier {
     }
 }
 
-/// Mixes what its content draws toward the terminal's background.
+/// Mixes what its content draws toward the terminal's background. Images take `imageOpacity` where it's given, since
+/// each opacity is an image of its own to send.
 struct Faded<Content: View>: View, Modifier {
     let opacity: Double
+    var imageOpacity: Double?
     let isInert: Bool
     let content: Content
 
     func inherit(_ inherited: inout Inherited) {
         inherited.opacity *= opacity
-        inherited.imageOpacity *= opacity
+        inherited.imageOpacity *= imageOpacity ?? opacity
         if isInert { inherited.isInert = true }
     }
 }

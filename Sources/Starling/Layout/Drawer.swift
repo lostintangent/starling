@@ -33,8 +33,11 @@ struct DrawerView<Base: View, Drawer: View>: View, Primitive, InputHandler {
         if ViewTree.current?.isMotionPaused ?? true { shown = target }
         if shown != target, let tree = ViewTree.current { tree.requestFrame(for: node) }
         state.shown = shown
+        // Text dims as the pane slides, and images dim in one step as it starts, so each is sent once dimmed rather
+        // than once for every frame of the slide.
         children.append(ChildView(identity: [.first],
-                                  view: Faded(opacity: 1 - (1 - Self.dimmed) * shown, isInert: shown > 0, content: base)))
+                                  view: Faded(opacity: 1 - (1 - Self.dimmed) * shown, imageOpacity: shown > 0 ? Self.dimmed : 1,
+                                              isInert: shown > 0, content: base)))
         // The pane is opaque, so what's under it never shows through its blanks.
         if shown > 0 { children.append(ChildView(identity: [.second], view: BackgroundColor(color: .default, content: drawer))) }
     }

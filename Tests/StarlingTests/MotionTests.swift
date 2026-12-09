@@ -170,4 +170,29 @@ private final class Panel {
         #expect(host.screen == "transcript")
         #expect(host.nextDeadline == nil)
     }
+
+    /// An image under a drawer dims in one step as the drawer starts to slide, so the terminal gets one dimmed
+    /// variant of it rather than one for every frame.
+    @Test func anImageUnderADrawerDimsInOneStep() {
+        let panel = Panel()
+        let image = TerminalImage(png: [UInt8](repeating: 1, count: 100), size: Size(columns: 2, rows: 1))
+        var asked: [Double] = []
+        let host = TestHost(size: Size(columns: 12, rows: 2), capabilities: Capabilities(kittyGraphics: true)) {
+            Image(image, faded: { opacity in
+                asked.append(opacity)
+                return TerminalImage(png: [UInt8](repeating: 2, count: 100), size: Size(columns: 2, rows: 1))
+            })
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .drawer(isPresented: panel.isOpen, width: 6) { Text("list") }
+        }
+        panel.isOpen = true
+        host.update()
+        for _ in 0..<12 { host.advance(by: .milliseconds(16)) }
+        #expect(Set(asked) == [0.45])
+        panel.isOpen = false
+        host.update()
+        for _ in 0..<12 { host.advance(by: .milliseconds(16)) }
+        #expect(Set(asked) == [0.45])
+        #expect(host.nextDeadline == nil)
+    }
 }
