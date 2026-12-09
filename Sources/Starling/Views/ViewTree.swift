@@ -180,7 +180,7 @@ package final class ViewTree {
                 Starling.collect(node.view.body, at: [], into: &views)
             }
         }
-        if fresh || !node.isTracked { track(node, produce) } else { produce() }
+        if node.primitive?.readsNothing ?? false || !fresh && node.isTracked { produce() } else { track(node, produce) }
         reconcile(node, with: views)
         contentChanged(node)
     }
@@ -301,6 +301,9 @@ package final class ViewTree {
         pass &+= 1
         let pending = changed.sorted { $0.depth < $1.depth }
         changed.removeAll(keepingCapacity: true)
+        // The sizes kept to compare against are let go once layout is done.
+        var compared = pending
+        defer { for node in compared { node.staleSizes = [] } }
         for node in pending where !root.needsLayout {
             guard nodes[node.id] === node, node.placedInPass != pass else { continue }
             // A node that's never been placed is placed by its parent, which changed when it was mounted.
@@ -318,6 +321,7 @@ package final class ViewTree {
                 if !parent.needsLayout {
                     parent.staleSizes = parent.sizes
                     parent.needsLayout = true
+                    compared.append(parent)
                 }
                 current = parent
             }

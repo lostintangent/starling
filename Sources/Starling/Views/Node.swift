@@ -148,6 +148,9 @@ protocol Primitive: View where Body == Never {
     /// over its whole frame, such as a list. The empty space in a stack or around a spacer lets the mouse through to
     /// what's under it, as in SwiftUI.
     var isHitTestable: Bool { get }
+    /// Whether evaluating it reads nothing a change could make stale, as a leaf that holds only its own value, so
+    /// it's evaluated without tracking what it reads.
+    var readsNothing: Bool { get }
     /// The priority a stack offers this view space in, or nil to take its one child's, as a modifier does.
     var layoutPriority: Double? { get }
 }
@@ -169,6 +172,7 @@ extension Primitive {
     func mount(_ node: Node, in tree: ViewTree) {}
     func unmount(_ node: Node, from tree: ViewTree) {}
     var isHitTestable: Bool { false }
+    var readsNothing: Bool { false }
     var layoutPriority: Double? { nil }
 }
 

@@ -92,6 +92,7 @@ public struct ZStack<Content: View>: View, Primitive {
 
 /// Space that grows along its stack's axis to take what the other views leave.
 public struct Spacer: View, Primitive, Equatable {
+    var readsNothing: Bool { true }
     public var body: Never { fatalError() }
 
     let minLength: Int
@@ -111,6 +112,7 @@ public struct Spacer: View, Primitive, Equatable {
 /// A line across its stack: down the rows in a horizontal stack, and across the columns in a vertical one.
 public struct Divider: View, Primitive, Equatable {
     var isHitTestable: Bool { true }
+    var readsNothing: Bool { true }
     public var body: Never { fatalError() }
 
     public init() {}

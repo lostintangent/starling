@@ -1,6 +1,7 @@
 /// A view you draw in by hand, filling the space it's offered: avatar tiles, progress bars, thumbnails.
 public struct Canvas: View, Primitive {
     var isHitTestable: Bool { true }
+    var readsNothing: Bool { true }
     public var body: Never { fatalError() }
 
     let draw: (Region) -> Void

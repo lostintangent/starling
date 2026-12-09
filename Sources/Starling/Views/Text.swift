@@ -1,6 +1,7 @@
 /// Styled text, wrapped to the width it's offered. It's made of runs, each with its own emphasis over the style its
 /// view inherits, so `Text("\(Text(name).bold()) → \(Text(addressee).dim())")` keeps both.
 public struct Text: View, Primitive, Equatable {
+    var readsNothing: Bool { true }
     public var body: Never { fatalError() }
     var isHitTestable: Bool { true }
 
