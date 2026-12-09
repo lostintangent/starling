@@ -44,6 +44,9 @@ package final class ViewTree {
         damage = [buffer.bounds]
     }
 
+    /// Whether something a view read changed since the last update, rather than time passing.
+    package var hasPendingChanges: Bool { invalidations.isPending }
+
     /// Whether something changed that the next update would bring the buffer up to date with.
     package var needsUpdate: Bool {
         invalidations.isPending || needsAnotherPass || root.needsLayout || !changed.isEmpty || !damage.isEmpty
@@ -411,6 +414,7 @@ final class Invalidations: Sendable {
     }
 
     var isPending: Bool { state.withLock { !$0.pending.isEmpty } }
+    var count: Int { state.withLock { $0.pending.count } }
 
     func drain() -> [(id: Int, generation: Int)] {
         state.withLock { state in

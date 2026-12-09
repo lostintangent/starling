@@ -27,16 +27,17 @@ struct AppRoot<Root: App>: View {
     var body: some View { app.body }
 }
 
-/// When a frame draws: what the terminal reports, a key above all, draws at once, and any other change no sooner than
-/// a frame interval after the last frame. So a burst of changes from a server costs a frame a sixtieth of a second
-/// however many events it brings, while a key after a quiet moment draws without waiting.
+/// When a frame draws. What the terminal reports, a key above all, draws at once, and so does time's motion. A change
+/// the app made draws no sooner than a frame interval after the last frame that drew one. So a burst of changes from
+/// a server costs a frame a sixtieth of a second however many events it brings, while a key, or a lone change after
+/// a quiet moment, draws without waiting.
 package struct FramePacing {
-    /// When the last frame drew, on the host's clock.
+    /// When the last frame that drew the app's changes drew, on the host's clock.
     package private(set) var lastFrame: Duration?
 
     package init() {}
 
-    /// The soonest a frame may draw for changes that weren't a terminal's event, waiting at `now`.
+    /// The soonest a frame may draw changes the app made, waiting at `now`.
     package func nextFrame(at now: Duration) -> Duration {
         guard let lastFrame else { return now }
         return max(now, lastFrame + ViewTree.frameInterval)
@@ -108,6 +109,7 @@ final class FrameLoop {
         draw(at: .zero)
         schedule(wake)
         for await _ in wakes {
+            await settle()
             let now = start.duration(to: clock.now)
             if let deadline = timerDeadline, deadline <= now { timerDeadline = nil }
             tree.advance(to: now)
@@ -115,13 +117,23 @@ final class FrameLoop {
             events.removeAll(keepingCapacity: true)
             for event in pending { handle(event) }
             guard isRunning else { break }
-            let frame = pending.isEmpty ? pacing.nextFrame(at: now) : now
+            let frame = pending.isEmpty && tree.hasPendingChanges ? pacing.nextFrame(at: now) : now
             if frame <= now {
                 draw(at: now)
             } else if tree.needsUpdate {
                 frameDeadline = frame
             }
             schedule(wake)
+        }
+    }
+
+    /// Lets the work already queued on the main actor run before a frame, such as a store's change reaching the
+    /// models that follow it a hop later, so one frame draws it all.
+    private func settle() async {
+        for _ in 0..<4 {
+            let count = tree.invalidations.count
+            await Task.yield()
+            guard tree.invalidations.count != count else { return }
         }
     }
 
@@ -180,7 +192,8 @@ final class FrameLoop {
 
     private func draw(at now: Duration) {
         frameDeadline = nil
-        if tree.update() { pacing.drew(at: now) }
+        let hasChanges = tree.hasPendingChanges
+        if tree.update(), hasChanges { pacing.drew(at: now) }
         output.removeAll(keepingCapacity: true)
         renderer.render(tree.buffer, into: &output)
         if !output.isEmpty { terminal.write(output) }

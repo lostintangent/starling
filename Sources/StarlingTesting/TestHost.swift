@@ -48,9 +48,10 @@ public final class TestHost {
 
     /// Brings the terminal up to date with whatever changed now, as the frame loop does after a terminal's event.
     public func update() {
+        let hasChanges = tree.hasPendingChanges
         if tree.update() {
             frames += 1
-            pacing.drew(at: time)
+            if hasChanges { pacing.drew(at: time) }
         }
         output.removeAll(keepingCapacity: true)
         renderer.render(tree.buffer, into: &output)
@@ -63,7 +64,7 @@ public final class TestHost {
     public func advance(by duration: Duration) {
         let end = time + duration
         while true {
-            let paced = tree.needsUpdate ? pacing.nextFrame(at: time) : nil
+            let paced = tree.hasPendingChanges ? pacing.nextFrame(at: time) : tree.needsUpdate ? time : nil
             guard let next = [paced, tree.nextDeadline].compactMap(\.self).min(), next <= end else { break }
             time = max(time, next)
             tree.advance(to: time)
@@ -71,7 +72,7 @@ public final class TestHost {
         }
         time = end
         tree.advance(to: time)
-        if tree.needsUpdate, pacing.nextFrame(at: time) <= time { update() }
+        if tree.needsUpdate, !tree.hasPendingChanges || pacing.nextFrame(at: time) <= time { update() }
     }
 
     /// When the views next wait on the clock, or nil when nothing moves or waits on time, as at rest.

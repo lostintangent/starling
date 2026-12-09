@@ -54,6 +54,19 @@ private struct StatusLine: View {
         #expect(host.frames == 4 && shown() == "status: pressed")
     }
 
+    @Test func aChangeRightAfterAFrameOfMotionDrawsWithoutWaiting() {
+        let roster = Roster()
+        let host = TestHost(size: Size(columns: 20, rows: 1)) {
+            HStack(spacing: 1) { ProgressView(); StatusLine(roster: roster) }
+        }
+        // The spinner's frame at 150 ms drew time alone, so it holds back nothing.
+        host.advance(by: .milliseconds(151))
+        let frames = host.frames
+        roster.status = "working"
+        host.advance(by: .zero)
+        #expect(host.frames == frames + 1 && host.terminal.text(ofRow: 0).contains("working"))
+    }
+
     @Test func aChangeRedrawsOnlyTheViewsThatReadIt() {
         let roster = Roster()
         let host = TestHost(size: Size(columns: 30, rows: 5)) {
