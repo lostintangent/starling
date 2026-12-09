@@ -114,6 +114,28 @@ private struct StatusLine: View {
         #expect(seen == ["idle → idle", "idle → working"])
     }
 
+    @Test func aTaskStartsOnceItsViewsFirstFrameIsOutAndIsCancelledWhenTheViewGoes() async {
+        let roster = Roster()
+        var started = false
+        let (events, record) = AsyncStream.makeStream(of: String.self)
+        let host = TestHost(size: Size(columns: 20, rows: 1)) {
+            if roster.status == "idle" {
+                StatusLine(roster: roster).task {
+                    started = true
+                    record.yield("started")
+                    try? await Task.sleep(for: .seconds(3600))
+                    record.yield(Task.isCancelled ? "cancelled" : "finished")
+                }
+            }
+        }
+        #expect(host.screen == "status: idle" && !started)
+        var next = events.makeAsyncIterator()
+        #expect(await next.next() == "started")
+        roster.status = "working"
+        host.update()
+        #expect(await next.next() == "cancelled")
+    }
+
     @Test func nothingChangedWritesNothing() {
         let roster = Roster()
         let host = TestHost(size: Size(columns: 30, rows: 5)) { StatusLine(roster: roster) }
