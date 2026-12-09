@@ -116,7 +116,7 @@ Every terminal takes the title. A band scrolls within margins in a terminal that
 
 **Leaving** writes one sequence that undoes every mode Starling set, starting with CAN to end any sequence a crash cut short, and puts back the terminal's own settings. A signal handler can reach it, so the terminal comes back however the app exits: a crash, SIGTERM, SIGHUP or ⌃C. ⌃Z puts the terminal back, stops, and takes it over again when the shell continues the app, which then draws whole.
 
-**Handing the terminal over.** `runInTerminal` gives the terminal to another program, such as `$EDITOR`. The reader stops reading, the modes and raw mode go, and ⌃C and ⌃\ reach only the program, as a shell waiting on one does. The program starts with every signal at its default and only the terminal open. A stop inside it stops the app too, and the app takes the terminal back only once the program exits. The clipboard works the same way beside the terminal: `copy` uses `pbcopy` on your own Mac, OSC 52 over SSH, and `tmux load-buffer -w` through tmux over SSH.
+**Handing the terminal over.** `runInTerminal` gives the terminal to another program, such as `$EDITOR`. The reader stops reading, the modes and raw mode go, and ⌃C and ⌃\ reach only the program, as a shell waiting on one does. The program starts with every signal at its default and only the terminal open. A stop inside it stops the app too, and the app takes the terminal back only once the program exits. The clipboard works the same way beside the terminal: `Clipboard.copy` uses `pbcopy` on your own Mac, OSC 52 over SSH, and `tmux load-buffer -w` through tmux over SSH.
 
 ## Text
 

@@ -19,8 +19,8 @@ public final class EnvironmentValues {
     public package(set) var cellPixels: Size?
     /// Ends the app and gives the terminal back: `quit()`.
     public package(set) var quit: @MainActor () -> Void = {}
-    /// Copies text to the clipboard of the person at the terminal, on their own Mac or over SSH: `copy(text)`.
-    public package(set) var copy: @MainActor (String) -> Void = { _ in }
+    /// Copies text to the clipboard of the person at the terminal, which `Clipboard.copy` calls.
+    package var copy: @MainActor (String) -> Void = { _ in }
     /// Hands the terminal to a program, such as an editor, until it exits, then draws every view again, and returns
     /// its exit status, or nil when it couldn't start:
     /// `await runInTerminal(["sh", "-c", "exec $EDITOR \"$1\"", "sh", path])`.

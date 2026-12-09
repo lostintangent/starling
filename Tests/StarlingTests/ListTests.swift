@@ -55,17 +55,6 @@ private final class Picking {
         #expect(model.selected == "row 1")
     }
 
-    @Test func aModelCopiesThroughTheTerminalOfTheAppThatsRunning() {
-        let host = TestHost(size: Size(columns: 4, rows: 1)) {
-            Text("copy").onKeyPress(Key("c")) {
-                Clipboard.copy("Launch site")
-                return .handled
-            }
-        }
-        host.press(Key("c"))
-        #expect(host.copied == ["Launch site"])
-    }
-
     @Test func buildsOnlyTheRowsAroundWhereItShows() {
         var built = 0
         let rows = rows

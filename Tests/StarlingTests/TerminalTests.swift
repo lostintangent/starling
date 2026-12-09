@@ -118,10 +118,9 @@ private final class Channel {
 }
 
 private struct CopyButton: View {
-    @Environment(\.copy) var copy
     var body: some View {
         Text("copy").onKeyPress { _ in
-            copy("Ship B")
+            Clipboard.copy("Ship B")
             return .handled
         }
     }
