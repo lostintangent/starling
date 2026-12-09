@@ -123,7 +123,7 @@ private let ink = Color.rgb(240, 240, 240), quiet = Color.rgb(130, 130, 130), ac
         host.press(Key(.right))
         #expect(settings.model == "Opus")
         host.press(Key(" "))
-        #expect(host.screen.contains("╭") && host.screen.contains("│▌ Opus"))
+        #expect(host.screen.contains("│ › Filter") && host.screen.contains("│▌ Opus"))
         host.type("son")
         #expect(host.screen.contains("│▌ Sonnet") && !host.screen.contains("Haiku"))
         host.press(Key(.enter))

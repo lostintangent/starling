@@ -48,7 +48,8 @@ public struct Picker<SelectionValue: Hashable, Content: View, CurrentValueLabel:
         }
     }
 
-    /// The open menu, as wide as the well: a filter, and the options it leaves, the one ⏎ chooses marked.
+    /// The open menu, as wide as the well: a filter led by the tint's `›` over a rule, and the options it leaves, the
+    /// one ⏎ chooses marked.
     private func menu(_ state: PickerState, node: Node) -> some View {
         let inherited = node.inherited
         let colors = inherited.menuColors
@@ -59,9 +60,10 @@ public struct Picker<SelectionValue: Hashable, Content: View, CurrentValueLabel:
         filter.allowsNewlines = false
         return MenuPanel(width: width, colors: colors) {
             HStack(spacing: 0) {
-                Text(" ")
+                Text(" \(Text("›").bold().foregroundStyle(inherited.tint)) ")
                 filter.lineLimit(1).focused(state.menuFocus, equals: true)
             }
+            Divider().foregroundStyle(colors.rule)
             ForEach(shown.indices, id: \.self) { index in
                 let isHighlighted = index == state.highlighted
                 Text("\(Text(isHighlighted ? "▌" : " ").foregroundStyle(inherited.tint)) \(Text(shown[index].option.label.string, highlighting: shown[index].match))")
