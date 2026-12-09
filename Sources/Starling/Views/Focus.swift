@@ -128,18 +128,24 @@ struct TapHandler<Content: View>: View, TransparentModifier, InputHandler {
 }
 
 extension ViewTree {
+    // Each input first brings the views up to date with what the one before it changed, so a key that opens a field
+    // and moves focus into it sends the keys after it, read in the same burst, to that field.
+
     /// Sends a key to the focused view, then its ancestors, until one handles it.
     package func handle(_ key: Key) -> Bool {
-        route { $0.handle(key, node: $1, tree: self) }
+        if needsUpdate { update() }
+        return route { $0.handle(key, node: $1, tree: self) }
     }
 
     /// Sends pasted text to the focused view, then its ancestors.
     package func handle(paste text: String) -> Bool {
-        route { $0.handle(paste: text, node: $1, tree: self) }
+        if needsUpdate { update() }
+        return route { $0.handle(paste: text, node: $1, tree: self) }
     }
 
     /// Sends the mouse to the topmost view under it, then its ancestors.
     package func handle(_ mouse: Mouse) -> Bool {
+        if needsUpdate { update() }
         let floating = floatingNodes.reversed().lazy.compactMap { self.node(at: mouse.position, in: $0) }.first
         return bubble(from: floating ?? node(at: mouse.position, in: root)) { $0.handle(mouse, node: $1, tree: self) }
     }

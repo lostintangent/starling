@@ -66,6 +66,49 @@ private final class Screen {
         #expect(host.screen == "list\nLooks great @iris ship it")
     }
 
+    @Test func keysReadTogetherAfterOneThatOpensAFieldGoToThatField() {
+        let screen = Screen()
+        let filter = EditableText()
+        let host = TestHost(size: Size(columns: 12, rows: 2)) {
+            VStack(alignment: .leading) {
+                Text("list")
+                    .onKeyPress(Key("/")) {
+                        screen.completing = true
+                        screen.focus.current = .composer
+                        return .handled
+                    }
+                    .focused(screen.focus, equals: .list)
+                if screen.completing { TextEditor(filter).focused(screen.focus, equals: .composer) }
+            }
+        }
+        screen.focus.current = .list
+        #expect(host.screen == "list")
+        // A quick typist's "/rel" arrives in one read.
+        host.type("/rel")
+        #expect(filter.text == "rel" && host.screen == "list\nrel")
+    }
+
+    @Test func keysReadTogetherAfterOneThatMovesFocusToTheComposerGoToTheComposer() {
+        let screen = Screen()
+        let host = TestHost(size: Size(columns: 20, rows: 2)) {
+            VStack(alignment: .leading) {
+                Text("Ada's message")
+                    .onKeyPress(Key("r")) {
+                        screen.draft.insert("@ada ")
+                        screen.focus.current = .composer
+                        return .handled
+                    }
+                    .focused(screen.focus, equals: .list)
+                TextEditor(screen.draft, prompt: Text("Message")).focused(screen.focus, equals: .composer)
+            }
+        }
+        screen.focus.current = .list
+        // Reply, then the words typed after it in the same read, then a paste.
+        host.type("rok")
+        host.paste(" thanks")
+        #expect(screen.draft.text == "@ada ok thanks")
+    }
+
     @Test func editingKeysMoveByCharacterWordAndLine() {
         let screen = Screen()
         let host = composer(screen)
