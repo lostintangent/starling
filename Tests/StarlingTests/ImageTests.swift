@@ -31,7 +31,7 @@ import StarlingTesting
 
     @Test func theTransmissionPlacesTheImageForPlaceholdersAndChunksIt() {
         let big = TerminalImage(png: [UInt8](repeating: 7, count: 6000), size: Size(columns: 3, rows: 2))
-        let text = String(decoding: big.transmission, as: UTF8.self)
+        let text = String(decoding: big.transmission(), as: UTF8.self)
         #expect(text.hasPrefix("\u{1b}_Ga=T,U=1,f=100,q=2,i=\(big.id),c=3,r=2,m=1;"))
         #expect(text.components(separatedBy: "\u{1b}_G").count == 3)
         #expect(text.hasSuffix("\u{1b}\\") && text.contains("\u{1b}_Gm=0;"))
@@ -156,6 +156,26 @@ import StarlingTesting
         let part = try inlineImage(in: frame())
         #expect(part.header.contains(";width=2;height=1;"))
         #expect(HalfBlocks.pixels(of: part.png, size: Size(columns: 2, rows: 1)) == [blue, blue, blue, blue])
+    }
+
+    @Test func throughTmuxKittyCommandsGoInItsPassthrough() {
+        let image = TerminalImage(png: Array("png".utf8), size: Size(columns: 1, rows: 1))
+        let client = TmuxClient(terminal: "ghostty 1.4.0", features: ["RGB"], passesThrough: true)
+        var renderer = Renderer(capabilities: Capabilities(colorDepth: .truecolor).attached(to: client))
+        let buffer = Buffer(size: Size(columns: 2, rows: 1))
+        buffer.images.insert(image)
+        var output: [UInt8] = []
+        renderer.render(buffer, into: &output)
+        #expect(String(decoding: output, as: UTF8.self).contains(
+            "\u{1b}Ptmux;\u{1b}\u{1b}_Ga=T,U=1,f=100,q=2,i=\(image.id),c=1,r=1,m=0;cG5n\u{1b}\u{1b}\\\u{1b}\\"))
+    }
+
+    @Test func anImageDrawsAgainAsTheTerminalsCapabilitiesChange() throws {
+        let image = TerminalImage(png: try png(width: 1, height: 2, [0xff00_00ff, 0xff00_00ff]), size: Size(columns: 1, rows: 1))
+        let host = TestHost(size: Size(columns: 2, rows: 1)) { Image(image) }
+        #expect(host.screen == "▀")
+        host.setCapabilities(Capabilities(kittyGraphics: true, colorDepth: .truecolor))
+        #expect(host.terminal.character(at: .zero)?.unicodeScalars.first?.value == 0x10eeee)
     }
 
     @Test func withoutKittyGraphicsAnImageIsHalfBlocks() throws {

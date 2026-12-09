@@ -110,6 +110,16 @@ public final class TestHost {
         update()
     }
 
+    /// Changes what the terminal can do, as tmux does when a client on another terminal takes over, and draws every
+    /// view again.
+    public func setCapabilities(_ capabilities: Capabilities) {
+        environment.capabilities = capabilities
+        renderer = Renderer(capabilities: capabilities)
+        renderer.synchronizedOutput = true
+        tree.invalidateAll()
+        update()
+    }
+
     public func setFocused(_ isFocused: Bool) {
         environment.isFocused = isFocused
         update()

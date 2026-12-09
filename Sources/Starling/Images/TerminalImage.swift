@@ -49,38 +49,54 @@ public final class TerminalImage: Hashable, Sendable {
 
     /// The kitty graphics commands that send the image and give it a virtual placement its size, for Unicode
     /// placeholders to show. The PNG goes in base64 chunks of 4,096 bytes, and the terminal answers nothing.
-    var transmission: [UInt8] {
+    func transmission(throughTmux: Bool = false) -> [UInt8] {
         var bytes: [UInt8] = []
         let encoded = Base64.encode(png)
         let chunk = 4096
         var start = 0
         repeat {
             let end = min(encoded.count, start + chunk)
-            bytes.append("\u{1b}_G")
+            var command: [UInt8] = []
+            command.append("\u{1b}_G")
             if start == 0 {
-                bytes.append("a=T,U=1,f=100,q=2,i=")
-                bytes.append(decimal: Int(id))
-                bytes.append(",c=")
-                bytes.append(decimal: size.columns)
-                bytes.append(",r=")
-                bytes.append(decimal: size.rows)
-                bytes.append(",")
+                command.append("a=T,U=1,f=100,q=2,i=")
+                command.append(decimal: Int(id))
+                command.append(",c=")
+                command.append(decimal: size.columns)
+                command.append(",r=")
+                command.append(decimal: size.rows)
+                command.append(",")
             }
-            bytes.append(end < encoded.count ? "m=1;" : "m=0;")
-            bytes.append(contentsOf: encoded[start..<end])
-            bytes.append("\u{1b}\\")
+            command.append(end < encoded.count ? "m=1;" : "m=0;")
+            command.append(contentsOf: encoded[start..<end])
+            command.append("\u{1b}\\")
+            Self.append(command, throughTmux: throughTmux, to: &bytes)
             start = end
         } while start < encoded.count
         return bytes
     }
 
     /// The kitty graphics command that deletes the image with `id` and frees what the terminal kept for it.
-    static func deletion(of id: UInt32) -> [UInt8] {
+    static func deletion(of id: UInt32, throughTmux: Bool = false) -> [UInt8] {
+        var command: [UInt8] = []
+        command.append("\u{1b}_Ga=d,d=I,q=2,i=")
+        command.append(decimal: Int(id))
+        command.append("\u{1b}\\")
         var bytes: [UInt8] = []
-        bytes.append("\u{1b}_Ga=d,d=I,q=2,i=")
-        bytes.append(decimal: Int(id))
-        bytes.append("\u{1b}\\")
+        append(command, throughTmux: throughTmux, to: &bytes)
         return bytes
+    }
+
+    /// Appends a command, or, through tmux, its passthrough: the command with each Esc doubled, which tmux hands to
+    /// the terminal outside it.
+    private static func append(_ command: [UInt8], throughTmux: Bool, to bytes: inout [UInt8]) {
+        guard throughTmux else { return bytes.append(contentsOf: command) }
+        bytes.append("\u{1b}Ptmux;")
+        for byte in command {
+            if byte == 0x1b { bytes.append(0x1b) }
+            bytes.append(byte)
+        }
+        bytes.append("\u{1b}\\")
     }
 
     /// The placeholder for the image's cell at `row` and `column`: U+10EEEE with a diacritic for each.

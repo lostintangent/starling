@@ -141,6 +141,11 @@ final class FrameLoop {
         case .resume:
             renderer.invalidate()
             tree.invalidateAll()
+        case .capabilities(let capabilities):
+            tree.environment.capabilities = capabilities
+            // How images draw may have changed, and the terminal may not have the ones sent, so it all draws again.
+            renderer = Renderer(capabilities: capabilities)
+            tree.invalidateAll()
         }
     }
 

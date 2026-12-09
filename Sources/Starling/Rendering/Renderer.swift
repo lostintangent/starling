@@ -11,6 +11,8 @@ public struct Renderer {
     /// Whether images draw with iTerm2's inline images, over their placeholders' cells, rather than with the
     /// placeholder characters kitty's graphics protocol draws.
     public var inlineImages: Bool
+    /// Whether kitty graphics commands go to the terminal outside tmux through tmux's passthrough.
+    public var tmuxPassthrough: Bool
 
     /// The cells the terminal shows, as the buffer numbers them.
     private var front: [Cell] = []
@@ -38,15 +40,18 @@ public struct Renderer {
     /// The shape the terminal last drew its cursor in.
     private var shape: Cursor.Shape?
 
-    public init(colorDepth: ColorDepth = .truecolor, synchronizedOutput: Bool = true, inlineImages: Bool = false) {
+    public init(colorDepth: ColorDepth = .truecolor, synchronizedOutput: Bool = true, inlineImages: Bool = false,
+                tmuxPassthrough: Bool = false) {
         self.colorDepth = colorDepth
         self.synchronizedOutput = synchronizedOutput
         self.inlineImages = inlineImages
+        self.tmuxPassthrough = tmuxPassthrough
     }
 
     public init(capabilities: Capabilities) {
         self.init(colorDepth: capabilities.colorDepth, synchronizedOutput: capabilities.synchronizedOutput,
-                  inlineImages: capabilities.inlineImages && !capabilities.kittyGraphics)
+                  inlineImages: capabilities.inlineImages && !capabilities.kittyGraphics,
+                  tmuxPassthrough: capabilities.tmux != nil && capabilities.kittyGraphics)
     }
 
     /// Forgets what the terminal shows, so the next frame clears the screen and draws every cell, and sends again
@@ -140,13 +145,13 @@ public struct Renderer {
             let kept = buffer.shownImages().union(sending.map(\.id))
             let unseen = storedImages.filter { !kept.contains($0.key) }.sorted { $0.value.lastDrawn < $1.value.lastDrawn }
             for (id, stored) in unseen where storedBytes + incoming > imageBudget {
-                output.append(contentsOf: TerminalImage.deletion(of: id))
+                output.append(contentsOf: TerminalImage.deletion(of: id, throughTmux: tmuxPassthrough))
                 storedImages[id] = nil
                 storedBytes -= stored.bytes
             }
         }
         for image in sending {
-            output.append(contentsOf: image.transmission)
+            output.append(contentsOf: image.transmission(throughTmux: tmuxPassthrough))
             if storedImages[image.id] == nil { storedBytes += image.storedBytes }
             storedImages[image.id] = StoredImage(bytes: image.storedBytes, lastDrawn: frames, isSent: true)
         }

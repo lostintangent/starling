@@ -119,6 +119,22 @@ import Testing
         #expect(!placeholders("e=T", name: "ghostty 1.5.0"))
     }
 
+    @Test func insideTmuxTheTerminalTmuxDrawsForDecidesWhetherImagesDraw() {
+        let tmux = capabilities(
+            "\u{1b}[?2026;2$y\u{1b}P>|tmux 3.8\u{1b}\\\u{1b}[?1;2;4c",
+            ["TERM": "tmux-256color", "TERM_PROGRAM": "tmux", "TMUX": "/private/tmp/tmux-501/default,42560,0"])
+        #expect(!tmux.kittyGraphics)
+        // tmux's answer in Ghostty, as captured, with each allow-passthrough.
+        let ghostty = "ghostty 1.4.0\t256,bpaste,ccolour,clipboard,hyperlinks,cstyle,extkeys,focus,margins,mouse,osc7,"
+            + "overline,progressbar,RGB,strikethrough,sync,title,usstyle\t"
+        #expect(tmux.attached(to: TmuxClient(answer: ghostty + "all")).kittyGraphics)
+        // With passthrough only while the pane shows, an image sent while it's hidden would be lost.
+        #expect(!tmux.attached(to: TmuxClient(answer: ghostty + "on")).kittyGraphics)
+        // A client on a terminal without placeholders, such as one on a phone, gets none.
+        #expect(!tmux.attached(to: TmuxClient(answer: "Blink 17.3\t256,RGB\tall")).kittyGraphics)
+        #expect(TmuxClient(answer: "\t\toff") == nil)
+    }
+
     @Test func aTerminalThatAnswersOnlyDA1GetsTheLeast() {
         let found = capabilities("\u{1b}[?62c", ["TERM": "xterm"])
         #expect(found == Capabilities(colorDepth: .ansi))

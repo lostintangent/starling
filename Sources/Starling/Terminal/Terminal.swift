@@ -46,7 +46,7 @@ public final class Terminal: Sendable {
         RawMode.setLeave(leaveSequence(for: capabilities))
         let modes = enterModes(for: capabilities)
         writeAll(modes, to: output)
-        reader.start(reentering: enterScreen + modes)
+        reader.start(reentering: enterScreen + modes, capabilities: capabilities, environment: environment)
         return Terminal(capabilities: capabilities, reader: reader, output: output)
     }
 
@@ -156,6 +156,12 @@ private final class Reader: @unchecked Sendable {
     private var probed: ProbeResult = ([], nil)
     private var isProbing = true
     private var probeWaiter: CheckedContinuation<ProbeResult, Never>?
+    /// Inside tmux, the capabilities to describe the terminal tmux draws for with, and the environment to find tmux
+    /// with. Asking tmux takes a while, so it happens on a queue of its own, where `tmuxClient` is touched.
+    private var tmux: (capabilities: Capabilities, environment: [String: String])?
+    private let tmuxQueue = DispatchQueue(label: "Starling.Terminal.Tmux")
+    private let isAskingTmux = Atomic(false)
+    private var tmuxClient: TmuxClient?
 
     init(input: Int32, output: Int32) {
         self.input = input
@@ -191,8 +197,9 @@ private final class Reader: @unchecked Sendable {
         probeWaiter = nil
     }
 
-    /// Starts delivering resizes and continuing after a stop, once the terminal is taken over.
-    func start(reentering: [UInt8]) {
+    /// Starts delivering resizes and continuing after a stop, once the terminal is taken over, and inside tmux, asks
+    /// tmux about the terminal it draws for.
+    func start(reentering: [UInt8], capabilities: Capabilities, environment: [String: String]) {
         queue.sync {
             self.reentering = reentering
             for signal in [SIGWINCH, SIGCONT] {
@@ -201,6 +208,22 @@ private final class Reader: @unchecked Sendable {
                 source.resume()
                 sources.append(source)
             }
+            if environment["TMUX"] != nil { tmux = (capabilities, environment) }
+            askTmux()
+        }
+    }
+
+    /// Asks tmux which terminal it draws for, and delivers the capabilities that terminal gives when it changed. A
+    /// client on another terminal taking over resizes the window or focuses the pane, so each of those asks again,
+    /// and asks that come while one waits to run join it.
+    private func askTmux() {
+        guard let tmux, !isAskingTmux.exchange(true, ordering: .acquiringAndReleasing) else { return }
+        tmuxQueue.async { [self] in
+            isAskingTmux.store(false, ordering: .releasing)
+            let client = TmuxClient.ask(environment: tmux.environment)
+            guard client != tmuxClient else { return }
+            tmuxClient = client
+            continuation.yield(.capabilities(tmux.capabilities.attached(to: client)))
         }
     }
 
@@ -258,7 +281,10 @@ private final class Reader: @unchecked Sendable {
             case .event(let event):
                 continuation.yield(event)
                 // The terminal's colors may have changed while it was in the background or as it switched schemes.
-                if case .focus(true) = event { askForColors() }
+                if case .focus(true) = event {
+                    askForColors()
+                    askTmux()
+                }
                 if case .colorScheme = event { askForColors() }
             }
         }
@@ -286,7 +312,10 @@ private final class Reader: @unchecked Sendable {
             defer { current = size }
             return current != size
         }
-        if changed { continuation.yield(.resize(size)) }
+        if changed {
+            continuation.yield(.resize(size))
+            askTmux()
+        }
     }
 
     private func continued() {
@@ -294,6 +323,7 @@ private final class Reader: @unchecked Sendable {
         writeAll(reentering, to: output)
         resized()
         continuation.yield(.resume)
+        askTmux()
     }
 
     /// The terminal's size in cells and, where it says, a cell's size in pixels.

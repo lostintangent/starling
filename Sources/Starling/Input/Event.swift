@@ -16,6 +16,9 @@ public enum Event: Hashable, Sendable {
     case colors(foreground: Color?, background: Color?)
     /// The app is back from the shell, on a screen the shell may have drawn over, so the next frame draws whole.
     case resume
+    /// What the terminal can do changed. Inside tmux, it's what tmux says of the terminal it draws for, soon after
+    /// launch and whenever a client on another terminal may have taken over.
+    case capabilities(Capabilities)
 }
 
 /// Whether a terminal's colors are light on dark or dark on light.

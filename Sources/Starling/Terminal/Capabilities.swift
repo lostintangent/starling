@@ -31,12 +31,15 @@ public struct Capabilities: Hashable, Sendable {
     public let colorScheme: ColorScheme?
     /// A cell's size in pixels, the width and the height, for images made to fit cells.
     public let cellPixels: Size?
+    /// Inside tmux, the terminal tmux draws for, once tmux has said which. Kitty graphics go to it through tmux's
+    /// passthrough when it draws placeholders.
+    public let tmux: TmuxClient?
 
     public init(synchronizedOutput: Bool = false, graphemeClustering: Bool = false, colorSchemeReports: Bool = false,
                 inBandResize: Bool = false, kittyKeyboard: Bool = false, kittyGraphics: Bool = false,
                 inlineImages: Bool = false, sixel: Bool = false, colorDepth: ColorDepth = .ansi, name: String? = nil,
                 foreground: Color? = nil, background: Color? = nil, colorScheme: ColorScheme? = nil,
-                cellPixels: Size? = nil) {
+                cellPixels: Size? = nil, tmux: TmuxClient? = nil) {
         self.synchronizedOutput = synchronizedOutput
         self.graphemeClustering = graphemeClustering
         self.colorSchemeReports = colorSchemeReports
@@ -51,6 +54,17 @@ public struct Capabilities: Hashable, Sendable {
         self.background = background
         self.colorScheme = colorScheme
         self.cellPixels = cellPixels
+        self.tmux = tmux
+    }
+
+    /// The same terminal inside tmux, as tmux draws for `client`: it draws images only if that terminal draws kitty's
+    /// placeholders through tmux.
+    public func attached(to client: TmuxClient?) -> Capabilities {
+        Capabilities(synchronizedOutput: synchronizedOutput, graphemeClustering: graphemeClustering,
+                     colorSchemeReports: colorSchemeReports, inBandResize: inBandResize, kittyKeyboard: kittyKeyboard,
+                     kittyGraphics: client?.drawsPlaceholders ?? false, inlineImages: false, sixel: sixel,
+                     colorDepth: colorDepth, name: name, foreground: foreground, background: background,
+                     colorScheme: colorScheme, cellPixels: cellPixels, tmux: client)
     }
 
     /// The probe: DECRQM for modes 2026, 2027, 2031 and 2048, the kitty keyboard flags, a kitty graphics query
