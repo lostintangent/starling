@@ -51,6 +51,22 @@ private final class Panel {
         #expect(evaluations == 4)
     }
 
+    @Test func explicitMomentsWakeOnceEachEvenUnderReducedMotion() {
+        var evaluations = 0
+        let began = Date(timeIntervalSince1970: 1000)
+        let host = TestHost(size: Size(columns: 10, rows: 1), reduceMotion: true, wallClock: 1000) {
+            TimelineView(.explicit([began + 1])) { context in
+                let _ = evaluations += 1
+                Text(context.date.timeIntervalSince(began) >= 1 ? "slow" : "quick")
+            }
+        }
+        #expect(host.screen == "quick" && host.nextDeadline == .seconds(1))
+        host.advance(by: .seconds(1))
+        #expect(host.screen == "slow" && host.nextDeadline == nil)
+        host.advance(by: .seconds(60))
+        #expect(evaluations == 2)
+    }
+
     @Test func aShimmerSweepsAHighlightAlongItsText() {
         let ink = Color.rgb(100, 100, 100), highlight = Color.rgb(250, 250, 250)
         let host = TestHost(size: Size(columns: 10, rows: 1)) {

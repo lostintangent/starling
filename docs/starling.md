@@ -142,7 +142,7 @@ A `TerminalImage` is PNG bytes made for a box of cells at the terminal's cell si
 | A drawer | `.drawer(isPresented:edge:width:)` | Slides in over 180 ms and out over 140 ms, dimming what's under it to 45% |
 | An arrival | `.fadesIn(from:)` | Fades in from the background over 240 ms from when it arrived, its images in quarters |
 | A count | `Count(_:label:)` | Ticks through the numbers between, then flashes from ink back to its color |
-| Anything on a schedule | `TimelineView` | Every frame, every interval, or every minute on the wall clock |
+| Anything on a schedule | `TimelineView` | Every frame, every interval, every minute on the wall clock, or at given moments, such as a second after something began |
 
 Each one shows where it ends under reduced motion and while motion is paused.
 
