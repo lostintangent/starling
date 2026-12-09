@@ -111,12 +111,14 @@ import Testing
     }
 
     @Test func aFeatureReplyDecidesWhetherATerminalDrawsPlaceholders() {
-        func placeholders(_ reply: String, name: String) -> Bool {
-            capabilities("\u{1b}_Gi=31;OK\u{1b}\\\u{1b}_Gi=32,\(reply);OK\u{1b}\\\u{1b}P>|\(name)\u{1b}\\\u{1b}[?62c", [:])
+        func placeholders(_ reply: String, name: String, graphics: String = "OK") -> Bool {
+            capabilities("\u{1b}_Gi=31;\(graphics)\u{1b}\\\u{1b}_Gi=32,\(reply);OK\u{1b}\\\u{1b}P>|\(name)\u{1b}\\\u{1b}[?62c", [:])
                 .kittyGraphics
         }
         #expect(placeholders("e=T,U=1", name: "iTerm2 3.7.10"))
         #expect(!placeholders("e=T", name: "ghostty 1.5.0"))
+        // Whatever the graphics query's answer.
+        #expect(placeholders("e=T,U=1", name: "Mutation 1.0", graphics: "EINVAL:unsupported format"))
     }
 
     @Test func insideTmuxTheTerminalTmuxDrawsForDecidesWhetherImagesDraw() {

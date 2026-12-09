@@ -13,8 +13,9 @@ public struct Capabilities: Hashable, Sendable {
     /// The kitty keyboard protocol, which tells apart keys the legacy encodings can't, such as Shift+Enter.
     public let kittyKeyboard: Bool
     /// The kitty graphics protocol with Unicode placeholders, which is how Starling draws images. A terminal that
-    /// answers kitty's feature query says whether it draws placeholders. Of those that don't, Ghostty and kitty do,
-    /// while iTerm2 before 3.7.10 and WezTerm accept a placeholder's image without drawing it.
+    /// answers kitty's feature query says whether it draws placeholders, whatever it answers the graphics query.
+    /// Of those that don't, Ghostty and kitty do if they take a PNG, while iTerm2 before 3.7.10 and WezTerm accept
+    /// a placeholder's image without drawing it.
     public let kittyGraphics: Bool
     /// iTerm2's inline images, which iTerm2 and WezTerm draw, and VS Code does with its images turned on, which
     /// adds sixel to its DA1.
@@ -68,12 +69,12 @@ public struct Capabilities: Hashable, Sendable {
     }
 
     /// The probe: DECRQM for modes 2026, 2027, 2031 and 2048, the kitty keyboard flags, a kitty graphics query
-    /// for a one-pixel image and a feature query for Unicode placeholders, XTVERSION, OSC 10 and 11, the color
-    /// scheme, a cell's size in pixels, and DA1 last.
+    /// with a one-pixel PNG, as images are sent, and a feature query for Unicode placeholders, XTVERSION, OSC 10
+    /// and 11, the color scheme, a cell's size in pixels, and DA1 last.
     static let probe: [UInt8] = Array((
         "\u{1b}[?2026$p\u{1b}[?2027$p\u{1b}[?2031$p\u{1b}[?2048$p"
             + "\u{1b}[?u"
-            + "\u{1b}_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\u{1b}\\\u{1b}_Ga=q,i=32,e=T,U=1\u{1b}\\"
+            + "\u{1b}_Gi=31,a=q,t=d,f=100;iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR42mNgAAAAAgAB5Sfe/AAAAABJRU5ErkJggg==\u{1b}\\\u{1b}_Ga=q,i=32,e=T,U=1\u{1b}\\"
             + "\u{1b}[>0q"
             + "\u{1b}]10;?\u{1b}\\\u{1b}]11;?\u{1b}\\"
             + "\u{1b}[?996n"
@@ -134,7 +135,7 @@ public struct Capabilities: Hashable, Sendable {
 
         self.init(synchronizedOutput: has(2026), graphemeClustering: has(2027), colorSchemeReports: has(2031),
                   inBandResize: has(2048), kittyKeyboard: keyboard,
-                  kittyGraphics: graphics && (placeholders ?? isOne(of: "ghostty", "kitty")),
+                  kittyGraphics: placeholders ?? (graphics && isOne(of: "ghostty", "kitty")),
                   inlineImages: isOne(of: "iterm", "wezterm") || isOne(of: "vscode") && attributes.dropFirst().contains(4),
                   sixel: attributes.dropFirst().contains(4),
                   colorDepth: depth, name: name, foreground: foreground, background: background, colorScheme: scheme,
