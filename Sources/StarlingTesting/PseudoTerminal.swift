@@ -36,7 +36,7 @@ public final class PseudoTerminal: @unchecked Sendable {
     /// `xterm-256color` that claims no colors of its own, plus `environment`.
     /// The terminal answers each DA1 the program sends with `answers`.
     public init(_ executable: String, arguments: [String] = [], environment: [String: String] = [:],
-                size: Size = Size(columns: 140, rows: 40), answers: String = PseudoTerminal.plainTerminal) throws {
+                size: Size = Size(columns: 140, rows: 40), answers: String = PseudoTerminal.plainTerminal) throws(Failure) {
         guard access(executable, X_OK) == 0 else { throw Failure("Couldn't start \(executable): it isn't executable.") }
         let environment = ProcessInfo.processInfo.environment.filter { !["NO_COLOR", "COLORTERM"].contains($0.key) }
             .merging(["TERM": "xterm-256color"]) { $1 }.merging(environment) { $1 }
@@ -105,8 +105,8 @@ public final class PseudoTerminal: @unchecked Sendable {
     /// program exits or draws nothing that matches before `timeout`.
     @discardableResult
     public func wait(for what: String, timeout: Duration = .seconds(15),
-                     until condition: @escaping @Sendable (TestTerminal) -> Bool) async throws -> String {
-        try await onQueue { [self] in
+                     until condition: @escaping @Sendable (TestTerminal) -> Bool) async throws(Failure) -> String {
+        try await onQueue { [self] () throws(Failure) in
             let deadline = ContinuousClock.now.advanced(by: timeout)
             while !(!screen.isSynchronizing && condition(screen)) {
                 guard exitStatus == nil else { throw Failure("It exited with status \(exitStatus!) before it showed \(what):\n\(screen.screen)") }
@@ -119,26 +119,26 @@ public final class PseudoTerminal: @unchecked Sendable {
 
     /// Waits until the screen's text shows `text`.
     @discardableResult
-    public func wait(for text: String, timeout: Duration = .seconds(15)) async throws -> String {
+    public func wait(for text: String, timeout: Duration = .seconds(15)) async throws(Failure) -> String {
         try await wait(for: "“\(text)”", timeout: timeout) { $0.screen.contains(text) }
     }
 
     /// Presses keys as a terminal without the kitty keyboard protocol sends them, and returns the moment the program
     /// could read them, for timing what they cause.
     @discardableResult
-    public func press(_ keys: Key...) async throws -> ContinuousClock.Instant {
+    public func press(_ keys: Key...) async throws(Failure) -> ContinuousClock.Instant {
         try await send(keys.flatMap(\.legacyBytes))
     }
 
     /// Types text, as a person types it, and returns the moment the program could read it.
     @discardableResult
-    public func type(_ text: String) async throws -> ContinuousClock.Instant {
+    public func type(_ text: String) async throws(Failure) -> ContinuousClock.Instant {
         try await send(Array(text.utf8))
     }
 
     /// Resizes the terminal, which tells the program with SIGWINCH.
-    public func resize(to size: Size) async throws {
-        try await onQueue { [self] in
+    public func resize(to size: Size) async throws(Failure) {
+        try await onQueue { [self] () throws(Failure) in
             var window = winsize(ws_row: UInt16(size.rows), ws_col: UInt16(size.columns), ws_xpixel: 0, ws_ypixel: 0)
             guard ioctl(terminal, TIOCSWINSZ, &window) == 0 else { throw Failure("Couldn't resize the terminal.") }
             screen.resize(to: size)
@@ -146,9 +146,10 @@ public final class PseudoTerminal: @unchecked Sendable {
     }
 
     /// Presses `key`, ⌃C unless it says otherwise, and returns the program's exit status once it exits.
-    public func quit(with key: Key = Key("c", .control), timeout: Duration = .seconds(15)) async throws -> Int32 {
+    public func quit(with key: Key = Key("c", .control), timeout: Duration = .seconds(15)) async throws(Failure)
+        -> Int32 {
         try await press(key)
-        return try await onQueue { [self] in
+        return try await onQueue { [self] () throws(Failure) in
             let deadline = ContinuousClock.now.advanced(by: timeout)
             while exitStatus == nil {
                 guard ContinuousClock.now < deadline else { throw Failure("It didn't quit:\n\(screen.screen)") }
@@ -158,8 +159,8 @@ public final class PseudoTerminal: @unchecked Sendable {
         }
     }
 
-    private func send(_ bytes: [UInt8]) async throws -> ContinuousClock.Instant {
-        try await onQueue { [self] in
+    private func send(_ bytes: [UInt8]) async throws(Failure) -> ContinuousClock.Instant {
+        try await onQueue { [self] () throws(Failure) in
             guard write(terminal, bytes, bytes.count) == bytes.count else { throw Failure("Couldn't type into it.") }
             return .now
         }
@@ -186,10 +187,11 @@ public final class PseudoTerminal: @unchecked Sendable {
         if exitStatus == nil, waitpid(processIdentifier, &status, WNOHANG) == processIdentifier { exitStatus = status }
     }
 
-    private func onQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { continuation in
-            queue.async { continuation.resume(with: Result(catching: work)) }
+    private func onQueue<T: Sendable>(_ work: @escaping @Sendable () throws(Failure) -> T) async throws(Failure) -> T {
+        let result = await withCheckedContinuation { (continuation: CheckedContinuation<Result<T, Failure>, Never>) in
+            queue.async { continuation.resume(returning: Result(catching: work)) }
         }
+        return try result.get()
     }
 
     private static let deviceAttributes = Array("\u{1b}[c".utf8)

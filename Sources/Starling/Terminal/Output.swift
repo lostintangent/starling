@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 
 /// Building the bytes Starling writes to a terminal: text, numbers and control sequences, appended to a buffer that
 /// keeps its capacity from frame to frame.
@@ -79,4 +80,29 @@ func writeAll(_ bytes: UnsafeRawBufferPointer, to descriptor: Int32) -> Bool {
         remaining -= written
     }
     return true
+}
+
+/// Where Starling writes to the terminal: frames from the loop, queries from the reader, and a copy from the
+/// clipboard. Each write goes out whole, one at a time, so they never interleave, and nothing goes out once it's
+/// closed.
+final class TerminalOutput: Sendable {
+    private let descriptor: Mutex<Int32?>
+
+    init(_ descriptor: Int32) {
+        self.descriptor = Mutex(descriptor)
+    }
+
+    func write(_ bytes: [UInt8]) {
+        descriptor.withLock { descriptor in
+            guard let descriptor else { return }
+            _ = bytes.withUnsafeBytes { writeAll($0, to: descriptor) }
+        }
+    }
+
+    func close() {
+        descriptor.withLock { descriptor in
+            if let open = descriptor { Darwin.close(open) }
+            descriptor = nil
+        }
+    }
 }

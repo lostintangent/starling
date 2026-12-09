@@ -11,7 +11,8 @@ public protocol App {
 
 extension App {
     /// Takes over the terminal, runs the app until it quits or the terminal goes, and gives the terminal back.
-    public func run(environment: [String: String] = Terminal.environment, reduceMotion: Bool = false) async throws {
+    public func run(environment: [String: String] = Terminal.environment, reduceMotion: Bool = false)
+        async throws(TerminalError) {
         await run(on: try await Terminal.open(environment: environment), reduceMotion: reduceMotion)
     }
 

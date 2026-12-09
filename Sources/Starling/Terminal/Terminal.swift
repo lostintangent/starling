@@ -14,7 +14,7 @@ public final class Terminal: Sendable {
     public let events: AsyncStream<Event>
 
     private let reader: Reader
-    private let output: Int32
+    private let output: TerminalOutput
     /// The terminal device's path, for a program the terminal is handed to.
     private let path: String
     private let environment: [String: String]
@@ -34,24 +34,30 @@ public final class Terminal: Sendable {
         -> Terminal {
         guard let path = devicePath() else { throw .notATerminal }
         let input = Darwin.open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY)
-        let output = Darwin.open(path, O_WRONLY | O_CLOEXEC | O_NOCTTY)
-        guard input >= 0, output >= 0 else { throw .notATerminal }
-        // Until the probe says which modes the terminal has, leaving undoes every mode any terminal might have.
-        try RawMode.enter(output, leave: leaveSequence(for: nil))
+        let descriptor = Darwin.open(path, O_WRONLY | O_CLOEXEC | O_NOCTTY)
+        do throws(TerminalError) {
+            guard input >= 0, descriptor >= 0 else { throw .notATerminal }
+            // Until the probe says which modes the terminal has, leaving undoes every mode any terminal might have.
+            try RawMode.enter(descriptor, leave: leaveSequence(for: nil))
+        } catch {
+            for file in [input, descriptor] where file >= 0 { Darwin.close(file) }
+            throw error
+        }
+        let output = TerminalOutput(descriptor)
         let reader = Reader(input: input, output: output)
-        writeAll(enterScreen + Capabilities.probe, to: output)
+        output.write(enterScreen + Capabilities.probe)
         let probe = await reader.probe(timeoutMilliseconds: 500)
         let capabilities = Capabilities(replies: probe.replies, colorScheme: probe.colorScheme,
                                         environment: environment)
         RawMode.setLeave(leaveSequence(for: capabilities))
         let modes = enterModes(for: capabilities)
-        writeAll(modes, to: output)
+        output.write(modes)
         reader.start(reentering: enterScreen + modes, capabilities: capabilities, environment: environment)
         return Terminal(capabilities: capabilities, reader: reader, output: output, path: path,
                         environment: environment)
     }
 
-    private init(capabilities: Capabilities, reader: Reader, output: Int32, path: String,
+    private init(capabilities: Capabilities, reader: Reader, output: TerminalOutput, path: String,
                  environment: [String: String]) {
         self.capabilities = capabilities
         self.reader = reader
@@ -116,13 +122,13 @@ public final class Terminal: Sendable {
     public func copy(_ text: String) {
         let (environment, output) = (environment, output)
         DispatchQueue.global(qos: .userInitiated).async {
-            Clipboard.copy(text, environment: environment) { writeAll($0, to: output) }
+            Clipboard.copy(text, environment: environment) { output.write($0) }
         }
     }
 
     /// Writes bytes to the terminal in one go, such as a frame from a renderer.
     public func write(_ bytes: [UInt8]) {
-        writeAll(bytes, to: output)
+        output.write(bytes)
     }
 
     /// Hands the terminal back to the shell and stops the app, as ⌃Z does elsewhere. When the shell continues the
@@ -131,10 +137,11 @@ public final class Terminal: Sendable {
         kill(0, SIGTSTP)
     }
 
-    /// Puts the terminal back as it was and finishes `events`.
+    /// Puts the terminal back as it was, finishes `events`, and closes the terminal's files.
     public func close() {
         reader.stop()
         RawMode.restore()
+        output.close()
     }
 
     /// The process's environment.
@@ -194,14 +201,14 @@ public enum TerminalError: Error, Hashable, Sendable {
 private final class Reader: @unchecked Sendable {
     typealias ProbeResult = (replies: [Reply], colorScheme: ColorScheme?)
 
-    // Everything but `sizeLock` is touched only on `queue`.
+    // Everything but `dimensions` is touched only on `queue`.
     let events: AsyncStream<Event>
     private let continuation: AsyncStream<Event>.Continuation
     private let queue = DispatchQueue(label: "Starling.Terminal.Reader")
     private let input: Int32
-    private let output: Int32
-    private let sizeLock: Mutex<Size>
-    private let pixelLock = Mutex<Size?>(nil)
+    private let output: TerminalOutput
+    /// The terminal's size in cells, and a cell's in pixels where it says, as it last reported them.
+    private let dimensions: Mutex<(cells: Size, cellPixels: Size?)>
     private var decoder = InputDecoder()
     private var sources: [any DispatchSourceProtocol] = []
     private var buffer = [UInt8](repeating: 0, count: 4096)
@@ -226,15 +233,16 @@ private final class Reader: @unchecked Sendable {
     private let isAskingTmux = Atomic(false)
     private var tmuxClient: TmuxClient?
 
-    init(input: Int32, output: Int32) {
+    init(input: Int32, output: TerminalOutput) {
         self.input = input
         self.output = output
-        let measured = Self.measure(output)
-        sizeLock = Mutex(measured?.cells ?? Size(columns: 80, rows: 24))
-        pixelLock.withLock { $0 = measured?.cellPixels }
+        let measured = Self.measure(input)
+        dimensions = Mutex((measured?.cells ?? Size(columns: 80, rows: 24), measured?.cellPixels))
         (events, continuation) = AsyncStream.makeStream(of: Event.self)
         readSource = DispatchSource.makeReadSource(fileDescriptor: input, queue: queue)
         readSource.setEventHandler { [unowned self] in readAvailable() }
+        // The input closes once nothing reads it.
+        readSource.setCancelHandler { Darwin.close(input) }
         readSource.resume()
         sources.append(readSource)
     }
@@ -258,8 +266,8 @@ private final class Reader: @unchecked Sendable {
         }
     }
 
-    var size: Size { sizeLock.withLock { $0 } }
-    var cellPixels: Size? { pixelLock.withLock { $0 } }
+    var size: Size { dimensions.withLock { $0.cells } }
+    var cellPixels: Size? { dimensions.withLock { $0.cellPixels } }
 
     /// Waits for the probe's replies until DA1's, or until the timeout passes without it.
     func probe(timeoutMilliseconds: Int) async -> ProbeResult {
@@ -377,22 +385,21 @@ private final class Reader: @unchecked Sendable {
     private func askForColors() {
         guard requery == nil else { return }
         requery = (nil, nil)
-        writeAll(Self.colorQuery, to: output)
+        output.write(Self.colorQuery)
     }
 
     private static let colorQuery: [UInt8] = Array("\u{1b}]10;?\u{1b}\\\u{1b}]11;?\u{1b}\\\u{1b}[c".utf8)
 
     private func resized() {
-        guard let measured = Self.measure(output) else { return }
+        guard let measured = Self.measure(input) else { return }
         // The cell's pixels change with the font, which a resize reports too.
-        pixelLock.withLock { $0 = measured.cellPixels ?? $0 }
-        resize(to: measured.cells)
+        resize(to: measured.cells, cellPixels: measured.cellPixels)
     }
 
-    private func resize(to size: Size) {
-        let changed = sizeLock.withLock { current in
-            defer { current = size }
-            return current != size
+    private func resize(to size: Size, cellPixels: Size? = nil) {
+        let changed = dimensions.withLock { current in
+            defer { current = (size, cellPixels ?? current.cellPixels) }
+            return current.cells != size
         }
         if changed {
             continuation.yield(.resize(size))
@@ -404,7 +411,7 @@ private final class Reader: @unchecked Sendable {
         // While another program has the terminal, it takes the terminal back itself after a stop.
         guard !isPaused else { return }
         RawMode.reenter()
-        writeAll(reentering, to: output)
+        output.write(reentering)
         resized()
         continuation.yield(.resume)
         askTmux()
@@ -420,13 +427,3 @@ private final class Reader: @unchecked Sendable {
         return (cells, pixels)
     }
 }
-
-/// Writes all of `bytes` to a file descriptor, one write at a time, so a frame and a query from the reader never
-/// interleave.
-private func writeAll(_ bytes: [UInt8], to descriptor: Int32) {
-    writing.withLock { _ in
-        _ = bytes.withUnsafeBytes { writeAll($0, to: descriptor) }
-    }
-}
-
-private let writing = Mutex(())
