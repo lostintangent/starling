@@ -43,4 +43,24 @@ import StarlingTesting
         let host = TestHost(size: Size(columns: 8, rows: 2)) { Text("日本語の文") }
         #expect(host.screen == "日本語の\n文")
     }
+
+    @Test func aQueryRanksWholeTextsThenPrefixesThenContainingThenLettersInOrder() {
+        let titles = ["Design the hero", "Other", "h-e-r-o tasks", "Hero directions", "hero", "Shared notes"]
+        let ranked = titles.ranked(matching: "Hero") { $0 }
+        #expect(ranked.map(\.element) == ["hero", "Hero directions", "Design the hero", "h-e-r-o tasks"])
+        #expect(ranked.map(\.match.kind) == [.exact, .prefix, .contains, .letters])
+        #expect(ranked[3].match.offsets == [0, 2, 4, 6])
+        // Case, accents and punctuation don't count, as in the Mac's channel choices.
+        #expect(TextMatch("studio-demo", in: "Studio demo")?.kind == .exact)
+        #expect(TextMatch("cafe", in: "Café")?.kind == .exact)
+        #expect(TextMatch("", in: "anything")?.kind == .exact)
+    }
+
+    @Test func theMatchedLettersDrawBold() {
+        let match = TextMatch("dsh", in: "Design the hero")
+        let host = TestHost(size: Size(columns: 20, rows: 1)) { Text("Design the hero", highlighting: match) }
+        #expect(host.screen == "Design the hero")
+        let bold = (0..<15).filter { host.terminal.style(at: Point(column: $0, row: 0)).attributes.contains(.bold) }
+        #expect(bold == [0, 2, 8])
+    }
 }
