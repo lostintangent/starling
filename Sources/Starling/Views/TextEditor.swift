@@ -69,6 +69,20 @@ public struct TextEditor: View, Primitive, InputHandler {
     func mount(_ node: Node, in tree: ViewTree) { tree.controls.insert(node.id) }
     func unmount(_ node: Node, from tree: ViewTree) { tree.controls.remove(node.id) }
 
+    /// A click puts the cursor at the cell clicked, at the end of the line when it's past it, or at the end of the text
+    /// when it's below the last line.
+    func handle(_ mouse: Mouse, node: Node, tree: ViewTree) -> KeyPress.Result {
+        guard mouse.action == .press(.left), node.frame.size.columns > 0 else { return .ignored }
+        return edit(node, tree: tree) { text in
+            guard let state = node.cache as? EditorState else { return .ignored }
+            let layout = state.layout(width: node.frame.size.columns)
+            let row = mouse.position.row - node.frame.minRow + state.scroll
+            text.cursor = row < layout.lines.count
+                ? layout.offset(row: row, column: mouse.position.column - node.frame.minColumn) : text.text.count
+            return .handled
+        }
+    }
+
     func handle(paste pasted: String, node: Node, tree: ViewTree) -> KeyPress.Result {
         // Pasted text keeps its lines and its tabs as spaces, and loses every other control.
         var clean = ""
@@ -270,11 +284,14 @@ struct EditorLayout {
         self.cursor = Point(column: min(ColumnWidth.of(before), max(0, width - 1)), row: row)
     }
 
-    /// The character offset on `row` nearest `column`.
+    /// The character offset on `row` nearest `column`. Past a line that wraps, it's before the space it breaks at, so
+    /// it stays on that line.
     func offset(row: Int, column: Int) -> Int {
         let line = lines[row]
+        let wraps = row + 1 < lines.count && lines[row + 1].start == line.start + line.text.count
+        let text = wraps && line.text.last?.isWhitespace == true ? line.text.dropLast() : line.text
         var width = 0, count = 0
-        for character in line.text where character != "\n" {
+        for character in text where character != "\n" {
             let next = width + ColumnWidth.of(character)
             if next > column { break }
             width = next

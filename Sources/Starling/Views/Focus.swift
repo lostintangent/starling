@@ -98,6 +98,8 @@ final class FocusState {
 /// A view that may take the keyboard.
 @MainActor
 protocol FocusTarget {
+    /// The focus it's marked with, which views around it may share.
+    var owner: ObjectIdentifier { get }
     var isFocused: Bool { get }
     /// Whether the view has the keyboard: it's focused, and so is every other focus's view around it.
     func hasKeyboard(in node: Node) -> Bool
@@ -124,6 +126,7 @@ struct Focused<Value: Hashable, Content: View>: View, Modifier, FocusTarget {
     let value: Value
     let content: Content
 
+    var owner: ObjectIdentifier { ObjectIdentifier(focus) }
     var isFocused: Bool { focus.current == value }
 
     func takeFocus() { focus.current = value }
@@ -225,7 +228,9 @@ extension ViewTree {
     }
 
     /// Sends the mouse to the topmost view under it, then its ancestors, or while a drag holds it, to the view the
-    /// drag started on.
+    /// drag started on. A click on a control, a text editor or a list, first gives it the keyboard, as a click on a
+    /// field does in SwiftUI. A click on what a drawer dims goes to the drawer, which closes, and when it lands on a
+    /// text editor, the editor takes it too, so one click puts you there.
     package func handle(_ mouse: Mouse) -> Bool {
         Self.current = self
         if needsUpdate { update() }
@@ -237,7 +242,29 @@ extension ViewTree {
             return handler.handle(mouse, node: node, tree: self) == .handled
         }
         let floating = floatingNodes.reversed().lazy.compactMap { self.node(at: mouse.position, in: $0) }.first
-        return bubble(from: floating ?? node(at: mouse.position, in: root)) { $0.handle(mouse, node: $1, tree: self) }
+        let hit = floating ?? node(at: mouse.position, in: root)
+        let isClick = mouse.action == .press(.left)
+        if isClick, let hit, !hit.inherited.isInert { focusControl(around: hit) }
+        let handled = bubble(from: hit) { $0.handle(mouse, node: $1, tree: self) }
+        guard isClick, let hit, hit.inherited.isInert,
+              let field = node(at: mouse.position, in: hit, throughInert: true), let editor = field.view as? TextEditor
+        else { return handled }
+        focusControl(around: field)
+        return editor.handle(mouse, node: field, tree: self) == .handled || handled
+    }
+
+    /// Gives the keyboard to the control `node` is in, if it's in one: each `.focused` around the control takes its
+    /// value, and where two share a focus, the nearer one's.
+    private func focusControl(around node: Node) {
+        var control: Node? = node
+        while let next = control, !controls.contains(next.id) { control = next.parent }
+        var owners = Set<ObjectIdentifier>()
+        while let next = control {
+            if let target = next.view as? any FocusTarget, owners.insert(target.owner).inserted, !target.isFocused {
+                target.takeFocus()
+            }
+            control = next.parent
+        }
     }
 
     private func bubble(from node: Node?, _ handle: (any InputHandler, Node) -> KeyPress.Result) -> Bool {
@@ -295,12 +322,12 @@ extension ViewTree {
 
     /// The topmost view at `point` that the mouse stops at, or nil when only empty space is there, which lets the
     /// mouse through to what's under it.
-    private func node(at point: Point, in node: Node) -> Node? {
+    private func node(at point: Point, in node: Node, throughInert: Bool = false) -> Node? {
         guard node.frame.contains(point) else { return nil }
         // What a drawer dims takes no clicks of its own, so they go to the drawer.
-        if node.inherited.isInert { return node }
+        if node.inherited.isInert, !throughInert { return node }
         for child in node.children.reversed() where !child.isFloating {
-            if let hit = self.node(at: point, in: child) { return hit }
+            if let hit = self.node(at: point, in: child, throughInert: throughInert) { return hit }
         }
         return node.primitive?.isHitTestable ?? false ? node : nil
     }

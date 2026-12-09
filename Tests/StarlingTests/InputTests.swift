@@ -3,7 +3,7 @@ import Testing
 import Starling
 import StarlingTesting
 
-private enum Field: Hashable { case composer, list }
+private enum Field: Hashable { case composer, list, form }
 
 @MainActor
 @Observable
@@ -15,6 +15,7 @@ private final class Screen {
     var sent: [String] = []
     var taps = 0
     var completing = false
+    var isDrawerOpen = false
 }
 
 @MainActor
@@ -214,12 +215,76 @@ private final class Screen {
     @Test func focusMovesTheCursorAndClicksReachTheirViews() {
         let screen = Screen()
         let host = composer(screen)
+        // A click on a view that isn't a control leaves the keyboard where it is.
         host.click(at: Point(column: 1, row: 0))
-        #expect(screen.taps == 1)
+        #expect(screen.taps == 1 && screen.focus.current == .composer)
         screen.focus.current = .list
         host.update()
         #expect(!host.terminal.isCursorVisible)
         host.type("x")
         #expect(screen.draft.isEmpty)
+    }
+
+    @Test func aClickOnAnEditorGivesItTheKeyboardAndPutsTheCursorWhereItLanded() {
+        let screen = Screen()
+        let host = composer(screen)
+        host.type("the quick brown fox")
+        screen.focus.current = .list
+        host.click(at: Point(column: 4, row: 1))
+        #expect(screen.focus.current == .composer && screen.cursor == 4)
+        // Past the end of a line that wraps, the cursor stays at that line's end.
+        host.click(at: Point(column: 11, row: 1))
+        #expect(screen.cursor == 9 && host.terminal.cursorPosition == Point(column: 9, row: 1))
+        host.type("!")
+        #expect(screen.draft == "the quick! brown fox")
+    }
+
+    @Test func aClickBelowAnEditorsLastLinePutsTheCursorAtTheEnd() {
+        let screen = Screen()
+        screen.draft = "one\ntwo"
+        let host = TestHost(size: Size(columns: 12, rows: 4)) {
+            TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor).lineLimit(4...4)
+        }
+        host.click(at: Point(column: 8, row: 0))
+        #expect(screen.cursor == 3)
+        host.click(at: Point(column: 1, row: 3))
+        #expect(screen.cursor == 7)
+    }
+
+    @Test func aClickOnAFieldGivesEveryFocusAroundItItsValue() {
+        let screen = Screen()
+        let field = Focus<String>()
+        let host = TestHost(size: Size(columns: 12, rows: 1)) {
+            TextEditor(text: Bindable(screen).draft).focused(field, equals: "name").focused(screen.focus, equals: .form)
+        }
+        host.click(at: Point(column: 0, row: 0))
+        #expect(screen.focus.current == .form && field.current == "name")
+    }
+
+    @Test func aClickOnWhatADrawerDimsClosesItAndLandsInAnEditorThere() {
+        let screen = Screen()
+        screen.draft = "hello world"
+        let host = TestHost(size: Size(columns: 12, rows: 2), reduceMotion: true) {
+            VStack(alignment: .leading) {
+                Text("transcript")
+                TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor)
+                    .focused(screen.focus, equals: .composer)
+            }
+            .drawer(isPresented: screen.isDrawerOpen, width: 4, onDismiss: { screen.isDrawerOpen = false }) {
+                Text("list").focused(screen.focus, equals: .list)
+            }
+        }
+        func open() {
+            screen.isDrawerOpen = true
+            screen.focus.current = .list
+            host.update()
+        }
+        // Anywhere else the click only closes the drawer.
+        open()
+        host.click(at: Point(column: 8, row: 0))
+        #expect(!screen.isDrawerOpen && screen.focus.current == .list)
+        open()
+        host.click(at: Point(column: 6, row: 1))
+        #expect(!screen.isDrawerOpen && screen.focus.current == .composer && screen.cursor == 6)
     }
 }
