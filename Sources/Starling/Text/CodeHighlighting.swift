@@ -17,7 +17,7 @@ enum CodeHighlighting {
         let comment = Emphasis(foreground: style.secondary)
         let string = Emphasis(foreground: style.string)
         var keyword = Emphasis()
-        keyword.set(.bold, true)
+        keyword.fill(.bold, true)
         var index = code.startIndex
         while index < code.endIndex {
             let rest = code[index...]

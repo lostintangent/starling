@@ -14,7 +14,7 @@ extension View {
 
     private func emphasized(_ attribute: Style.Attributes, _ isActive: Bool) -> some View {
         var emphasis = Emphasis()
-        emphasis.set(attribute, isActive)
+        emphasis.fill(attribute, isActive)
         return Styled(emphasis: emphasis, content: self)
     }
 

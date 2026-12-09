@@ -24,17 +24,19 @@ import StarlingTesting
         #expect(host.screen == "the quick\nbrown fox…")
     }
 
-    @Test func interpolatedTextKeepsEachPiecesStyle() {
+    @Test func interpolatedTextKeepsEachPiecesStyleOverTheWholes() {
         let host = TestHost(size: Size(columns: 20, rows: 1)) {
-            Text("\(Text("Lead").bold()) → \(Text("Designer").dim())").foregroundStyle(.palette(3))
+            Text("\(Text("Lead").bold().foregroundStyle(.default)) → \(Text("Designer").dim().bold(false))")
+                .foregroundStyle(.palette(3)).bold()
         }
         #expect(host.screen == "Lead → Designer")
         let lead = host.terminal.style(at: Point(column: 0, row: 0))
         let arrow = host.terminal.style(at: Point(column: 5, row: 0))
         let designer = host.terminal.style(at: Point(column: 7, row: 0))
-        #expect(lead.attributes == .bold && lead.foreground == .palette(3))
-        #expect(arrow.attributes == [] && arrow.foreground == .palette(3))
-        #expect(designer.attributes == .dim)
+        // A piece's own ink and weight hold, and the whole's fill in the rest, as in SwiftUI.
+        #expect(lead.attributes == .bold && lead.foreground == .default)
+        #expect(arrow.attributes == .bold && arrow.foreground == .palette(3))
+        #expect(designer.attributes == .dim && designer.foreground == .palette(3))
     }
 
     @Test func wideCharactersTakeTwoCells() {

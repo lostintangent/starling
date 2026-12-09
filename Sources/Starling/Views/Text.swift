@@ -69,23 +69,25 @@ public struct Text: View, Primitive, Equatable {
     /// The text without its styles.
     var string: String { runs.map(\.string).joined() }
 
+    /// The text with `change` made to each run. A modifier on a text made of others fills in only what each run hasn't
+    /// set itself, as in SwiftUI, so `Text("\(name) left").foregroundStyle(secondary)` keeps the name's own ink.
     func emphasized(_ change: (inout Emphasis) -> Void) -> Text {
         var text = self
         for index in text.runs.indices { change(&text.runs[index].emphasis) }
         return text
     }
 
-    public func bold(_ isActive: Bool = true) -> Text { emphasized { $0.set(.bold, isActive) } }
-    public func dim(_ isActive: Bool = true) -> Text { emphasized { $0.set(.dim, isActive) } }
-    public func italic(_ isActive: Bool = true) -> Text { emphasized { $0.set(.italic, isActive) } }
-    public func underline(_ isActive: Bool = true) -> Text { emphasized { $0.set(.underline, isActive) } }
-    public func strikethrough(_ isActive: Bool = true) -> Text { emphasized { $0.set(.strikethrough, isActive) } }
+    public func bold(_ isActive: Bool = true) -> Text { emphasized { $0.fill(.bold, isActive) } }
+    public func dim(_ isActive: Bool = true) -> Text { emphasized { $0.fill(.dim, isActive) } }
+    public func italic(_ isActive: Bool = true) -> Text { emphasized { $0.fill(.italic, isActive) } }
+    public func underline(_ isActive: Bool = true) -> Text { emphasized { $0.fill(.underline, isActive) } }
+    public func strikethrough(_ isActive: Bool = true) -> Text { emphasized { $0.fill(.strikethrough, isActive) } }
     /// Swaps the ink and the fill, as a terminal's reverse video does.
-    public func inverse(_ isActive: Bool = true) -> Text { emphasized { $0.set(.inverse, isActive) } }
-    public func foregroundStyle(_ color: Color) -> Text { emphasized { $0.foreground = color } }
-    public func background(_ color: Color) -> Text { emphasized { $0.background = color } }
+    public func inverse(_ isActive: Bool = true) -> Text { emphasized { $0.fill(.inverse, isActive) } }
+    public func foregroundStyle(_ color: Color) -> Text { emphasized { $0.foreground = $0.foreground ?? color } }
+    public func background(_ color: Color) -> Text { emphasized { $0.background = $0.background ?? color } }
     /// Makes the text a link the terminal opens, with OSC 8.
-    public func link(_ url: String) -> Text { emphasized { $0.link = url } }
+    public func link(_ url: String) -> Text { emphasized { $0.link = $0.link ?? url } }
 
     // MARK: Layout
 
@@ -265,14 +267,10 @@ struct Emphasis: Hashable, Sendable {
     var removing: Style.Attributes = []
     var link: String?
 
-    mutating func set(_ attribute: Style.Attributes, _ isActive: Bool) {
-        if isActive {
-            adding.insert(attribute)
-            removing.remove(attribute)
-        } else {
-            removing.insert(attribute)
-            adding.remove(attribute)
-        }
+    /// Turns `attribute` on or off, unless the run already says which.
+    mutating func fill(_ attribute: Style.Attributes, _ isActive: Bool) {
+        guard adding.isDisjoint(with: attribute), removing.isDisjoint(with: attribute) else { return }
+        if isActive { adding.insert(attribute) } else { removing.insert(attribute) }
     }
 
     func applied(to style: Style) -> Style {
