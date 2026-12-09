@@ -143,9 +143,9 @@ extension ViewTree {
         return false
     }
 
-    /// Sends input to the focused view: first down through the views it wraps one inside another, outermost first,
-    /// so a handler between `.focused` and a text editor sees a key before the editor does, then up through its
-    /// ancestors.
+    /// Sends input to the focused view, or the root when none is: first down through the views it wraps one inside
+    /// another, outermost first, so a handler between `.focused` and a text editor sees a key before the editor does,
+    /// then up through its ancestors. A background, an overlay or a popover wraps its content, which is its first.
     private func route(_ handle: (any InputHandler, Node) -> KeyPress.Result) -> Bool {
         let focused = focusTargets.compactMap { nodes[$0] }
             .filter { ($0.view as? any FocusTarget)?.isFocused ?? false }
@@ -154,7 +154,8 @@ extension ViewTree {
         var node: Node? = target
         while let next = node {
             if let handler = next.view as? any InputHandler, handle(handler, next) == .handled { return true }
-            node = next.children.count == 1 ? next.children[0] : nil
+            let content = next.children.filter { $0.identity.first == .first }
+            node = next.children.count == 1 ? next.children[0] : content.count == 1 ? content[0] : nil
         }
         return bubble(from: target.parent, handle)
     }

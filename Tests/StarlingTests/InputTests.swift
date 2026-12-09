@@ -47,6 +47,19 @@ private final class Screen {
         #expect(host.screen == "list\nMessage")
     }
 
+    @Test func withNothingFocusedAKeyReachesAHandlerInsideABackground() {
+        let screen = Screen()
+        let host = TestHost(size: Size(columns: 6, rows: 1)) {
+            Text("list")
+                .onKeyPress(Key("n")) {
+                    screen.taps += 1
+                    return .handled
+                }
+                .background { Text("······") }
+        }
+        #expect(host.press(Key("n")) && screen.taps == 1)
+    }
+
     @Test func aLongPromptWrapsAsTextWould() {
         let host = TestHost(size: Size(columns: 12, rows: 4)) {
             VStack(alignment: .leading) {
