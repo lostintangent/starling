@@ -20,7 +20,9 @@ public struct Image: View, Primitive {
     // Reading the capabilities while the node is evaluated keeps how it draws with it.
     func children(of node: Node, into children: inout [ChildView]) {
         let capabilities = EnvironmentValues.current.capabilities
-        node.cache = ImageState(usesPlaceholders: capabilities.kittyGraphics || capabilities.inlineImages)
+        let state = node.cache as? ImageState ?? ImageState()
+        state.usesPlaceholders = capabilities.kittyGraphics || capabilities.inlineImages
+        node.cache = state
     }
 
     func draw(_ node: Node, in region: Region) {
@@ -45,7 +47,7 @@ public struct Image: View, Primitive {
     func drawsDifferently(from old: any View) -> Bool { (old as? Image)?.image != image }
 }
 
+/// Whether an image draws with placeholders, as the terminal's capabilities said when it was last evaluated.
 final class ImageState {
-    let usesPlaceholders: Bool
-    init(usesPlaceholders: Bool) { self.usesPlaceholders = usesPlaceholders }
+    var usesPlaceholders = false
 }

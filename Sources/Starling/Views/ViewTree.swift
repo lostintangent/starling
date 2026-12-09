@@ -29,6 +29,7 @@ package final class ViewTree {
         root = Node(id: nextID, view: content, identity: [], parent: nil, inherited: Inherited())
         nextID += 1
         nodes[root.id] = root
+        invalidNodes.append(root)
         damage.append(buffer.bounds)
     }
 
@@ -47,7 +48,7 @@ package final class ViewTree {
 
     /// Marks every node invalid, for a change every view may read, such as the color scheme.
     package func invalidateAll() {
-        for node in nodes.values { node.isInvalid = true }
+        for node in nodes.values { invalidate(node) }
         damage = [buffer.bounds]
     }
 
@@ -56,7 +57,7 @@ package final class ViewTree {
 
     /// Whether something changed that the next update would bring the buffer up to date with.
     package var needsUpdate: Bool {
-        invalidations.isPending || needsAnotherPass || root.needsLayout || !changed.isEmpty || !damage.isEmpty
+        invalidations.isPending || !invalidNodes.isEmpty || root.needsLayout || !changed.isEmpty || !damage.isEmpty
     }
 
     /// Brings the buffer up to date, and returns whether there was anything to do.
@@ -67,36 +68,37 @@ package final class ViewTree {
         // Laying out can move what a view reads, as a list settles where it's scrolled, so a few passes let the frame
         // settle before it draws.
         for _ in 0..<4 {
-            needsAnotherPass = false
             for (id, generation) in invalidations.drain() {
                 guard let node = nodes[id], node.generation == generation else { continue }
                 node.isTracked = false
-                node.isInvalid = true
+                invalidate(node)
             }
-            let invalid = nodes.values.filter(\.isInvalid).sorted { $0.depth < $1.depth }
-            guard !invalid.isEmpty || root.needsLayout || !changed.isEmpty else { break }
+            guard !invalidNodes.isEmpty || root.needsLayout || !changed.isEmpty else { break }
             didWork = true
+            let invalid = invalidNodes.sorted { $0.depth < $1.depth }
+            invalidNodes.removeAll(keepingCapacity: true)
             for node in invalid where node.isInvalid && nodes[node.id] === node {
                 // A primitive draws what it read, so it draws again. A composite's children say what changed.
                 if node.primitive != nil, node.isPlaced { damage(node.frame) }
                 evaluate(node, fresh: false)
             }
             layOutChanges()
-            if !invalidations.isPending, !needsAnotherPass { break }
         }
         buffer.title = titles.current
         buffer.showsProgress = progress.current ?? false
         return drawDamage() || didWork
     }
 
-    /// Marks a node invalid for a reason Observation doesn't see, such as time passing or a list finding it built
-    /// too few rows for its height.
+    /// Marks a node invalid, for what it read changing or for a reason Observation doesn't see, such as time passing
+    /// or a list finding it built too few rows for its height.
     func invalidate(_ node: Node) {
+        guard !node.isInvalid else { return }
         node.isInvalid = true
-        needsAnotherPass = true
+        invalidNodes.append(node)
     }
 
-    private var needsAnotherPass = false
+    /// The nodes marked invalid since the last pass, which the next evaluates.
+    private var invalidNodes: [Node] = []
 
     // MARK: Time
 

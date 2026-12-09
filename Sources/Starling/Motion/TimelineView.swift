@@ -16,7 +16,10 @@ public struct TimelineView<Content: View>: View, Primitive {
 
     func children(of node: Node, into children: inout [ChildView]) {
         let time = ViewTree.current?.time ?? .zero
-        node.cache = TimelineState(schedule: schedule, evaluatedAt: time)
+        let state = node.cache as? TimelineState ?? TimelineState(schedule: schedule)
+        state.schedule = schedule
+        state.evaluatedAt = time
+        node.cache = state
         collect(content(TimelineContext(time: time)), at: [], into: &children)
     }
 
@@ -64,11 +67,10 @@ public struct TimelineSchedule: Hashable, Sendable {
 
 /// What a timeline's node remembers: its schedule, and the moment it was last made for.
 final class TimelineState {
-    let schedule: TimelineSchedule
-    let evaluatedAt: Duration
+    var schedule: TimelineSchedule
+    var evaluatedAt = Duration.zero
 
-    init(schedule: TimelineSchedule, evaluatedAt: Duration) {
+    init(schedule: TimelineSchedule) {
         self.schedule = schedule
-        self.evaluatedAt = evaluatedAt
     }
 }

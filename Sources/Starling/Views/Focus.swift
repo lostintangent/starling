@@ -46,8 +46,7 @@ public enum KeyPress {
 
 /// Whether a `.focused` view had the keyboard when it was last evaluated.
 final class FocusState {
-    let isFocused: Bool
-    init(isFocused: Bool) { self.isFocused = isFocused }
+    var isFocused = false
 }
 
 /// A view that may take the keyboard.
@@ -79,7 +78,9 @@ struct Focused<Value: Hashable, Content: View>: View, Modifier, FocusTarget {
 
     // Reading the focus while the node is evaluated tracks it, so the views inside learn when they gain or lose it.
     func children(of node: Node, into children: inout [ChildView]) {
-        node.cache = FocusState(isFocused: isFocused)
+        let state = node.cache as? FocusState ?? FocusState()
+        state.isFocused = isFocused
+        node.cache = state
         collect(content, at: [], into: &children)
     }
 
