@@ -123,13 +123,16 @@ public final class PseudoTerminal: @unchecked Sendable {
         try await wait(for: "“\(text)”", timeout: timeout) { $0.screen.contains(text) }
     }
 
-    /// Presses keys as a terminal without the kitty keyboard protocol sends them.
-    public func press(_ keys: Key...) async throws {
+    /// Presses keys as a terminal without the kitty keyboard protocol sends them, and returns the moment the program
+    /// could read them, for timing what they cause.
+    @discardableResult
+    public func press(_ keys: Key...) async throws -> ContinuousClock.Instant {
         try await send(keys.flatMap(\.legacyBytes))
     }
 
-    /// Types text, as a person types it.
-    public func type(_ text: String) async throws {
+    /// Types text, as a person types it, and returns the moment the program could read it.
+    @discardableResult
+    public func type(_ text: String) async throws -> ContinuousClock.Instant {
         try await send(Array(text.utf8))
     }
 
@@ -155,9 +158,10 @@ public final class PseudoTerminal: @unchecked Sendable {
         }
     }
 
-    private func send(_ bytes: [UInt8]) async throws {
+    private func send(_ bytes: [UInt8]) async throws -> ContinuousClock.Instant {
         try await onQueue { [self] in
             guard write(terminal, bytes, bytes.count) == bytes.count else { throw Failure("Couldn't type into it.") }
+            return .now
         }
     }
 
