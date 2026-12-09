@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import Testing
 @testable import Starling
@@ -111,11 +112,30 @@ private final class Channel {
         #expect(host.screen == "edited by vi" && host.frames > frames)
     }
 
+    @Test(.timeLimit(.minutes(1))) func sigtermAndSighupEndTheRunAndAStuckAppEndsASecondLater() async throws {
+        let fixture = Bundle(for: Marker.self).bundleURL.deletingLastPathComponent().appending(path: "StarlingFixture").path
+        // The run ends and gives the app back its terminal, so it exits on its own.
+        for signal in [SIGTERM, SIGHUP] {
+            let app = try PseudoTerminal(fixture)
+            try await app.wait(for: "ready")
+            #expect(try await app.quit(with: signal) == 0)
+        }
+        // An app whose main actor never gets there ends as the signal would have ended it.
+        let stuck = try PseudoTerminal(fixture, environment: ["STARLING_FIXTURE_STICKS": "1"])
+        try await stuck.wait(for: "ready")
+        let started = ContinuousClock.now
+        #expect(try await stuck.quit(with: SIGTERM) & 0x7f == SIGTERM)
+        #expect(started.duration(to: .now) >= .milliseconds(900))
+    }
+
     @Test func aCommandBesideTheTerminalReadsItsInputAndAnswersWithALine() {
         #expect(Subprocess.run(["cat"], input: Array("first\nsecond\n".utf8)) == "first")
         #expect(Subprocess.run(["no-such-command-\(UInt32.random(in: 0...UInt32.max))"]) == nil)
     }
 }
+
+/// A class of the tests' own, whose bundle sits beside the fixture app.
+private final class Marker {}
 
 private struct CopyButton: View {
     var body: some View {

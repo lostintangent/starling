@@ -16,6 +16,9 @@ enum Event: Hashable, Sendable {
     case colors(foreground: Color?, background: Color?)
     /// The app is back from the shell, on a screen the shell may have drawn over, so the next frame draws whole.
     case resume
+    /// The process was asked to end, by SIGTERM or by SIGHUP as a terminal's closing window sends it, so the app ends
+    /// and can finish what it's doing within a second.
+    case terminate
     /// What the terminal can do changed. Inside tmux, it's what tmux says of the terminal it draws for, soon after
     /// launch and whenever a client on another terminal may have taken over.
     case capabilities(Capabilities)

@@ -30,6 +30,19 @@ enum Signals {
         sigaction(signal, &action, previous + Int(signal))
     }
 
+    /// Leaves SIGTERM and SIGHUP to the reader, which asks the app to end, rather than ending the process at once,
+    /// so the app can finish what it's doing. Their handler does nothing, so a program the app starts gets their
+    /// default actions back, as it wouldn't if they were ignored.
+    static func deferTerminations() {
+        for signal in [SIGTERM, SIGHUP] {
+            var action = sigaction()
+            action.__sigaction_u.__sa_handler = { _ in }
+            action.sa_flags = SA_RESTART
+            sigemptyset(&action.sa_mask)
+            sigaction(signal, &action, nil)
+        }
+    }
+
     /// Ignores ⌃C's and ⌃\'s signals while another program has the terminal, as a shell waiting for a program
     /// does, and handles them again afterward.
     static func ignoreInterrupts(_ ignore: Bool) {

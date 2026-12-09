@@ -158,7 +158,17 @@ public final class PseudoTerminal: @unchecked Sendable {
     public func quit(with key: Key = Key("c", .control), timeout: Duration = .seconds(15)) async throws(Failure)
         -> Int32 {
         try await press(key)
-        return try await onQueue { [self] () throws(Failure) in
+        return try await waitForExit(within: timeout)
+    }
+
+    /// Sends the program `signal`, as `kill` or a closing window does, and returns its exit status once it exits.
+    public func quit(with signal: Int32, timeout: Duration = .seconds(15)) async throws(Failure) -> Int32 {
+        guard kill(processIdentifier, signal) == 0 else { throw Failure("Couldn't signal it.") }
+        return try await waitForExit(within: timeout)
+    }
+
+    private func waitForExit(within timeout: Duration) async throws(Failure) -> Int32 {
+        try await onQueue { [self] () throws(Failure) in
             let deadline = ContinuousClock.now.advanced(by: timeout)
             while exitStatus == nil {
                 guard ContinuousClock.now < deadline else { throw Failure("It didn't quit:\n\(screen.screen)") }

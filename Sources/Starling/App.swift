@@ -13,7 +13,9 @@ public protocol App {
 extension App {
     /// Makes the app with `make`, takes over the terminal, runs the app until it quits or the terminal goes, and
     /// gives the terminal back, however it ends. An app that can't be made throws, with the terminal as it was, so
-    /// the shell shows why.
+    /// the shell shows why. SIGTERM, or SIGHUP as a terminal's closing window sends, ends the run too, so the caller
+    /// can save what it holds before the process exits. Starling gives it a second, then ends the process as the
+    /// signal would have.
     ///
     /// With `opensEarly`, the terminal opens while `make` runs, off the main actor, which hides the probe's round
     /// trip to the terminal behind making the app. Then `make` mustn't print, since the terminal is already taken.
@@ -208,6 +210,8 @@ final class FrameLoop {
         case .resume:
             renderer.invalidate()
             tree.invalidateAll()
+        case .terminate:
+            isRunning = false
         case .capabilities(let capabilities):
             tree.environment.capabilities = capabilities
             // How images draw may have changed, and the terminal may not have the ones sent, so it all draws again.

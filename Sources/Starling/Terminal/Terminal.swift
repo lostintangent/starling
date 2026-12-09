@@ -229,6 +229,8 @@ private final class Reader: @unchecked Sendable {
     private var probeWaiter: CheckedContinuation<ProbeResult, Never>?
     /// Whether the terminal is handed to another program, which reads its keys and handles its stops.
     private var isPaused = false
+    /// Whether SIGTERM or SIGHUP asked the app to end.
+    private var isEnding = false
     private let readSource: any DispatchSourceRead
     /// Inside tmux, the capabilities to describe the terminal tmux draws for with, and the environment to find tmux
     /// with. Asking tmux takes a while, so it happens on a queue of its own, where `tmuxClient` is touched.
@@ -291,19 +293,39 @@ private final class Reader: @unchecked Sendable {
         probeWaiter = nil
     }
 
-    /// Starts delivering resizes and continuing after a stop, once the terminal is taken over, and inside tmux, asks
-    /// tmux about the terminal it draws for.
+    /// Starts delivering resizes, continuing after a stop, and SIGTERM and SIGHUP, once the terminal is taken over,
+    /// and inside tmux, asks tmux about the terminal it draws for.
     func start(reentering: [UInt8], capabilities: Capabilities, environment: [String: String]) {
         queue.sync {
             self.reentering = reentering
-            for signal in [SIGWINCH, SIGCONT] {
+            for signal in [SIGWINCH, SIGCONT, SIGTERM, SIGHUP] {
                 let source = DispatchSource.makeSignalSource(signal: signal, queue: queue)
-                source.setEventHandler { [unowned self] in signal == SIGWINCH ? resized() : continued() }
+                source.setEventHandler { [unowned self] in
+                    switch signal {
+                    case SIGWINCH: resized()
+                    case SIGCONT: continued()
+                    default: ended(by: signal)
+                    }
+                }
                 source.resume()
                 sources.append(source)
             }
+            Signals.deferTerminations()
             if environment["TMUX"] != nil { tmux = (capabilities, environment) }
             askTmux()
+        }
+    }
+
+    /// Asks the app to end. If it hasn't ended a second later, as when its main actor is stuck, the terminal goes
+    /// back and the process ends as the signal would have ended it.
+    private func ended(by signal: Int32) {
+        continuation.yield(.terminate)
+        guard !isEnding else { return }
+        isEnding = true
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+            RawMode.restore()
+            Darwin.signal(signal, SIG_DFL)
+            kill(getpid(), signal)
         }
     }
 
