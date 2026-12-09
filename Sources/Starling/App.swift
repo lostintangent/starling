@@ -3,8 +3,8 @@ import Darwin
 #endif
 
 /// An app that runs in the terminal: its state, and the views its `body` makes of it. Starling runs the loop that
-/// turns the terminal's events into frames: it drains every event, routes each, and draws once, and it draws
-/// nothing while nothing changes.
+/// turns the terminal's events into frames: it drains every event, routes each, and draws once, it draws nothing
+/// while nothing changes, and it draws a burst of changes at most once a frame interval.
 @MainActor
 public protocol App {
     associatedtype Body: View
@@ -27,6 +27,26 @@ struct AppRoot<Root: App>: View {
     var body: some View { app.body }
 }
 
+/// When a frame draws: what the terminal reports, a key above all, draws at once, and any other change no sooner than
+/// a frame interval after the last frame. So a burst of changes from a server costs a frame a sixtieth of a second
+/// however many events it brings, while a key after a quiet moment draws without waiting.
+package struct FramePacing {
+    /// When the last frame drew, on the host's clock.
+    package private(set) var lastFrame: Duration?
+
+    package init() {}
+
+    /// The soonest a frame may draw for changes that weren't a terminal's event, waiting at `now`.
+    package func nextFrame(at now: Duration) -> Duration {
+        guard let lastFrame else { return now }
+        return max(now, lastFrame + ViewTree.frameInterval)
+    }
+
+    package mutating func drew(at time: Duration) {
+        lastFrame = time
+    }
+}
+
 /// The frame loop: events in, one frame out.
 @MainActor
 final class FrameLoop {
@@ -41,6 +61,9 @@ final class FrameLoop {
     /// The wake for the next moment the views wait on, which exists only while something moves or waits on time.
     private var timer: Task<Void, Never>?
     private var timerDeadline: Duration?
+    private var pacing = FramePacing()
+    /// When the changes waiting draw, if pacing holds them.
+    private var frameDeadline: Duration?
 
     init(terminal: Terminal, content: some View, reduceMotion: Bool) {
         self.terminal = terminal
@@ -82,7 +105,7 @@ final class FrameLoop {
             reading.cancel()
             timer?.cancel()
         }
-        draw()
+        draw(at: .zero)
         schedule(wake)
         for await _ in wakes {
             let now = start.duration(to: clock.now)
@@ -92,14 +115,20 @@ final class FrameLoop {
             events.removeAll(keepingCapacity: true)
             for event in pending { handle(event) }
             guard isRunning else { break }
-            draw()
+            let frame = pending.isEmpty ? pacing.nextFrame(at: now) : now
+            if frame <= now {
+                draw(at: now)
+            } else if tree.needsUpdate {
+                frameDeadline = frame
+            }
             schedule(wake)
         }
     }
 
-    /// Sets the one timer the loop keeps, for the next moment the views wait on, or clears it when none do.
+    /// Sets the one timer the loop keeps, for the next frame pacing holds or moment the views wait on, or clears it
+    /// when there's neither.
     private func schedule(_ wake: AsyncStream<Void>.Continuation) {
-        let deadline = tree.nextDeadline
+        let deadline = [tree.nextDeadline, frameDeadline].compactMap(\.self).min()
         guard deadline != timerDeadline else { return }
         timer?.cancel()
         timerDeadline = deadline
@@ -149,8 +178,9 @@ final class FrameLoop {
         }
     }
 
-    private func draw() {
-        tree.update()
+    private func draw(at now: Duration) {
+        frameDeadline = nil
+        if tree.update() { pacing.drew(at: now) }
         output.removeAll(keepingCapacity: true)
         renderer.render(tree.buffer, into: &output)
         if !output.isEmpty { terminal.write(output) }

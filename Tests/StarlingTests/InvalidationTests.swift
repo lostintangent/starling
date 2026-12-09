@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import Testing
 import Starling
@@ -23,6 +24,36 @@ private struct StatusLine: View {
 
 @MainActor
 @Suite struct InvalidationTests {
+    @Test func aBurstOfChangesDrawsOnceAFrameIntervalWhileAKeyDrawsAtOnce() {
+        let roster = Roster()
+        let host = TestHost(size: Size(columns: 20, rows: 1)) {
+            StatusLine(roster: roster).onKeyPress { _ in
+                roster.status = "pressed"
+                return .handled
+            }
+        }
+        func shown() -> String { host.terminal.text(ofRow: 0).trimmingCharacters(in: .whitespaces) }
+        host.advance(by: .milliseconds(20))
+        #expect(host.frames == 1)
+        // After a quiet moment, a change draws at once.
+        roster.status = "1"
+        host.advance(by: .zero)
+        #expect(host.frames == 2 && shown() == "status: 1")
+        // A burst waits out the frame interval, however many changes it brings, and draws once with the last.
+        let evaluations = roster.evaluations
+        for count in 2...500 {
+            roster.status = "\(count)"
+            host.advance(by: .microseconds(20))
+        }
+        #expect(host.frames == 2 && shown() == "status: 1")
+        host.advance(by: .milliseconds(7))
+        #expect(host.frames == 3 && shown() == "status: 500")
+        #expect(roster.evaluations == evaluations + 1)
+        // A key right after that frame draws without waiting.
+        host.press(Key("k"))
+        #expect(host.frames == 4 && shown() == "status: pressed")
+    }
+
     @Test func aChangeRedrawsOnlyTheViewsThatReadIt() {
         let roster = Roster()
         let host = TestHost(size: Size(columns: 30, rows: 5)) {

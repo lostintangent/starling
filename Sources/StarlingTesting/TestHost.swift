@@ -12,6 +12,9 @@ public final class TestHost {
     private let tree: ViewTree
     private var renderer = Renderer()
     private var output: [UInt8] = []
+    private var pacing = FramePacing()
+    /// How many frames have drawn, each an update that had something to do.
+    public private(set) var frames = 0
 
     /// How long the host has run, on its test clock, which moves only when a test advances it.
     public private(set) var time = Duration.zero
@@ -43,27 +46,32 @@ public final class TestHost {
         return terminal.screen
     }
 
-    /// Brings the terminal up to date with whatever changed, as the frame loop does after each burst of events.
+    /// Brings the terminal up to date with whatever changed now, as the frame loop does after a terminal's event.
     public func update() {
-        tree.update()
+        if tree.update() {
+            frames += 1
+            pacing.drew(at: time)
+        }
         output.removeAll(keepingCapacity: true)
         renderer.render(tree.buffer, into: &output)
         terminal.read(output)
     }
 
-    /// Moves the test clock on, drawing each moment the views wait on along the way, as the frame loop would.
+    /// Moves the test clock on, drawing each frame along the way as the frame loop would: changes made before the
+    /// clock moves as soon as pacing lets them, a frame interval after the last frame, and each moment the views
+    /// wait on as it comes.
     public func advance(by duration: Duration) {
-        // Changes made before the clock moves happened now, as the frame loop wakes for them at once.
-        update()
         let end = time + duration
-        while let deadline = tree.nextDeadline, deadline <= end {
-            time = deadline
+        while true {
+            let paced = tree.needsUpdate ? pacing.nextFrame(at: time) : nil
+            guard let next = [paced, tree.nextDeadline].compactMap(\.self).min(), next <= end else { break }
+            time = max(time, next)
             tree.advance(to: time)
             update()
         }
         time = end
         tree.advance(to: time)
-        update()
+        if tree.needsUpdate, pacing.nextFrame(at: time) <= time { update() }
     }
 
     /// When the views next wait on the clock, or nil when nothing moves or waits on time, as at rest.

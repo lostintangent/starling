@@ -44,10 +44,16 @@ package final class ViewTree {
         damage = [buffer.bounds]
     }
 
-    /// Brings the buffer up to date and returns whether any of its cells may have changed.
+    /// Whether something changed that the next update would bring the buffer up to date with.
+    package var needsUpdate: Bool {
+        invalidations.isPending || needsAnotherPass || root.needsLayout || !changed.isEmpty || !damage.isEmpty
+    }
+
+    /// Brings the buffer up to date, and returns whether there was anything to do.
     @discardableResult
     package func update() -> Bool {
         Self.current = self
+        var didWork = false
         // Laying out can move what a view reads, as a list settles where it's scrolled, so a few passes let the frame
         // settle before it draws.
         for _ in 0..<4 {
@@ -59,6 +65,7 @@ package final class ViewTree {
             }
             let invalid = nodes.values.filter(\.isInvalid).sorted { $0.depth < $1.depth }
             guard !invalid.isEmpty || root.needsLayout || !changed.isEmpty else { break }
+            didWork = true
             for node in invalid where node.isInvalid && nodes[node.id] === node {
                 // A primitive draws what it read, so it draws again. A composite's children say what changed.
                 if node.primitive != nil, node.isPlaced { damage(node.frame) }
@@ -67,7 +74,7 @@ package final class ViewTree {
             layOutChanges()
             if !invalidations.isPending, !needsAnotherPass { break }
         }
-        return drawDamage()
+        return drawDamage() || didWork
     }
 
     /// Marks a node invalid for a reason Observation doesn't see, such as time passing or a list finding it built
