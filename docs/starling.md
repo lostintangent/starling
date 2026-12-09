@@ -105,7 +105,7 @@ Then Starling turns on the mouse in SGR's encoding, bracketed paste, focus repor
 | iTerm2 3.7.10 and later | Synchronized | kitty | kitty placeholders, by the feature query | Progress, OSC 9 |
 | iTerm2 before 3.7.10 | Synchronized | kitty | Inline images | Progress from 3.7, OSC 9 |
 | WezTerm | Synchronized | kitty where it's configured | Inline images | OSC 777 |
-| Thrush, in Mutation | Synchronized | As it answers | kitty placeholders, once it answers the feature query | Progress, OSC 777 |
+| Thrush, in Mutation | Synchronized | kitty | kitty placeholders, by the feature query | Progress, OSC 777 |
 | VS Code | Synchronized | Legacy | Inline images when its image addon is on, otherwise half blocks | None |
 | Terminal.app | The cursor hides while it draws | Legacy | Half blocks | None |
 | tmux 3.8 | Synchronized | Legacy | kitty placeholders when the terminal outside draws them | The terminal outside's, through passthrough |

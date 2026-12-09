@@ -4,7 +4,7 @@ import Testing
 /// Each terminal's answers to the probe, with its environment. Ghostty's, iTerm2's, Terminal.app's and tmux's were
 /// captured on macOS 27, tmux running inside Terminal.app, and VS Code's are xterm.js 6.0's, which its terminal runs.
 /// kitty's and WezTerm's are read from their sources at kitty 0.51.1 and WezTerm's main branch, in their default
-/// configurations.
+/// configurations, and Thrush's are its core's.
 @Suite struct CapabilitiesTests {
     private func probe(_ replies: String, _ environment: [String: String]) -> Probe {
         var decoder = InputDecoder()
@@ -116,11 +116,18 @@ import Testing
     }
 
     @Test func thrush() {
-        // Thrush, in Mutation and Toy Box's own terminals, names itself only through XTVERSION, with no version, as
-        // its main branch answers. It shows progress and posts notifications, and answers no graphics query yet.
-        let found = probe("\u{1b}[?2026;2$y\u{1b}P>|Thrush\u{1b}\\\u{1b}[?62;22c", ["TERM": "xterm-256color"])
-        #expect(found.capabilities == Capabilities(synchronizedOutput: true, progressReports: true, notifications: .osc777,
-                                      colorDepth: .palette, name: "Thrush"))
+        // Thrush, in Mutation and Toy Box's own terminals, names itself only through XTVERSION, with no version. It
+        // answers the feature query for placeholders, shows progress and posts notifications, but has no margins or
+        // in-band resizes. These are its core's answers at fb4061d, in a dark theme.
+        let found = probe(
+            "\u{1b}[?69;0$y\u{1b}[?2026;2$y\u{1b}[?2031;2$y\u{1b}[?2048;0$y\u{1b}[?0u\u{1b}_Gi=31;OK\u{1b}\\"
+                + "\u{1b}_Gi=32,e=T,U=1;OK\u{1b}\\\u{1b}P>|Thrush\u{1b}\\\u{1b}]10;rgb:ffff/ffff/ffff\u{1b}\\\u{1b}]11;rgb:0000/0000/0000\u{1b}\\"
+                + "\u{1b}[?997;1n\u{1b}[6;34;16t\u{1b}[?1;2c",
+            ["TERM": "xterm-256color", "COLORTERM": "truecolor"])
+        #expect(found.capabilities == Capabilities(
+            synchronizedOutput: true, colorSchemeReports: true, kittyKeyboard: true, kittyGraphics: true,
+            progressReports: true, notifications: .osc777, colorDepth: .truecolor, name: "Thrush"))
+        #expect(found.background == .rgb(0, 0, 0) && found.colorScheme == .dark && found.cellPixels == Size(columns: 16, rows: 34))
     }
 
     @Test func aFeatureReplyDecidesWhetherATerminalDrawsPlaceholders() {
