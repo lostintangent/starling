@@ -93,6 +93,18 @@ struct Faded<Content: View>: View, Modifier {
     }
 }
 
+extension Faded {
+    /// How much of its color what's under a drawer or a panel keeps.
+    static var dimmed: Double { 0.45 }
+
+    /// What a drawer or a panel dims, `shown` of the way. Text dims with it, and images step there once as it starts,
+    /// so each is sent once dimmed rather than once for every frame. It takes no clicks of its own while it's dimmed.
+    init(dimmedBy shown: Double, content: Content) {
+        self.init(opacity: 1 - (1 - Self.dimmed) * shown, imageOpacity: shown > 0 ? Self.dimmed : 1, isInert: shown > 0,
+                  content: content)
+    }
+}
+
 // A container or modifier is Equatable when what it holds is, so a row that hasn't changed skips its subtree.
 extension Styled: @MainActor Equatable where Content: Equatable {}
 extension TextSettings: @MainActor Equatable where Content: Equatable {}

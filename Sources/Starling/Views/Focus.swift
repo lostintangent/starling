@@ -229,8 +229,7 @@ extension ViewTree {
 
     /// Sends the mouse to the topmost view under it, then its ancestors, or while a drag holds it, to the view the
     /// drag started on. A click on a control, a text editor or a list, first gives it the keyboard, as a click on a
-    /// field does in SwiftUI. A click on what a drawer dims goes to the drawer, which closes, and when it lands on a
-    /// text editor, the editor takes it too, so one click puts you there.
+    /// field does in SwiftUI. A click on what a drawer or `.dimmed` dims goes to them.
     package func handle(_ mouse: Mouse) -> Bool {
         Self.current = self
         if needsUpdate { update() }
@@ -243,14 +242,17 @@ extension ViewTree {
         }
         let floating = floatingNodes.reversed().lazy.compactMap { self.node(at: mouse.position, in: $0) }.first
         let hit = floating ?? node(at: mouse.position, in: root)
-        let isClick = mouse.action == .press(.left)
-        if isClick, let hit, !hit.inherited.isInert { focusControl(around: hit) }
-        let handled = bubble(from: hit) { $0.handle(mouse, node: $1, tree: self) }
-        guard isClick, let hit, hit.inherited.isInert,
-              let field = node(at: mouse.position, in: hit, throughInert: true), let editor = field.view as? TextEditor
-        else { return handled }
+        if mouse.action == .press(.left), let hit, !hit.inherited.isInert { focusControl(around: hit) }
+        return bubble(from: hit) { $0.handle(mouse, node: $1, tree: self) }
+    }
+
+    /// Gives a click on what `node` dims to the text editor under it, if there is one, as though nothing dimmed it, so
+    /// the click that closes a drawer or a panel also puts you in the field it lands on.
+    func passClickToField(_ mouse: Mouse, in node: Node) {
+        guard mouse.action == .press(.left), let field = self.node(at: mouse.position, in: node, throughInert: true),
+              let editor = field.view as? TextEditor else { return }
         focusControl(around: field)
-        return editor.handle(mouse, node: field, tree: self) == .handled || handled
+        _ = editor.handle(mouse, node: field, tree: self)
     }
 
     /// Gives the keyboard to the control `node` is in, if it's in one: each `.focused` around the control takes its

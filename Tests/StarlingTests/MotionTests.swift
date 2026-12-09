@@ -171,6 +171,20 @@ private final class Panel {
         #expect(host.nextDeadline == nil)
     }
 
+    @Test func whatsUnderAPanelDimsOver120Milliseconds() {
+        let panel = Panel()
+        let host = TestHost(size: Size(columns: 12, rows: 1), foreground: .rgb(200, 200, 200), background: .rgb(0, 0, 0)) {
+            Text("transcript").dimmed(panel.isOpen)
+        }
+        func ink() -> Color { host.terminal.style(at: .zero).foreground }
+        panel.isOpen = true
+        host.update()
+        host.advance(by: .milliseconds(40))
+        #expect(ink() != .rgb(200, 200, 200) && ink() != .rgb(90, 90, 90))
+        host.advance(by: .milliseconds(100))
+        #expect(ink() == .rgb(90, 90, 90) && host.nextDeadline == nil)
+    }
+
     /// An image under a drawer dims in one step as the drawer starts to slide, so the terminal gets one dimmed
     /// variant of it rather than one for every frame.
     @Test func anImageUnderADrawerDimsInOneStep() {

@@ -16,6 +16,8 @@ private final class Screen {
     var taps = 0
     var completing = false
     var isDrawerOpen = false
+    var isPanelOpen = false
+    var panelIsAForm = false
 }
 
 @MainActor
@@ -286,5 +288,35 @@ private final class Screen {
         open()
         host.click(at: Point(column: 6, row: 1))
         #expect(!screen.isDrawerOpen && screen.focus.current == .composer && screen.cursor == 6)
+    }
+
+    @Test func aClickOnWhatsDimmedUnderAPanelGoesToTheDimAndToAnEditorThere() {
+        let screen = Screen()
+        screen.draft = "hello world"
+        let close: @MainActor () -> Void = { screen.isPanelOpen = false }
+        let host = TestHost(size: Size(columns: 12, rows: 2), reduceMotion: true) {
+            VStack(alignment: .leading) {
+                Text("transcript").onTapGesture { screen.taps += 1 }
+                TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor)
+                    .focused(screen.focus, equals: .composer)
+            }
+            .dimmed(screen.isPanelOpen, onTap: screen.panelIsAForm ? nil : close)
+        }
+        func open() {
+            screen.isPanelOpen = true
+            screen.focus.current = .list
+            host.update()
+        }
+        open()
+        host.click(at: Point(column: 1, row: 0))
+        #expect(!screen.isPanelOpen && screen.taps == 0 && screen.focus.current == .list)
+        open()
+        host.click(at: Point(column: 6, row: 1))
+        #expect(!screen.isPanelOpen && screen.focus.current == .composer && screen.cursor == 6)
+        // Under a form, a click does nothing at all.
+        screen.panelIsAForm = true
+        open()
+        host.click(at: Point(column: 2, row: 1))
+        #expect(screen.isPanelOpen && screen.focus.current == .list && screen.cursor == 6)
     }
 }
