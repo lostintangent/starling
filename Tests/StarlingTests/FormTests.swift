@@ -23,26 +23,23 @@ private let ink = Color.rgb(240, 240, 240), quiet = Color.rgb(130, 130, 130), ac
         TestHost(size: Size(columns: 40, rows: 14)) {
             VStack(alignment: .leading, spacing: 0) {
                 Form {
-                    Section {
-                        LabeledContent("Name") {
-                            TextField("Name", text: Bindable(settings).name, prompt: Text("Required"))
-                            if settings.name == "x" { Text("Too short") }
-                        }
-                        .focused(settings.field, equals: .name)
-                        TextField("Purpose", text: Bindable(settings).purpose, axis: .vertical)
-                            .lineLimit(2...3)
-                            .focused(settings.field, equals: .purpose)
+                    LabeledContent("Name") {
+                        TextField("Name", text: Bindable(settings).name, prompt: Text("Required"))
+                        if settings.name == "x" { Text("Too short") }
                     }
-                    Section {
-                        Picker("Lead model", selection: Bindable(settings).model) {
-                            ForEach(models, id: \.self) { Text($0).tag($0) }
-                        } currentValueLabel: {
-                            Text("Choose one")
-                        }
-                        .focused(settings.field, equals: .model)
-                    } footer: {
-                        if settings.purpose.isEmpty { Text("Applies next time") }
+                    .focused(settings.field, equals: .name)
+                    LabeledContent("Purpose") {
+                        TextField("What it's for", text: Bindable(settings).purpose, axis: .vertical).lineLimit(2...3)
                     }
+                    .focused(settings.field, equals: .purpose)
+                    Text(" ")
+                    Picker("Lead model", selection: Bindable(settings).model) {
+                        ForEach(models, id: \.self) { Text($0).tag($0) }
+                    } currentValueLabel: {
+                        Text("Choose one")
+                    }
+                    .focused(settings.field, equals: .model)
+                    LabeledContent("") { Text("Applies next time") }
                 }
                 .focused(settings.app, equals: "settings")
             }
@@ -54,10 +51,10 @@ private let ink = Color.rgb(240, 240, 240), quiet = Color.rgb(130, 130, 130), ac
     @Test func aFormLinesUpItsLabelsAndMarksTheRowThatHasTheKeyboard() {
         let settings = Settings()
         let host = form(settings)
-        // A section is a blank line from the rows around it, and its footer is under the controls.
+        // A row without a label is a note under the controls.
         #expect(host.screen == [
             "▌Name         Required",
-            " Purpose",
+            " Purpose      What it's for",
             "",
             "",
             " Lead model   Choose one             ▾",
@@ -72,10 +69,6 @@ private let ink = Color.rgb(240, 240, 240), quiet = Color.rgb(130, 130, 130), ac
         settings.name = "x"
         host.update()
         #expect(host.screen.hasPrefix("▌Name         x\n             Too short\n Purpose"))
-        // A footer that shows nothing takes no line.
-        settings.purpose = "Launch"
-        host.update()
-        #expect(host.screen.hasSuffix("Lead model   Choose one             ▾"))
         // A view inside another focus's view has the keyboard only while that view does.
         settings.app.current = "elsewhere"
         host.update()

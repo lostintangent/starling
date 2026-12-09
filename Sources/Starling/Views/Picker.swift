@@ -1,24 +1,20 @@
 import Observation
 
-/// A choice among options, each a `Text` marked with `.tag`, as SwiftUI's:
-/// `Picker("Model", selection: $model) { ForEach(models) { Text($0.name).tag($0.id) } }`.
-///
-/// Its well shows the option chosen, or `currentValueLabel` when none is, with `▾` at its end. ← and → step through
-/// the options. Space opens a menu under the well, which keeps the keyboard until it closes: typing narrows its options
-/// and ranks them as `TextMatch` does, with the matched letters in bold, ↑ and ↓ move, ⏎ chooses and ⎋ closes. In a
-/// form, its title is its row's label. A tag stands for the selection's value whether or not it's optional, so
-/// `.tag("a")` and `.tag(Optional("a"))` both stand for a `String?` selection's `"a"`.
-public struct Picker<SelectionValue: Hashable, Content: View, CurrentValueLabel: View>: View, Primitive, FormRow,
-    FormChoice, InputHandler {
+/// A choice among `Text` options marked with `.tag`, as SwiftUI's: `Picker("Model", selection: $model) {
+/// ForEach(models) { Text($0.name).tag($0.id) } }`. It's a row whose title is its label, and its well shows the option
+/// chosen, or `currentValueLabel` when none is, with `▾`. ← and → step through the options. Space opens a menu under
+/// the well that keeps the keyboard: typing narrows the options and ranks them as `TextMatch` does, ↑ and ↓ move, ⏎
+/// chooses and ⎋ closes. A tag stands for the selection's value whether or not the selection is optional.
+public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, FormRow, FormChoice, InputHandler {
     public var body: Never { fatalError() }
 
     let title: String
     let selection: Binding<SelectionValue>
     let content: Content
-    let currentValueLabel: CurrentValueLabel?
+    let currentValueLabel: Text
 
     public init(_ title: String, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content,
-                @ViewBuilder currentValueLabel: () -> CurrentValueLabel) {
+                currentValueLabel: () -> Text = { Text("") }) {
         self.title = title
         self.selection = selection
         self.content = content()
@@ -28,48 +24,50 @@ public struct Picker<SelectionValue: Hashable, Content: View, CurrentValueLabel:
     func children(of node: Node, into children: inout [ChildView]) {
         let state = node.cache as? PickerState ?? PickerState()
         node.cache = state
-        let inherited = node.inherited
-        let chosen = options.first(where: isChosen)
         let well = HStack(spacing: 0) {
-            if let chosen {
-                (Text(" ") + chosen.label).lineLimit(1).truncationMode(.tail)
-            } else {
-                HStack(spacing: 0) { Text(" "); currentValueLabel }.lineLimit(1).truncationMode(.tail)
-            }
+            (Text(" ") + (options.first(where: isChosen)?.label ?? currentValueLabel)).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 1)
-            Text("▾ ").foregroundStyle(inherited.secondary)
+            Text("▾ ").foregroundStyle(node.inherited.secondary)
         }
         .background(.default)
         .popover(isPresented: state.isOpen, arrowEdge: .bottom) { menu(state, node: node) }
-        if inherited.formLabelWidth != nil {
-            children.append(ChildView(identity: [], view: LabeledContent(title) { well }))
-        } else {
-            children.append(ChildView(identity: [], view: well))
-        }
+        children.append(ChildView(identity: [], view: LabeledContent(title) { well }))
     }
 
     /// The open menu, as wide as the well: a filter led by the tint's `›` over a rule, and the options it leaves, the
     /// one ⏎ chooses marked.
     private func menu(_ state: PickerState, node: Node) -> some View {
-        let inherited = node.inherited
-        let colors = inherited.menuColors
-        let shown = state.shown(options)
-        let width = max(24, node.frame.size.columns - (inherited.formLabelWidth.map { $0 + 2 } ?? 0))
+        let inherited = node.inherited, colors = inherited.menuColors, shown = state.shown(options)
+        let label = (inherited.formLabelWidth ?? ColumnWidth.of(title) + 2) + 2
         var filter = TextEditor(text: Binding(get: { state.query }, set: { state.query = $0; state.highlighted = 0 }),
                                 prompt: Text("Filter").foregroundStyle(inherited.secondary))
         filter.allowsNewlines = false
-        return MenuPanel(width: width, colors: colors) {
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 Text(" \(Text("›").bold().foregroundStyle(inherited.tint)) ")
                 filter.lineLimit(1).focused(state.menuFocus, equals: true)
             }
             Divider().foregroundStyle(colors.rule)
             ForEach(shown.indices, id: \.self) { index in
-                let isHighlighted = index == state.highlighted
-                Text("\(Text(isHighlighted ? "▌" : " ").foregroundStyle(inherited.tint)) \(Text(shown[index].option.label.string, highlighting: shown[index].match))")
-                    .lineLimit(1).truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(isHighlighted ? colors.selection : colors.fill)
+                let isOn = index == state.highlighted
+                Text("\(Text(isOn ? "▌" : " ").foregroundStyle(inherited.tint)) \(Text(shown[index].option.label.string, highlighting: shown[index].match))")
+                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(isOn ? colors.selection : colors.fill)
+            }
+        }
+        .padding(1)
+        .frame(width: max(24, node.frame.size.columns - label), alignment: .leading)
+        .background(colors.fill)
+        .overlay {
+            Canvas { region in
+                let style = region.style.foreground(colors.rule), last = region.size.columns - 1
+                let rule = String(repeating: "─", count: max(0, last - 1))
+                region.draw("╭\(rule)╮", at: .zero, style: style)
+                for row in 1..<max(1, region.size.rows - 1) {
+                    region.draw("│", at: Point(column: 0, row: row), style: style)
+                    region.draw("│", at: Point(column: last, row: row), style: style)
+                }
+                region.draw("╰\(rule)╯", at: Point(column: 0, row: region.size.rows - 1), style: style)
             }
         }
     }
@@ -100,12 +98,8 @@ public struct Picker<SelectionValue: Hashable, Content: View, CurrentValueLabel:
             guard !options.isEmpty else { break }
             let step = key == Key(.left) ? -1 : 1
             choose(options[((chosen ?? (step > 0 ? -1 : 0)) + step + options.count) % options.count])
-        case Key(" "):
-            state.query = ""
-            state.highlighted = chosen ?? 0
-            state.isOpen = true
-        default:
-            return .ignored
+        case Key(" "): (state.query, state.highlighted, state.isOpen) = ("", chosen ?? 0, true)
+        default: return .ignored
         }
         return .handled
     }
@@ -114,13 +108,13 @@ public struct Picker<SelectionValue: Hashable, Content: View, CurrentValueLabel:
         if let value = option.tag.base as? SelectionValue { selection.wrappedValue = value }
     }
 
-    /// Whether an option stands for the selection, as its tag cast to the selection's type, which wraps a value in an
-    /// optional where the selection is one.
+    /// Whether an option stands for the selection: its tag cast to the selection's type, which wraps it in an
+    /// optional where the selection is one, equals it.
     private func isChosen(_ option: PickerOption) -> Bool {
         option.tag.base as? SelectionValue == selection.wrappedValue
     }
 
-    /// The options, in order: each `Text` inside that a tag marks.
+    /// Each `Text` inside that a tag marks, in order.
     private var options: [PickerOption] {
         var views: [ChildView] = []
         collect(content, at: [], into: &views)
@@ -136,15 +130,6 @@ public struct Picker<SelectionValue: Hashable, Content: View, CurrentValueLabel:
     }
 }
 
-extension Picker where CurrentValueLabel == EmptyView {
-    public init(_ title: String, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.selection = selection
-        self.content = content()
-        currentValueLabel = nil
-    }
-}
-
 extension View {
     /// The value this view stands for among a picker's options.
     public func tag<Value: Hashable>(_ tag: Value) -> some View {
@@ -157,63 +142,24 @@ struct Tagged<Content: View>: View, Modifier, TaggedView {
     let content: Content
 }
 
-@MainActor
-protocol TaggedView {
-    var tag: AnyHashable { get }
-}
+@MainActor protocol TaggedView { var tag: AnyHashable { get } }
 
 struct PickerOption {
     let tag: AnyHashable
     let label: Text
 }
 
-/// What a picker keeps while it's shown: whether its menu is open, what's typed in the menu's filter, and the option
-/// ⏎ chooses.
+/// What a picker keeps while it's shown: whether its menu is open, what's typed in its filter, which has the keyboard
+/// while it's open, and the option ⏎ chooses.
 @Observable
 @MainActor
 final class PickerState {
     var isOpen = false
     var query = ""
     var highlighted = 0
-    /// The keyboard's place in the menu's filter, which it has while the menu is open.
     let menuFocus = Focus(true)
 
     func shown(_ options: [PickerOption]) -> [(option: PickerOption, match: TextMatch)] {
         options.ranked(matching: query, by: \.label.string).map { ($0.element, $0.match) }
-    }
-}
-
-/// A menu's panel: its options on its fill, inside a rounded edge.
-struct MenuPanel<Content: View>: View {
-    let width: Int
-    let colors: MenuColors
-    let content: Content
-
-    init(width: Int, colors: MenuColors, @ViewBuilder content: () -> Content) {
-        self.width = width
-        self.colors = colors
-        self.content = content()
-    }
-
-    var body: some View {
-        let rule = colors.rule
-        VStack(alignment: .leading, spacing: 0) {
-            Text("╭\(String(repeating: "─", count: max(0, width - 2)))╮").foregroundStyle(rule)
-            VStack(alignment: .leading, spacing: 0) { content }
-                .padding(.horizontal, 1)
-                .frame(width: width, alignment: .leading)
-                .background(alignment: .leading) {
-                    Canvas { region in
-                        let style = region.style.foreground(rule)
-                        for row in 0..<region.size.rows {
-                            region.draw("│", at: Point(column: 0, row: row), style: style)
-                            region.draw("│", at: Point(column: region.size.columns - 1, row: row), style: style)
-                        }
-                    }
-                }
-            Text("╰\(String(repeating: "─", count: max(0, width - 2)))╯").foregroundStyle(rule)
-        }
-        .frame(width: width)
-        .background(colors.fill)
     }
 }

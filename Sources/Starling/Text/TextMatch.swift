@@ -25,15 +25,11 @@ public struct TextMatch: Hashable, Sendable {
         }
         let text = Self.key(text)
         let letters = text.map(\.letter), wanted = query.map(\.letter)
-        func offsets(from start: Int) -> [Int] { text[start..<(start + query.count)].compactMap(\.offset) }
-        if letters == wanted {
-            self.init(kind: .exact, offsets: text.compactMap(\.offset))
-        } else if letters.starts(with: wanted) {
-            self.init(kind: .prefix, offsets: offsets(from: 0))
-        } else if let start = (0...max(0, letters.count - wanted.count)).first(where: { start in
+        if let start = (0...max(0, letters.count - wanted.count)).first(where: { start in
             start + wanted.count <= letters.count && letters[start..<(start + wanted.count)].elementsEqual(wanted)
         }) {
-            self.init(kind: .contains, offsets: offsets(from: start))
+            let kind: Kind = start > 0 ? .contains : letters.count == wanted.count ? .exact : .prefix
+            self.init(kind: kind, offsets: text[start..<(start + wanted.count)].compactMap(\.offset))
         } else {
             // The query's letters in order, each at the first place it can go, spaces aside.
             var matched: [Int] = []
