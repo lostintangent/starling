@@ -4,6 +4,22 @@ extension View {
         Styled(emphasis: Emphasis(foreground: color), content: self)
     }
 
+    /// The ink of the text inside, and the quieter ink the controls inside draw their labels and hints in, as
+    /// SwiftUI's primary and secondary levels.
+    public func foregroundStyle(_ primary: Color, _ secondary: Color) -> some View {
+        ControlColors(secondary: secondary, content: foregroundStyle(primary))
+    }
+
+    /// The color that marks where you are in the controls inside: a form's focused row and a menu's choice.
+    public func tint(_ color: Color) -> some View {
+        ControlColors(tint: color, content: self)
+    }
+
+    /// The surfaces of the menus the controls inside open: their fill, the row you're on, and their edge.
+    public func menuColors(fill: Color, selection: Color, rule: Color) -> some View {
+        ControlColors(menu: MenuColors(fill: fill, selection: selection, rule: rule), content: self)
+    }
+
     public func bold(_ isActive: Bool = true) -> some View { emphasized(.bold, isActive) }
     public func dim(_ isActive: Bool = true) -> some View { emphasized(.dim, isActive) }
     public func italic(_ isActive: Bool = true) -> some View { emphasized(.italic, isActive) }
@@ -79,3 +95,24 @@ struct Faded<Content: View>: View, Modifier {
 extension Styled: @MainActor Equatable where Content: Equatable {}
 extension TextSettings: @MainActor Equatable where Content: Equatable {}
 extension Faded: @MainActor Equatable where Content: Equatable {}
+
+/// The surfaces of a menu that floats over the views.
+struct MenuColors: Equatable {
+    var fill = Color.default
+    var selection = Color.default
+    var rule = Color.default
+}
+
+/// What the controls inside draw with.
+struct ControlColors<Content: View>: View, Modifier {
+    var tint: Color?
+    var secondary: Color?
+    var menu: MenuColors?
+    let content: Content
+
+    func inherit(_ inherited: inout Inherited) {
+        if let tint { inherited.tint = tint }
+        if let secondary { inherited.secondary = secondary }
+        if let menu { inherited.menuColors = menu }
+    }
+}

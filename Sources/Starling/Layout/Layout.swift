@@ -22,7 +22,7 @@ struct ProposedViewSize: Hashable, Sendable {
 }
 
 /// A direction of layout: across in columns, or down in rows.
-enum Axis: Hashable, Sendable {
+public enum Axis: Hashable, Sendable {
     case horizontal, vertical
 }
 

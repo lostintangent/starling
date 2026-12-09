@@ -99,6 +99,10 @@ final class FocusState {
 @MainActor
 protocol FocusTarget {
     var isFocused: Bool { get }
+    /// Whether the view has the keyboard: it's focused, and so is every other focus's view around it.
+    func hasKeyboard(in node: Node) -> Bool
+    /// Gives the view the keyboard.
+    func takeFocus()
 }
 
 /// A view that handles keys, pastes or the mouse, as the tree routes them.
@@ -122,6 +126,8 @@ struct Focused<Value: Hashable, Content: View>: View, Modifier, FocusTarget {
 
     var isFocused: Bool { focus.current == value }
 
+    func takeFocus() { focus.current = value }
+
     // Reading the focus while the node is evaluated tracks it, so the views inside learn when they gain or lose it.
     func children(of node: Node, into children: inout [ChildView]) {
         let state = node.cache as? FocusState ?? FocusState()
@@ -130,8 +136,22 @@ struct Focused<Value: Hashable, Content: View>: View, Modifier, FocusTarget {
         collect(content, at: [], into: &children)
     }
 
+    // The nearest `.focused` decides for the views inside, as a field's does inside its form. A view inside another
+    // focus's view, as a form's row is inside the form the app focuses, has the keyboard only while that view does.
+    func hasKeyboard(in node: Node) -> Bool {
+        (node.cache as? FocusState)?.isFocused == true && isHeld(by: node.inherited)
+    }
+
+    private func isHeld(by inherited: Inherited) -> Bool {
+        guard let owner = inherited.focusOwner, owner != ObjectIdentifier(focus) else { return inherited.isFocusHeld }
+        return inherited.isFocusHeld && inherited.hasFocus
+    }
+
     func inherit(_ inherited: inout Inherited, from node: Node) {
-        if (node.cache as? FocusState)?.isFocused == true { inherited.hasFocus = true }
+        let isHeld = isHeld(by: node.inherited)
+        inherited.hasFocus = (node.cache as? FocusState)?.isFocused == true && isHeld
+        inherited.isFocusHeld = isHeld
+        inherited.focusOwner = ObjectIdentifier(focus)
     }
 
     func mount(_ node: Node, in tree: ViewTree) { tree.focusTargets.insert(node.id) }
@@ -226,21 +246,47 @@ extension ViewTree {
         return false
     }
 
-    /// Sends input to the focused view, or the root when none is: first down through the views it wraps one inside
-    /// another, outermost first, so a handler between `.focused` and a text editor sees a key before the editor does,
-    /// then up through its ancestors. A background, an overlay or a popover wraps its content, which is its first.
+    /// Sends input to the focused view, or the root when none is: first down to the text editor inside it, as SwiftUI
+    /// gives a focused row's field the keys, or else through the views it wraps one inside another, outermost first,
+    /// so a handler between `.focused` and a text editor sees a key before the editor does, then up through its
+    /// ancestors. A background, an overlay or a popover wraps its content, which is its first.
     private func route(_ handle: (any InputHandler, Node) -> KeyPress.Result) -> Bool {
         let focused = focusTargets.compactMap { nodes[$0] }
-            .filter { ($0.view as? any FocusTarget)?.isFocused ?? false }
+            .filter { node in (node.view as? any FocusTarget)?.hasKeyboard(in: node) ?? false }
             .max { $0.depth < $1.depth }
         guard let target = focused ?? root else { return false }
-        var node: Node? = target
-        while let next = node {
-            if let handler = next.view as? any InputHandler, handle(handler, next) == .handled { return true }
-            let content = next.children.filter { $0.identity.first == .first }
-            node = next.children.count == 1 ? next.children[0] : content.count == 1 ? content[0] : nil
+        var path = editorPath(from: target) ?? []
+        if path.isEmpty {
+            var node: Node? = target
+            while let next = node {
+                path.append(next)
+                let content = next.children.filter { $0.identity.first == .first }
+                node = next.children.count == 1 ? next.children[0] : content.count == 1 ? content[0] : nil
+            }
+        }
+        for node in path {
+            if let handler = node.view as? any InputHandler, handle(handler, node) == .handled { return true }
         }
         return bubble(from: target.parent, handle)
+    }
+
+    /// The views from `target` down to the first text editor inside it, leaving out any another `.focused` holds.
+    private func editorPath(from target: Node) -> [Node]? {
+        var found: [Node]?
+        for id in editors.sorted() {
+            guard let editor = nodes[id] else { continue }
+            var path = [editor], node = editor.parent
+            while let next = node, next !== target, !(next.view is any FocusTarget) {
+                path.append(next)
+                node = next.parent
+            }
+            // The editor mounted first is the first inside, as a form's first field.
+            if node === target {
+                found = [target] + path.reversed()
+                break
+            }
+        }
+        return found
     }
 
     /// The topmost view at `point` that the mouse stops at, or nil when only empty space is there, which lets the

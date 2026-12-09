@@ -12,6 +12,8 @@ package final class ViewTree {
     private(set) var nodes: [Int: Node] = [:]
     /// The nodes that may take the keyboard.
     var focusTargets: Set<Int> = []
+    /// The text editors shown, which a focused view gives the keys it doesn't take itself.
+    var editors: Set<Int> = []
     /// The node a drag started on, which keeps the mouse until the button comes up, and where the drag started.
     var mouseCapture: (node: Int, start: Point)?
     /// The nodes that float over the rest, in the order they appeared, which draw last and take clicks first.

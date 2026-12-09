@@ -95,12 +95,26 @@ struct Inherited: Equatable {
     var isInert = false
     /// Whether the node is inside the view that has the keyboard.
     var hasFocus = false
+    /// The focus of the nearest `.focused` view around the node, and whether every other focus's view around that
+    /// one has the keyboard, which a view inside them needs too.
+    var focusOwner: ObjectIdentifier?
+    var isFocusHeld = true
+    /// What the controls inside draw with: the tint that marks where you are, the quieter ink of labels and hints, and
+    /// a menu's surfaces.
+    var tint = Color.default
+    var secondary = Color.default
+    var menuColors = MenuColors()
+    /// The width of the labels' column in the form the node is a row of, or nil outside a form's rows.
+    var formLabelWidth: Int?
 
     static func == (lhs: Inherited, rhs: Inherited) -> Bool {
         lhs.style == rhs.style && lhs.lineLimit == rhs.lineLimit && lhs.minimumLines == rhs.minimumLines
             && lhs.truncationMode == rhs.truncationMode
             && lhs.axis == rhs.axis && lhs.scrollPosition === rhs.scrollPosition && lhs.opacity == rhs.opacity
-            && lhs.imageOpacity == rhs.imageOpacity && lhs.flash == rhs.flash && lhs.shimmer == rhs.shimmer && lhs.isInert == rhs.isInert && lhs.hasFocus == rhs.hasFocus
+            && lhs.imageOpacity == rhs.imageOpacity && lhs.flash == rhs.flash && lhs.shimmer == rhs.shimmer
+            && lhs.isInert == rhs.isInert && lhs.hasFocus == rhs.hasFocus && lhs.focusOwner == rhs.focusOwner
+            && lhs.isFocusHeld == rhs.isFocusHeld && lhs.tint == rhs.tint && lhs.secondary == rhs.secondary
+            && lhs.menuColors == rhs.menuColors && lhs.formLabelWidth == rhs.formLabelWidth
     }
 }
 

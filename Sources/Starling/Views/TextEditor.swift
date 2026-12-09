@@ -12,6 +12,8 @@ public struct TextEditor: View, Primitive, InputHandler {
     let text: Binding<String>
     let cursor: Binding<Int>?
     let prompt: Text?
+    /// Whether it takes new lines, which a one-line text field doesn't.
+    var allowsNewlines = true
 
     public init(text: Binding<String>, cursor: Binding<Int>? = nil, prompt: Text? = nil) {
         self.text = text
@@ -64,12 +66,15 @@ public struct TextEditor: View, Primitive, InputHandler {
 
     func drawsDifferently(from old: any View) -> Bool { true }
 
+    func mount(_ node: Node, in tree: ViewTree) { tree.editors.insert(node.id) }
+    func unmount(_ node: Node, from tree: ViewTree) { tree.editors.remove(node.id) }
+
     func handle(paste pasted: String, node: Node, tree: ViewTree) -> KeyPress.Result {
         // Pasted text keeps its lines and its tabs as spaces, and loses every other control.
         var clean = ""
         for character in pasted.replacing("\r\n", with: "\n") {
             switch character {
-            case "\n", "\r": clean.append("\n")
+            case "\n", "\r": clean.append(allowsNewlines ? "\n" : " ")
             case "\t": clean.append("    ")
             default: if ColumnWidth.of(character) > 0 || character == " " { clean.append(character) }
             }
@@ -88,7 +93,7 @@ public struct TextEditor: View, Primitive, InputHandler {
             switch (key.code, modifiers) {
             case (.character(let character), []):
                 text.insert(String(character))
-            case (.enter, _) where key.modifiers.contains(.shift) || key.modifiers.contains(.alt):
+            case (.enter, _) where allowsNewlines && (key.modifiers.contains(.shift) || key.modifiers.contains(.alt)):
                 text.insert("\n")
             case (.backspace, []):
                 guard cursor > 0 else { return .handled }
