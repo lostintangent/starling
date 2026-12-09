@@ -9,7 +9,9 @@ private enum Field: Hashable { case composer, list }
 @Observable
 private final class Screen {
     let focus = Focus(Field.composer)
-    let draft = EditableText()
+    var draft = ""
+    var cursor = 0
+    var filter = ""
     var sent: [String] = []
     var taps = 0
     var completing = false
@@ -22,13 +24,14 @@ private final class Screen {
         TestHost(size: size, reduceMotion: reduceMotion) {
             VStack(alignment: .leading) {
                 Text("list").onTapGesture { screen.taps += 1 }.focused(screen.focus, equals: .list)
-                TextEditor(screen.draft, prompt: Text("Message"))
+                TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor, prompt: Text("Message"))
                     .onKeyPress(.up) { screen.completing ? .handled : .ignored }
+                    .onPaste { $0.hasPrefix("/") ? .handled : .ignored }
                     .focused(screen.focus, equals: .composer)
             }
             .onKeyPress(.enter) {
-                screen.sent.append(screen.draft.text)
-                screen.draft.text = ""
+                screen.sent.append(screen.draft)
+                screen.draft = ""
                 return .handled
             }
         }
@@ -61,9 +64,10 @@ private final class Screen {
     }
 
     @Test func aLongPromptWrapsAsTextWould() {
+        let screen = Screen()
         let host = TestHost(size: Size(columns: 12, rows: 4)) {
             VStack(alignment: .leading) {
-                TextEditor(EditableText(), prompt: Text("Reply to \(Text("Lead").bold()) or mention"))
+                TextEditor(text: Bindable(screen).draft, prompt: Text("Reply to \(Text("Lead").bold()) or mention"))
                 Text("bottom")
             }
         }
@@ -84,15 +88,14 @@ private final class Screen {
         let screen = Screen()
         let host = composer(screen, size: Size(columns: 30, rows: 4))
         host.type("Looks great @i")
-        screen.draft.replace(12..<14, with: "@iris ")
-        #expect(screen.draft.text == "Looks great @iris " && screen.draft.cursor == 18)
+        #expect(screen.cursor == 14)
+        (screen.draft, screen.cursor) = ("Looks great @iris ", 18)
         host.type("ship it")
         #expect(host.screen == "list\nLooks great @iris ship it")
     }
 
     @Test func keysReadTogetherAfterOneThatOpensAFieldGoToThatField() {
         let screen = Screen()
-        let filter = EditableText()
         let host = TestHost(size: Size(columns: 12, rows: 2)) {
             VStack(alignment: .leading) {
                 Text("list")
@@ -102,14 +105,14 @@ private final class Screen {
                         return .handled
                     }
                     .focused(screen.focus, equals: .list)
-                if screen.completing { TextEditor(filter).focused(screen.focus, equals: .composer) }
+                if screen.completing { TextEditor(text: Bindable(screen).filter).focused(screen.focus, equals: .composer) }
             }
         }
         screen.focus.current = .list
         #expect(host.screen == "list")
         // A quick typist's "/rel" arrives in one read.
         host.type("/rel")
-        #expect(filter.text == "rel" && host.screen == "list\nrel")
+        #expect(screen.filter == "rel" && host.screen == "list\nrel")
     }
 
     @Test func keysReadTogetherAfterOneThatMovesFocusToTheComposerGoToTheComposer() {
@@ -118,19 +121,20 @@ private final class Screen {
             VStack(alignment: .leading) {
                 Text("Ada's message")
                     .onKeyPress(Key("r")) {
-                        screen.draft.insert("@ada ")
+                        screen.draft = "@ada "
                         screen.focus.current = .composer
                         return .handled
                     }
                     .focused(screen.focus, equals: .list)
-                TextEditor(screen.draft, prompt: Text("Message")).focused(screen.focus, equals: .composer)
+                TextEditor(text: Bindable(screen).draft, prompt: Text("Message")).focused(screen.focus, equals: .composer)
             }
         }
         screen.focus.current = .list
-        // Reply, then the words typed after it in the same read, then a paste.
+        // Reply, then the words typed after it in the same read, then a paste. The editor keeps its own cursor,
+        // which goes to the end of the text Reply set.
         host.type("rok")
         host.paste(" thanks")
-        #expect(screen.draft.text == "@ada ok thanks")
+        #expect(screen.draft == "@ada ok thanks")
     }
 
     @Test func editingKeysMoveByCharacterWordAndLine() {
@@ -138,19 +142,19 @@ private final class Screen {
         let host = composer(screen)
         host.type("one two three")
         host.press(Key("w", .control))
-        #expect(screen.draft.text == "one two ")
+        #expect(screen.draft == "one two ")
         host.press(Key(.left, .alt))
         host.press(Key(.backspace))
-        #expect(screen.draft.text == "onetwo ")
+        #expect(screen.draft == "onetwo ")
         host.press(Key("a", .control))
         host.type("> ")
-        #expect(screen.draft.text == "> onetwo ")
+        #expect(screen.draft == "> onetwo ")
         host.press(Key("e", .control))
         host.press(Key(.enter, .shift))
         host.type("x")
-        #expect(screen.draft.text == ">\u{20}onetwo \nx")
+        #expect(screen.draft == ">\u{20}onetwo \nx")
         host.press(Key("u", .control))
-        #expect(screen.draft.text == "> onetwo \n")
+        #expect(screen.draft == "> onetwo \n")
     }
 
     @Test func longTextWrapsAndTheArrowsMoveByLine() {
@@ -159,7 +163,7 @@ private final class Screen {
         host.type("the quick brown fox")
         #expect(host.screen == "list\nthe quick\nbrown fox")
         host.press(Key(.up))
-        #expect(screen.draft.cursor == 9)
+        #expect(screen.cursor == 9)
         // At the first line the arrow goes on, here to a handler between the editor and its focus.
         screen.completing = true
         #expect(host.press(Key(.up)))
@@ -171,7 +175,10 @@ private final class Screen {
         let screen = Screen()
         let host = composer(screen, size: Size(columns: 20, rows: 4))
         host.paste("a\u{1b}[31mb\r\nc\td")
-        #expect(screen.draft.text == "a[31mb\nc    d")
+        #expect(screen.draft == "a[31mb\nc    d")
+        // What a handler between the editor and its focus takes never reaches the editor.
+        host.paste("/Users/ada/hero.png")
+        #expect(screen.draft == "a[31mb\nc    d")
     }
 
     @Test func focusMovesTheCursorAndClicksReachTheirViews() {
@@ -183,6 +190,6 @@ private final class Screen {
         host.update()
         #expect(!host.terminal.isCursorVisible)
         host.type("x")
-        #expect(screen.draft.text.isEmpty)
+        #expect(screen.draft.isEmpty)
     }
 }

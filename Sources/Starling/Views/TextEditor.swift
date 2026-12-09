@@ -1,71 +1,28 @@
-import Observation
-
-/// Text a person edits, and where the cursor is in it, counted in characters. A `TextEditor` edits it, and the app
-/// reads and changes it, as a composer saves its draft or completes a mention.
-@Observable
-@MainActor
-public final class EditableText {
-    public var text: String {
-        get { storedText }
-        set {
-            storedText = newValue
-            if storedCursor > newValue.count { storedCursor = newValue.count }
-        }
-    }
-
-    /// How many characters are before the cursor, always within the text.
-    public var cursor: Int {
-        get { storedCursor }
-        set { storedCursor = min(max(0, newValue), storedText.count) }
-    }
-
-    private var storedText: String
-    private var storedCursor: Int
-
-    public init(_ text: String = "") {
-        storedText = text
-        storedCursor = text.count
-    }
-
-    /// Puts `string` at the cursor and moves the cursor past it.
-    public func insert(_ string: String) {
-        let index = text.index(text.startIndex, offsetBy: cursor)
-        text.insert(contentsOf: string, at: index)
-        cursor += string.count
-    }
-
-    /// Replaces the characters in `range` with `string` in one edit, as completing a mention does, and puts the
-    /// cursor after it.
-    public func replace(_ range: Range<Int>, with string: String) {
-        let range = range.clamped(to: 0..<storedText.count)
-        let start = text.index(text.startIndex, offsetBy: range.lowerBound)
-        let end = text.index(start, offsetBy: range.count)
-        text.replaceSubrange(start..<end, with: string)
-        cursor = range.lowerBound + string.count
-    }
-}
-
-/// A field for writing, as a composer's: it wraps to its width, grows a line at a time, keeps the cursor in view,
-/// and places the terminal's real cursor while it has focus. It edits as a terminal person expects, with ⌃A, ⌃E, ⌃W,
-/// ⌃U, Alt and the arrows by word, and Shift+Enter or Alt+Enter for a new line. Enter, Tab, Esc and the keys at its
-/// edges go on to the app.
+/// A field for writing, as a composer's: it edits text the app owns, through a binding, and wraps it to its width,
+/// grows a line at a time, keeps the cursor in view, and places the terminal's real cursor while it has focus. It
+/// edits as a terminal person expects, with ⌃A, ⌃E, ⌃W, ⌃U, Alt and the arrows by word, and Shift+Enter or Alt+Enter
+/// for a new line. Enter, Tab, Esc and the keys at its edges go on to the app.
+///
+/// The cursor counts the characters before it. An app that reads or moves it binds it too. Otherwise the editor keeps
+/// its own, which goes to the end when the text changes from outside, as when the app clears it.
 public struct TextEditor: View, Primitive, InputHandler {
     var isHitTestable: Bool { true }
     public var body: Never { fatalError() }
 
-    let text: EditableText
+    let text: Binding<String>
+    let cursor: Binding<Int>?
     let prompt: Text?
 
-    public init(_ text: EditableText, prompt: Text? = nil) {
+    public init(text: Binding<String>, cursor: Binding<Int>? = nil, prompt: Text? = nil) {
         self.text = text
+        self.cursor = cursor
         self.prompt = prompt
     }
 
     // Reading the text while the node is evaluated tracks it, so typing redraws the editor and nothing else.
     func children(of node: Node, into children: inout [ChildView]) {
         let state = node.cache as? EditorState ?? EditorState()
-        state.text = text.text
-        state.cursor = text.cursor
+        state.read(text.wrappedValue, cursor: cursor?.wrappedValue)
         state.prompt = prompt
         node.cache = state
     }
@@ -116,55 +73,78 @@ public struct TextEditor: View, Primitive, InputHandler {
             default: if ColumnWidth.of(character) > 0 || character == " " { clean.append(character) }
             }
         }
-        text.insert(clean)
-        return .handled
+        return edit(node, tree: tree) { text in
+            text.insert(clean)
+            return .handled
+        }
     }
 
     func handle(_ key: Key, node: Node, tree: ViewTree) -> KeyPress.Result {
-        let characters = Array(text.text)
-        let cursor = text.cursor
         let modifiers = key.modifiers.subtracting(.shift)
-        switch (key.code, modifiers) {
-        case (.character(let character), []):
-            text.insert(String(character))
-        case (.enter, _) where key.modifiers.contains(.shift) || key.modifiers.contains(.alt):
-            text.insert("\n")
-        case (.backspace, []):
-            guard cursor > 0 else { return .handled }
-            text.replace((cursor - 1)..<cursor, with: "")
-        case (.backspace, .alt), (.backspace, .control), (.character("w"), .control):
-            text.replace(Self.wordStart(before: cursor, in: characters)..<cursor, with: "")
-        case (.delete, []), (.character("d"), .control):
-            guard cursor < characters.count else { return .handled }
-            text.replace(cursor..<(cursor + 1), with: "")
-        case (.character("d"), .alt), (.delete, .alt):
-            text.replace(cursor..<Self.wordEnd(after: cursor, in: characters), with: "")
-            text.cursor = cursor
-        case (.character("u"), .control):
-            text.replace(Self.lineStart(of: cursor, in: characters)..<cursor, with: "")
-        case (.left, []):
-            text.cursor = cursor - 1
-        case (.right, []):
-            text.cursor = cursor + 1
-        case (.left, .alt), (.left, .control), (.character("b"), .alt):
-            text.cursor = Self.wordStart(before: cursor, in: characters)
-        case (.right, .alt), (.right, .control), (.character("f"), .alt):
-            text.cursor = Self.wordEnd(after: cursor, in: characters)
-        case (.home, []), (.character("a"), .control):
-            text.cursor = Self.lineStart(of: cursor, in: characters)
-        case (.end, []), (.character("e"), .control):
-            text.cursor = Self.lineEnd(of: cursor, in: characters)
-        case (.up, []), (.down, []):
-            guard let state = node.cache as? EditorState, node.frame.size.columns > 0 else { return .ignored }
-            let layout = state.layout(width: node.frame.size.columns)
-            let row = layout.cursor.row + (key.code == .up ? -1 : 1)
-            // At the first or last line, the arrow goes on to the app.
-            guard row >= 0, row < layout.lines.count else { return .ignored }
-            text.cursor = layout.offset(row: row, column: layout.cursor.column)
-        default:
-            return .ignored
+        return edit(node, tree: tree) { text in
+            let characters = Array(text.text)
+            let cursor = text.cursor
+            switch (key.code, modifiers) {
+            case (.character(let character), []):
+                text.insert(String(character))
+            case (.enter, _) where key.modifiers.contains(.shift) || key.modifiers.contains(.alt):
+                text.insert("\n")
+            case (.backspace, []):
+                guard cursor > 0 else { return .handled }
+                text.replace((cursor - 1)..<cursor, with: "")
+            case (.backspace, .alt), (.backspace, .control), (.character("w"), .control):
+                text.replace(Self.wordStart(before: cursor, in: characters)..<cursor, with: "")
+            case (.delete, []), (.character("d"), .control):
+                guard cursor < characters.count else { return .handled }
+                text.replace(cursor..<(cursor + 1), with: "")
+            case (.character("d"), .alt), (.delete, .alt):
+                text.replace(cursor..<Self.wordEnd(after: cursor, in: characters), with: "")
+                text.cursor = cursor
+            case (.character("u"), .control):
+                text.replace(Self.lineStart(of: cursor, in: characters)..<cursor, with: "")
+            case (.left, []):
+                text.cursor = max(0, cursor - 1)
+            case (.right, []):
+                text.cursor = min(characters.count, cursor + 1)
+            case (.left, .alt), (.left, .control), (.character("b"), .alt):
+                text.cursor = Self.wordStart(before: cursor, in: characters)
+            case (.right, .alt), (.right, .control), (.character("f"), .alt):
+                text.cursor = Self.wordEnd(after: cursor, in: characters)
+            case (.home, []), (.character("a"), .control):
+                text.cursor = Self.lineStart(of: cursor, in: characters)
+            case (.end, []), (.character("e"), .control):
+                text.cursor = Self.lineEnd(of: cursor, in: characters)
+            case (.up, []), (.down, []):
+                guard let state = node.cache as? EditorState, node.frame.size.columns > 0 else { return .ignored }
+                let layout = state.layout(width: node.frame.size.columns)
+                let row = layout.cursor.row + (key.code == .up ? -1 : 1)
+                // At the first or last line, the arrow goes on to the app.
+                guard row >= 0, row < layout.lines.count else { return .ignored }
+                text.cursor = layout.offset(row: row, column: layout.cursor.column)
+            default:
+                return .ignored
+            }
+            return .handled
         }
-        return .handled
+    }
+
+    /// Makes an edit to the text as it is now, and writes back what changed: the app's text and cursor, and the
+    /// editor's own cursor where the app keeps none.
+    private func edit(_ node: Node, tree: ViewTree, _ change: (inout EditedText) -> KeyPress.Result)
+        -> KeyPress.Result {
+        let state = node.cache as? EditorState ?? EditorState()
+        node.cache = state
+        state.read(text.wrappedValue, cursor: cursor?.wrappedValue)
+        var edited = EditedText(text: state.text, cursor: state.cursor)
+        let result = change(&edited)
+        guard result == .handled else { return result }
+        let changed = edited.text != state.text
+        state.text = edited.text
+        state.cursor = edited.cursor
+        if changed { text.wrappedValue = edited.text }
+        if let cursor, cursor.wrappedValue != edited.cursor { cursor.wrappedValue = edited.cursor }
+        tree.invalidate(node)
+        return result
     }
 
     private static func lineStart(of cursor: Int, in characters: [Character]) -> Int {
@@ -201,6 +181,14 @@ final class EditorState {
     var text = ""
     var cursor = 0
     var prompt: Text?
+
+    /// Takes the app's text, and its cursor where it keeps one. The editor's own cursor goes to the end when the text
+    /// changed from outside, and otherwise stays within it.
+    func read(_ text: String, cursor bound: Int?) {
+        if text != self.text { cursor = text.count }
+        self.text = text
+        cursor = min(max(0, bound ?? cursor), text.count)
+    }
     var scroll = 0
     private var cached: (width: Int, text: String, cursor: Int, layout: EditorLayout)?
     private var cachedPrompt: (width: Int, prompt: Text, lines: [Text.Line])?
@@ -220,6 +208,26 @@ final class EditorState {
         let lines = Text.lines(of: prompt.runs, key: key)
         cachedPrompt = (width, prompt, lines)
         return lines
+    }
+}
+
+/// Text being edited, with its cursor, which an edit changes as a value before the editor writes it back.
+struct EditedText {
+    var text: String
+    var cursor: Int
+
+    /// Puts `string` at the cursor and moves the cursor past it.
+    mutating func insert(_ string: String) {
+        replace(cursor..<cursor, with: string)
+    }
+
+    /// Replaces the characters in `range` with `string`, and puts the cursor after it.
+    mutating func replace(_ range: Range<Int>, with string: String) {
+        let range = range.clamped(to: 0..<text.count)
+        let start = text.index(text.startIndex, offsetBy: range.lowerBound)
+        let end = text.index(start, offsetBy: range.count)
+        text.replaceSubrange(start..<end, with: string)
+        cursor = range.lowerBound + string.count
     }
 }
 

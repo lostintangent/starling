@@ -49,7 +49,7 @@ A view is a value: `Text`, an `HStack`, or a struct whose `body` makes others. S
 
 **The environment** holds what Starling knows about where the views run: the terminal's colors and light or dark, focus, reduced motion, the size, the capabilities and a cell's pixels, and the actions `quit`, `suspend`, `copy` and `runInTerminal`. `@Environment` reads it in a `body`, tracked like anything else, and a value read later, as an action in a key's handler is, comes from the tree the view was made in.
 
-The views that show something are `Text`, styled runs where a modifier on the whole fills in only what a piece hasn't set, `Markdown`, `TextEditor`, a field over `EditableText` that edits as a terminal person expects, `List`, which builds only the rows in view and springs to where it's scrolled, `Viewport`, which places rows that an app's own model positions, `Canvas` for drawing by hand, `Image`, `ProgressView` and `Count`.
+The views that show something are `Text`, styled runs where a modifier on the whole fills in only what a piece hasn't set, `Markdown`, `TextEditor`, a field that edits the app's own text through a `Binding`, as a terminal person expects, `List`, which builds only the rows in view and springs to where it's scrolled, `Viewport`, which places rows that an app's own model positions, `Canvas` for drawing by hand, `Image`, `ProgressView` and `Count`.
 
 ## Frames
 

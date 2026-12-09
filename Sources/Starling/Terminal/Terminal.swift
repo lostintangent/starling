@@ -334,9 +334,10 @@ private final class Reader: @unchecked Sendable {
                 continue
             }
             if count == 0 || errno != EAGAIN && errno != EINTR {
-                // The terminal has gone.
+                // The terminal has gone, so nothing reads it or measures it again.
                 continuation.finish()
-                sources.first?.cancel()
+                for source in sources { source.cancel() }
+                sources.removeAll()
             }
             break
         }

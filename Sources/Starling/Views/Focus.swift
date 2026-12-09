@@ -28,6 +28,12 @@ extension View {
         KeyHandler(action: action, content: self)
     }
 
+    /// Handles text pasted into the view, before the view inside takes it, as a file dropped on the terminal pastes
+    /// its path. Text the action ignores goes on to the view inside, such as a text editor, and then its ancestors.
+    public func onPaste(action: @escaping @MainActor (String) -> KeyPress.Result) -> some View {
+        PasteHandler(action: action, content: self)
+    }
+
     /// Runs `action` when the view is clicked.
     public func onTapGesture(perform action: @escaping @MainActor () -> Void) -> some View {
         TapHandler(action: action, content: self)
@@ -97,6 +103,13 @@ struct KeyHandler<Content: View>: View, Modifier, InputHandler {
     let content: Content
 
     func handle(_ key: Key, node: Node, tree: ViewTree) -> KeyPress.Result { action(key) }
+}
+
+struct PasteHandler<Content: View>: View, Modifier, InputHandler {
+    let action: @MainActor (String) -> KeyPress.Result
+    let content: Content
+
+    func handle(paste text: String, node: Node, tree: ViewTree) -> KeyPress.Result { action(text) }
 }
 
 struct TapHandler<Content: View>: View, Modifier, InputHandler {

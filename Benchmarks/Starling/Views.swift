@@ -7,7 +7,7 @@ import Starling
 @Observable
 final class Screen {
     var offset = 0
-    let draft = EditableText("Ship it once the bench is green")
+    var draft = "Ship it once the bench is green"
     let messages = Frame.lines
 
     var visible: ArraySlice<String> { messages[(offset % 400)..<(offset % 400 + 56)] }
@@ -39,7 +39,7 @@ struct ScreenView: View {
                 Spacer()
                 Text("2 agents are working · wiring the form").foregroundStyle(.rgb(140, 140, 150))
                     .shimmer(highlight: .rgb(240, 240, 240))
-                TextEditor(screen.draft)
+                TextEditor(text: Bindable(screen).draft)
             }
             .padding(.horizontal, 1)
         }

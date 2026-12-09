@@ -76,7 +76,7 @@ measurements.append(measure("Wrap 1,000 characters at 80 columns", unit: "µs", 
 
 let size = Size(columns: 200, rows: 60)
 let buffer = Buffer(size: size)
-// A terminal as Terminal.app is: truecolor and synchronized output, without left and right margins.
+// A terminal with truecolor and synchronized output, but without left and right margins.
 let terminal = Capabilities(synchronizedOutput: true, colorDepth: .truecolor)
 var renderer = Renderer(capabilities: terminal)
 var output: [UInt8] = []
