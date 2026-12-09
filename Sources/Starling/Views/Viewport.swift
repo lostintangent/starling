@@ -4,6 +4,7 @@
 /// app needs back: each row's measured height, its own size, and the wheel. It reports a height or a size only when
 /// it changes.
 public struct Viewport<Data: RandomAccessCollection, ID: Hashable, Row: View>: View, Primitive, InputHandler {
+    var isHitTestable: Bool { true }
     public var body: Never { fatalError() }
 
     let items: Data

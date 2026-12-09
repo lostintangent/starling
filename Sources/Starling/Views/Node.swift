@@ -117,6 +117,10 @@ protocol Primitive: View where Body == Never {
     func drawsDifferently(from old: any View) -> Bool
     func mount(_ node: Node, in tree: ViewTree)
     func unmount(_ node: Node, from tree: ViewTree)
+    /// Whether the mouse stops at this view: one that draws something, such as text or a fill, or takes the mouse
+    /// over its whole frame, such as a list. The empty space in a stack or around a spacer lets the mouse through to
+    /// what's under it, as in SwiftUI.
+    var isHitTestable: Bool { get }
 }
 
 extension Primitive {
@@ -147,6 +151,7 @@ extension Primitive {
 
     func mount(_ node: Node, in tree: ViewTree) {}
     func unmount(_ node: Node, from tree: ViewTree) {}
+    var isHitTestable: Bool { false }
 }
 
 /// Gathers the views a view holds, flattening tuples, conditions, optionals and `ForEach` into a list.

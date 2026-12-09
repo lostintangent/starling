@@ -101,6 +101,7 @@ public struct Spacer: View, Primitive, Equatable {
 
 /// A line across its stack: down the rows in a horizontal stack, and across the columns in a vertical one.
 public struct Divider: View, Primitive, Equatable {
+    var isHitTestable: Bool { true }
     public var body: Never { fatalError() }
 
     public init() {}

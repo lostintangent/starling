@@ -50,6 +50,7 @@ public final class EditableText {
 /// ⌃U, Alt and the arrows by word, and Shift+Enter or Alt+Enter for a new line. Enter, Tab, Esc and the keys at its
 /// edges go on to the app.
 public struct TextEditor: View, Primitive, InputHandler {
+    var isHitTestable: Bool { true }
     public var body: Never { fatalError() }
 
     let text: EditableText

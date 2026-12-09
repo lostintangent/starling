@@ -7,6 +7,7 @@ import Observation
 /// thousands costs what its visible rows cost. A `ForEach` in it makes a row of each element without building the
 /// rows that don't show. The wheel scrolls it, and `.scrollPosition` lets the app read and move where it is.
 public struct List<Content: View>: View, Primitive, InputHandler {
+    var isHitTestable: Bool { true }
     public var body: Never { fatalError() }
 
     let content: Content

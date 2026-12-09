@@ -20,6 +20,27 @@ import StarlingTesting
         #expect(built < 20)
     }
 
+    @Test func theWheelReachesAListThroughTheEmptySpaceOfAnOverlay() {
+        let position = ScrollPosition()
+        let rows = rows
+        var taps = 0
+        let host = TestHost(size: Size(columns: 12, rows: 3)) {
+            ZStack {
+                List(rows, id: \.self) { Text($0) }.scrollPosition(position)
+                // A pill on the last row, over the list, as a transcript's is.
+                VStack {
+                    Spacer()
+                    HStack { Spacer(); Text("↓ new").onTapGesture { taps += 1 } }
+                }
+            }
+        }
+        host.scroll(.down, at: Point(column: 1, row: 1))
+        host.advance(by: .milliseconds(300))
+        #expect(host.screen == "row 4\nrow 5\nrow 6  ↓ new")
+        host.click(at: Point(column: 9, row: 2))
+        #expect(taps == 1)
+    }
+
     @Test func theWheelAndScrollPositionMoveIt() {
         let position = ScrollPosition()
         let rows = rows

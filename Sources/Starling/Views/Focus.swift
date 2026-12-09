@@ -117,6 +117,7 @@ struct KeyHandler<Content: View>: View, TransparentModifier, InputHandler {
 }
 
 struct TapHandler<Content: View>: View, TransparentModifier, InputHandler {
+    var isHitTestable: Bool { true }
     let action: @MainActor () -> Void
     let content: Content
 
@@ -175,6 +176,8 @@ extension ViewTree {
         return bubble(from: target.parent, handle)
     }
 
+    /// The topmost view at `point` that the mouse stops at, or nil when only empty space is there, which lets the
+    /// mouse through to what's under it.
     private func node(at point: Point, in node: Node) -> Node? {
         guard node.frame.contains(point) else { return nil }
         // What a drawer dims takes no clicks of its own, so they go to the drawer.
@@ -182,6 +185,6 @@ extension ViewTree {
         for child in node.children.reversed() where !child.isFloating {
             if let hit = self.node(at: point, in: child) { return hit }
         }
-        return node
+        return node.primitive?.isHitTestable ?? false ? node : nil
     }
 }

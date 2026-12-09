@@ -4,6 +4,7 @@
 /// images, the renderer draws the part of the image its placeholders show over them. Everywhere else it's a
 /// half-block thumbnail.
 public struct Image: View, Primitive {
+    var isHitTestable: Bool { true }
     public var body: Never { fatalError() }
 
     let image: TerminalImage

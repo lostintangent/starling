@@ -115,6 +115,7 @@ struct MarkdownBlockView: View, @MainActor Equatable {
 /// A table drawn in light box-drawing lines, each column as wide as its widest cell, or narrower in proportion
 /// when they don't all fit, with its cells wrapped to their columns.
 struct MarkdownTable: View, Primitive, @MainActor Equatable {
+    var isHitTestable: Bool { true }
     let rows: [[Text]]
     let rule: Color
 

@@ -20,6 +20,7 @@ public enum HorizontalEdge: Hashable, Sendable {
 }
 
 struct DrawerView<Base: View, Drawer: View>: View, Primitive, InputHandler {
+    var isHitTestable: Bool { true }
     let isPresented: Bool
     let edge: HorizontalEdge
     let width: Int

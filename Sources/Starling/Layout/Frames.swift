@@ -173,6 +173,7 @@ struct LayoutPriority<Content: View>: View, Primitive, LayoutPriorityValue {
 }
 
 struct BackgroundColor<Content: View>: View, Primitive {
+    var isHitTestable: Bool { true }
     let color: Color
     let content: Content
 
