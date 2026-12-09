@@ -185,14 +185,20 @@ package final class ViewTree {
         contentChanged(node)
     }
 
-    /// Runs `work` for `node` with Observation tracking what it reads, so a change to any of it dirties the node.
+    /// Runs `work` for `node` with Observation tracking what it reads, so a change to any of it dirties the node. It
+    /// ends the node's last tracking first, which nothing it read may ever end.
     func track<Result>(_ node: Node, _ work: () -> Result) -> Result {
+        if node.isTracked { node.lease?.end() }
         node.generation &+= 1
         node.isTracked = true
+        let lease = node.lease ?? TrackingLease()
+        node.lease = lease
         let invalidations = invalidations, id = node.id, generation = node.generation
         return withObservationTracking(options: [.willSet]) {
-            work()
-        } onChange: { _ in
+            lease.read()
+            return work()
+        } onChange: { event in
+            guard !event.matches(\TrackingLease.term) else { return }
             invalidations.add(id, generation)
         }
     }
@@ -268,6 +274,7 @@ package final class ViewTree {
         node.primitive?.unmount(node, from: self)
         floating.remove(node.id)
         nodes[node.id] = nil
+        if node.isTracked { node.lease?.end() }
         node.isTracked = false
         node.generation &+= 1
         for child in node.children { unmount(child) }

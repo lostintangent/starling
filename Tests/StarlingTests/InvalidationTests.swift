@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 import Testing
-import Starling
+@testable import Starling
 import StarlingTesting
 
 @MainActor
@@ -34,6 +34,29 @@ private struct StatusLine: View {
         roster.evaluations += 1
         return Text("status: \(roster.status)")
     }
+}
+
+/// The first name, and the status under it, which is given a new value whenever the names change.
+@MainActor
+private struct Header: View {
+    let roster: Roster
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            if let name = roster.names.first {
+                Text(name)
+                Status(roster: roster)
+            }
+        }
+    }
+}
+
+/// The roster's status, which reads nothing else.
+@MainActor
+private struct Status: View {
+    let roster: Roster
+
+    var body: some View { Text("status: \(roster.status)") }
 }
 
 @MainActor
@@ -158,6 +181,25 @@ private struct StatusLine: View {
         #expect(host.screen == "Iris working")
         let first = await next.next(), second = await next.next()
         #expect([first, second].compactMap(\.self).sorted() == ["Ada cancelled", "Iris started"])
+    }
+
+    @Test func aNodeEvaluatedForANewValueOrGoneEndsItsLastTracking() {
+        let roster = Roster()
+        let tree = ViewTree(size: Size(columns: 20, rows: 2), environment: EnvironmentValues(), content: Header(roster: roster))
+        tree.update()
+        for index in 0..<50 {
+            roster.names[0] = "Ada \(index)"
+            tree.update()
+        }
+        // Only the status line's latest evaluation still hears the status.
+        roster.status = "working"
+        #expect(tree.invalidations.count == 1)
+        tree.update()
+        #expect(tree.buffer.text(ofRow: 1).hasPrefix("status: working"))
+        roster.names = []
+        tree.update()
+        roster.status = "idle"
+        #expect(tree.invalidations.count == 0)
     }
 
     @Test func nothingChangedWritesNothing() {

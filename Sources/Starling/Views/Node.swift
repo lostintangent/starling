@@ -1,3 +1,5 @@
+import Observation
+
 /// A view as Starling keeps it from frame to frame: its latest value, its children, the frame it was placed in, its
 /// cached sizes, and whether what it read has changed since it was last evaluated.
 @MainActor
@@ -45,6 +47,8 @@ final class Node {
     /// Whether a change to what the node read will invalid it. Until one does, evaluating the node for another reason
     /// reads without tracking, so registrations don't pile up on models that rarely change.
     var isTracked = false
+    /// What ends the node's tracking when it's tracked again or goes, made when it's first tracked.
+    var lease: TrackingLease?
 
     init(id: Int, view: any View, identity: [IdentityPart], parent: Node?, inherited: Inherited) {
         self.id = id
@@ -259,4 +263,16 @@ extension Equatable {
         guard let other = other as? Self else { return false }
         return self == other
     }
+}
+
+/// What ends a node's Observation tracking. Observation keeps a tracking registered with everything it read until one
+/// of them changes, which for what rarely changes, such as the focus, is never, so a node tracked again for each new
+/// value its parent gives it would pile them up. Each tracking also reads the lease, and ending the lease ends it.
+final class TrackingLease: Observable, Sendable {
+    private let registrar = ObservationRegistrar()
+    /// What a tracking reads, which only stands for the lease.
+    var term: Int { 0 }
+
+    func read() { registrar.access(self, keyPath: \.term) }
+    func end() { registrar.willSet(self, keyPath: \.term) }
 }
