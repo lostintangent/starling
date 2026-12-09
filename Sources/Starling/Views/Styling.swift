@@ -35,43 +35,26 @@ extension View {
 }
 
 /// A change to the style its content inherits.
-struct Styled<Content: View>: View, Primitive {
+struct Styled<Content: View>: View, Modifier {
     let emphasis: Emphasis
     let content: Content
 
-    func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
     func inherit(_ inherited: inout Inherited) { inherited.style = emphasis.applied(to: inherited.style) }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
-        node.contentSize(for: proposal, in: tree)
-    }
-
-    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) { node.placeContent(in: bounds, tree: tree) }
-    func drawsDifferently(from old: any View) -> Bool { false }
 }
 
-struct TextSettings<Content: View>: View, Primitive {
+struct TextSettings<Content: View>: View, Modifier {
     let lineLimit: Int??
     let truncationMode: Text.TruncationMode?
     let content: Content
-
-    func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
 
     func inherit(_ inherited: inout Inherited) {
         if let lineLimit { inherited.lineLimit = lineLimit }
         if let truncationMode { inherited.truncationMode = truncationMode }
     }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
-        node.contentSize(for: proposal, in: tree)
-    }
-
-    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) { node.placeContent(in: bounds, tree: tree) }
-    func drawsDifferently(from old: any View) -> Bool { false }
 }
 
 /// Mixes what its content draws toward the terminal's background.
-struct Faded<Content: View>: View, TransparentModifier {
+struct Faded<Content: View>: View, Modifier {
     let opacity: Double
     let isInert: Bool
     let content: Content

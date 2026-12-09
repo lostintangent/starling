@@ -72,8 +72,6 @@ public struct Viewport<Data: RandomAccessCollection, ID: Hashable, Row: View>: V
         onScroll(direction == .up ? -3 : 3)
         return .handled
     }
-
-    func drawsDifferently(from old: any View) -> Bool { false }
 }
 
 /// What a viewport last reported, so it reports only changes.

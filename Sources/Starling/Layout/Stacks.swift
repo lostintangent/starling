@@ -23,8 +23,6 @@ public struct HStack<Content: View>: View, Primitive {
         Stack.place(node.children, axis: .horizontal, spacing: spacing,
                     alignment: Alignment(horizontal: .leading, vertical: alignment), in: bounds, tree: tree)
     }
-
-    func drawsDifferently(from old: any View) -> Bool { false }
 }
 
 /// Views one above another, top to bottom.
@@ -52,8 +50,6 @@ public struct VStack<Content: View>: View, Primitive {
         Stack.place(node.children, axis: .vertical, spacing: spacing,
                     alignment: Alignment(horizontal: alignment, vertical: .top), in: bounds, tree: tree)
     }
-
-    func drawsDifferently(from old: any View) -> Bool { false }
 }
 
 /// Views on top of one another, the last on top.
@@ -71,14 +67,21 @@ public struct ZStack<Content: View>: View, Primitive {
     func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
     func inherit(_ inherited: inout Inherited) { inherited.axis = nil }
 
+    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
+        var size = Size.zero
+        for child in node.children {
+            let childSize = tree.size(of: child, for: proposal)
+            size = Size(columns: max(size.columns, childSize.columns), rows: max(size.rows, childSize.rows))
+        }
+        return size
+    }
+
     func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) {
         for child in node.children {
             let size = tree.size(of: child, for: ProposedViewSize(bounds.size))
             tree.place(child, in: Rect(origin: alignment.origin(of: size, in: bounds), size: size))
         }
     }
-
-    func drawsDifferently(from old: any View) -> Bool { false }
 }
 
 /// Space that grows along its stack's axis to take what the other views leave.

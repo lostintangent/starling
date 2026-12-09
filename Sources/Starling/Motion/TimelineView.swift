@@ -20,12 +20,6 @@ public struct TimelineView<Content: View>: View, Primitive {
         collect(content(TimelineContext(time: time)), at: [], into: &children)
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
-        node.contentSize(for: proposal, in: tree)
-    }
-
-    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) { node.placeContent(in: bounds, tree: tree) }
-    func drawsDifferently(from old: any View) -> Bool { false }
     func mount(_ node: Node, in tree: ViewTree) { tree.timelines.insert(node.id) }
     func unmount(_ node: Node, from tree: ViewTree) { tree.timelines.remove(node.id) }
 }

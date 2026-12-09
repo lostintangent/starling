@@ -37,7 +37,7 @@ Every frame is one trip around this loop, and nothing runs between trips.
 
 ## Views
 
-A view is a value: `Text`, an `HStack`, or a struct whose `body` makes others. Starling keeps a **node** for each view it has evaluated, which holds the view, its children, its frame, its cached sizes and a registration with Observation for what its `body` read. Nodes are internal. They're the one concept SwiftUI hides that a framework has to have.
+A view is a value: `Text`, an `HStack`, or a struct whose `body` makes others. Starling keeps a **node** for each view it has evaluated, which holds the view, its children, its frame, its cached sizes and a registration with Observation for what its `body` read. Nodes are internal. They're the one concept SwiftUI hides that a framework has to have. Starling's own views are primitives, which size, place and draw themselves, and most are modifiers, which wrap one view and take its size, as padding, a frame or a style does.
 
 **Only what changed evaluates.** A change to something a `body` read invalidates that node, from whatever thread made it, and wakes the loop. The next frame evaluates the invalid nodes, shallowest first, and reconciles each one's children by identity, by position, branch or a `ForEach`'s id. A child whose view is `Equatable` and equal to the last skips its subtree. Layout can change what a view reads, as a list settles where it's scrolled, so an update takes up to four passes to settle within one frame.
 

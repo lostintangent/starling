@@ -38,13 +38,6 @@ public struct Count<Label: View>: View, Primitive {
     func inherit(_ inherited: inout Inherited, from node: Node) {
         inherited.flash = max(inherited.flash, (node.cache as? CountState)?.flash ?? 0)
     }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
-        node.contentSize(for: proposal, in: tree)
-    }
-
-    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) { node.placeContent(in: bounds, tree: tree) }
-    func drawsDifferently(from old: any View) -> Bool { false }
 }
 
 /// Where a count is in its change: the value it left, the one it's going to, and when it changed.

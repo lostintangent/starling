@@ -14,6 +14,7 @@ public struct Canvas: View, Primitive {
     }
 
     func draw(_ node: Node, in region: Region) { draw(region) }
+    func drawsDifferently(from old: any View) -> Bool { true }
 }
 
 /// The rectangle of the buffer a view draws in, with its own coordinates from its top left and a clip, and the

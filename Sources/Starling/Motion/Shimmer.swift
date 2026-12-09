@@ -48,7 +48,7 @@ struct ShimmerView<Content: View>: View {
 }
 
 /// Gives the text inside a shimmer's highlight at one step of its sweep.
-struct ShimmerPhase<Content: View>: View, TransparentModifier {
+struct ShimmerPhase<Content: View>: View, Modifier {
     let step: Int
     let highlight: Color
     let content: Content

@@ -70,25 +70,7 @@ extension InputHandler {
     func handle(_ mouse: Mouse, node: Node, tree: ViewTree) -> KeyPress.Result { .ignored }
 }
 
-/// A modifier that passes layout and drawing straight to its content.
-@MainActor
-protocol TransparentModifier: Primitive {
-    associatedtype Content: View
-    var content: Content { get }
-}
-
-extension TransparentModifier {
-    func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
-        node.contentSize(for: proposal, in: tree)
-    }
-
-    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) { node.placeContent(in: bounds, tree: tree) }
-    func drawsDifferently(from old: any View) -> Bool { false }
-}
-
-struct Focused<Value: Hashable, Content: View>: View, TransparentModifier, FocusTarget {
+struct Focused<Value: Hashable, Content: View>: View, Modifier, FocusTarget {
     let focus: Focus<Value>
     let value: Value
     let content: Content
@@ -109,14 +91,14 @@ struct Focused<Value: Hashable, Content: View>: View, TransparentModifier, Focus
     func unmount(_ node: Node, from tree: ViewTree) { tree.focusTargets.remove(node.id) }
 }
 
-struct KeyHandler<Content: View>: View, TransparentModifier, InputHandler {
+struct KeyHandler<Content: View>: View, Modifier, InputHandler {
     let action: @MainActor (Key) -> KeyPress.Result
     let content: Content
 
     func handle(_ key: Key, node: Node, tree: ViewTree) -> KeyPress.Result { action(key) }
 }
 
-struct TapHandler<Content: View>: View, TransparentModifier, InputHandler {
+struct TapHandler<Content: View>: View, Modifier, InputHandler {
     var isHitTestable: Bool { true }
     let action: @MainActor () -> Void
     let content: Content

@@ -116,8 +116,6 @@ public struct List<Content: View>: View, Primitive, InputHandler {
         position.settle(id: id, offset: top - starts[first], isAtEnd: isAtEnd)
     }
 
-    func drawsDifferently(from old: any View) -> Bool { false }
-
     func handle(_ mouse: Mouse, node: Node, tree: ViewTree) -> KeyPress.Result {
         guard case .scroll(let direction) = mouse.action, direction == .up || direction == .down,
               let state = node.cache as? ListState else { return .ignored }
@@ -229,19 +227,11 @@ extension View {
     }
 }
 
-struct Scrolled<Content: View>: View, Primitive {
+struct Scrolled<Content: View>: View, Modifier {
     let position: ScrollPosition
     let content: Content
 
-    func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
     func inherit(_ inherited: inout Inherited) { inherited.scrollPosition = position }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
-        node.contentSize(for: proposal, in: tree)
-    }
-
-    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) { node.placeContent(in: bounds, tree: tree) }
-    func drawsDifferently(from old: any View) -> Bool { false }
 }
 
 /// A list's rows, flattened from its content. A `ForEach` stands for its elements without building their views

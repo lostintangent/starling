@@ -108,12 +108,14 @@ protocol Primitive: View where Body == Never {
     func inherit(_ inherited: inout Inherited)
     /// Changes what this node's children inherit, for a primitive that keeps what it passes down on its node.
     func inherit(_ inherited: inout Inherited, from node: Node)
+    /// The node's size for a proposal: by default its content's, one child's or its children's stacked down the page.
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size
-    /// Places the node's children within its bounds.
+    /// Places the node's children within its bounds: by default as its content is sized.
     func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree)
     /// Draws what this node shows itself, beneath its children.
     func draw(_ node: Node, in region: Region)
-    /// Whether this value draws differently from `old`, the node's last value.
+    /// Whether this value draws differently from `old`, the node's last value. Only a view that draws something
+    /// itself does.
     func drawsDifferently(from old: any View) -> Bool
     func mount(_ node: Node, in tree: ViewTree)
     func unmount(_ node: Node, from tree: ViewTree)
@@ -131,27 +133,39 @@ extension Primitive {
     func inherit(_ inherited: inout Inherited, from node: Node) { inherit(&inherited) }
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
-        var size = Size.zero
-        for child in node.children {
-            let childSize = tree.size(of: child, for: proposal)
-            size = Size(columns: max(size.columns, childSize.columns), rows: max(size.rows, childSize.rows))
-        }
-        return size
+        node.contentSize(for: proposal, in: tree)
     }
 
-    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) {
-        for child in node.children { tree.place(child, in: bounds) }
-    }
-
+    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) { node.placeContent(in: bounds, tree: tree) }
     func draw(_ node: Node, in region: Region) {}
-
-    func drawsDifferently(from old: any View) -> Bool {
-        !areEqual(self, old)
-    }
-
+    func drawsDifferently(from old: any View) -> Bool { false }
     func mount(_ node: Node, in tree: ViewTree) {}
     func unmount(_ node: Node, from tree: ViewTree) {}
     var isHitTestable: Bool { false }
+}
+
+/// A primitive that wraps one view, its content, such as padding, a frame or a style.
+@MainActor
+protocol Modifier: Primitive {
+    associatedtype Content: View
+    var content: Content { get }
+}
+
+extension Modifier {
+    func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
+}
+
+extension Node {
+    /// The size of a node's content: its one child's, or its children's stacked down the page.
+    func contentSize(for proposal: ProposedViewSize, in tree: ViewTree) -> Size {
+        if children.count == 1 { return tree.size(of: children[0], for: proposal) }
+        return Stack.sizes(of: children, axis: .vertical, spacing: 0, for: proposal, in: tree).size
+    }
+
+    func placeContent(in bounds: Rect, tree: ViewTree) {
+        if children.count == 1 { return tree.place(children[0], in: bounds) }
+        Stack.place(children, axis: .vertical, spacing: 0, alignment: .topLeading, in: bounds, tree: tree)
+    }
 }
 
 /// Gathers the views a view holds, flattening tuples, conditions, optionals and `ForEach` into a list.

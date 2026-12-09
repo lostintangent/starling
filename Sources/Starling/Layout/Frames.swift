@@ -19,14 +19,14 @@ extension View {
 
     /// A fixed size on either axis, with the view aligned within it.
     public func frame(width: Int? = nil, height: Int? = nil, alignment: Alignment = .center) -> some View {
-        FixedFrame(width: width, height: height, alignment: alignment, content: self)
+        Frame(minWidth: width, maxWidth: width, minHeight: height, maxHeight: height, alignment: alignment, content: self)
     }
 
     /// A size between limits, where a maximum of `.infinity` takes all the space offered.
     public func frame(minWidth: Int? = nil, maxWidth: Int? = nil, minHeight: Int? = nil, maxHeight: Int? = nil,
                       alignment: Alignment = .center) -> some View {
-        FlexibleFrame(minWidth: minWidth, maxWidth: maxWidth, minHeight: minHeight, maxHeight: maxHeight,
-                      alignment: alignment, content: self)
+        Frame(minWidth: minWidth, maxWidth: maxWidth, minHeight: minHeight, maxHeight: maxHeight, alignment: alignment,
+              content: self)
     }
 
     /// Which views in a stack are offered space first, where higher goes first and the default is 0.
@@ -51,24 +51,9 @@ extension View {
     }
 }
 
-extension Node {
-    /// The size of a node's content: its one child's, or its children's stacked down the page.
-    func contentSize(for proposal: ProposedViewSize, in tree: ViewTree) -> Size {
-        if children.count == 1 { return tree.size(of: children[0], for: proposal) }
-        return Stack.sizes(of: children, axis: .vertical, spacing: 0, for: proposal, in: tree).size
-    }
-
-    func placeContent(in bounds: Rect, tree: ViewTree) {
-        if children.count == 1 { return tree.place(children[0], in: bounds) }
-        Stack.place(children, axis: .vertical, spacing: 0, alignment: .topLeading, in: bounds, tree: tree)
-    }
-}
-
-struct Padding<Content: View>: View, Primitive {
+struct Padding<Content: View>: View, Modifier {
     let insets: EdgeInsets
     let content: Content
-
-    func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
         let horizontal = insets.leading + insets.trailing, vertical = insets.top + insets.bottom
@@ -83,46 +68,20 @@ struct Padding<Content: View>: View, Primitive {
                                    columns: max(0, bounds.size.columns - insets.leading - insets.trailing),
                                    rows: max(0, bounds.size.rows - insets.top - insets.bottom)), tree: tree)
     }
-
-    func drawsDifferently(from old: any View) -> Bool { false }
 }
 
-struct FixedFrame<Content: View>: View, Primitive {
-    let width: Int?
-    let height: Int?
-    let alignment: Alignment
-    let content: Content
-
-    func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
-
-    private func inner(_ proposal: ProposedViewSize) -> ProposedViewSize {
-        ProposedViewSize(columns: width ?? proposal.columns, rows: height ?? proposal.rows)
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
-        guard width == nil || height == nil else { return Size(columns: width!, rows: height!) }
-        let size = node.contentSize(for: inner(proposal), in: tree)
-        return Size(columns: width ?? size.columns, rows: height ?? size.rows)
-    }
-
-    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) {
-        let size = node.contentSize(for: inner(ProposedViewSize(bounds.size)), in: tree)
-        let fitted = Size(columns: min(size.columns, bounds.size.columns), rows: min(size.rows, bounds.size.rows))
-        node.placeContent(in: Rect(origin: alignment.origin(of: fitted, in: bounds), size: fitted), tree: tree)
-    }
-
-    func drawsDifferently(from old: any View) -> Bool { false }
-}
-
-struct FlexibleFrame<Content: View>: View, Primitive {
+/// A frame around a view: a length between limits on either axis, where a missing limit is the content's own length
+/// and equal limits fix it, with the content aligned within.
+struct Frame<Content: View>: View, Modifier {
     let minWidth: Int?, maxWidth: Int?, minHeight: Int?, maxHeight: Int?
     let alignment: Alignment
     let content: Content
 
-    func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
+    /// A length both limits fix, which the frame offers its content whatever it's offered.
+    private static func fixed(_ lower: Int?, _ upper: Int?) -> Int? { lower == upper ? lower : nil }
 
     private static func clamp(_ value: Int?, _ lower: Int?, _ upper: Int?) -> Int? {
-        value.map { min(max($0, lower ?? 0), upper ?? .max) }
+        fixed(lower, upper) ?? value.map { min(max($0, lower ?? 0), upper ?? .max) }
     }
 
     /// The frame's length on one axis: what's offered, kept between the limits, where a missing limit is the
@@ -135,6 +94,9 @@ struct FlexibleFrame<Content: View>: View, Primitive {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
+        if let columns = Self.fixed(minWidth, maxWidth), let rows = Self.fixed(minHeight, maxHeight) {
+            return Size(columns: columns, rows: rows)
+        }
         let inner = ProposedViewSize(columns: Self.clamp(proposal.columns, minWidth, maxWidth),
                                      rows: Self.clamp(proposal.rows, minHeight, maxHeight))
         let size = node.contentSize(for: inner, in: tree)
@@ -143,43 +105,27 @@ struct FlexibleFrame<Content: View>: View, Primitive {
     }
 
     func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) {
-        let size = node.contentSize(for: ProposedViewSize(bounds.size), in: tree)
+        let inner = ProposedViewSize(columns: Self.fixed(minWidth, maxWidth) ?? bounds.size.columns,
+                                     rows: Self.fixed(minHeight, maxHeight) ?? bounds.size.rows)
+        let size = node.contentSize(for: inner, in: tree)
         let fitted = Size(columns: min(size.columns, bounds.size.columns), rows: min(size.rows, bounds.size.rows))
         node.placeContent(in: Rect(origin: alignment.origin(of: fitted, in: bounds), size: fitted), tree: tree)
     }
-
-    func drawsDifferently(from old: any View) -> Bool { false }
 }
 
 protocol LayoutPriorityValue { var priority: Double { get } }
 
-struct LayoutPriority<Content: View>: View, Primitive, LayoutPriorityValue {
+struct LayoutPriority<Content: View>: View, Modifier, LayoutPriorityValue {
     let priority: Double
     let content: Content
-
-    func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
-        node.contentSize(for: proposal, in: tree)
-    }
-
-    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) { node.placeContent(in: bounds, tree: tree) }
-    func drawsDifferently(from old: any View) -> Bool { false }
 }
 
-struct BackgroundColor<Content: View>: View, Primitive {
+struct BackgroundColor<Content: View>: View, Modifier {
     var isHitTestable: Bool { true }
     let color: Color
     let content: Content
 
-    func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
     func inherit(_ inherited: inout Inherited) { inherited.style.background = color }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
-        node.contentSize(for: proposal, in: tree)
-    }
-
-    func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) { node.placeContent(in: bounds, tree: tree) }
 
     func draw(_ node: Node, in region: Region) {
         region.fill(Rect(origin: .zero, size: region.size), style: region.style.background(color))
@@ -229,14 +175,11 @@ struct Decoration<Decorating: View, Content: View>: View, Primitive {
             tree.place(child, in: Rect(origin: alignment.origin(of: fitted, in: bounds), size: fitted))
         }
     }
-
-    func drawsDifferently(from old: any View) -> Bool { false }
 }
 
 // A container or modifier is Equatable when what it holds is, so a row that hasn't changed skips its subtree.
 extension Padding: @MainActor Equatable where Content: Equatable {}
-extension FixedFrame: @MainActor Equatable where Content: Equatable {}
-extension FlexibleFrame: @MainActor Equatable where Content: Equatable {}
+extension Frame: @MainActor Equatable where Content: Equatable {}
 extension LayoutPriority: @MainActor Equatable where Content: Equatable {}
 extension BackgroundColor: @MainActor Equatable where Content: Equatable {}
 extension Decoration: @MainActor Equatable where Decorating: Equatable, Content: Equatable {}

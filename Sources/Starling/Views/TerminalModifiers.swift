@@ -27,7 +27,7 @@ struct TerminalNotification: Hashable {
     let body: String
 }
 
-struct TerminalNotifying<Content: View>: View, TransparentModifier {
+struct TerminalNotifying<Content: View>: View, Modifier {
     let notification: TerminalNotification
     let content: Content
 
@@ -37,7 +37,7 @@ struct TerminalNotifying<Content: View>: View, TransparentModifier {
     }
 }
 
-struct TerminalTitle<Content: View>: View, TransparentModifier {
+struct TerminalTitle<Content: View>: View, Modifier {
     let title: String
     let content: Content
 
@@ -49,7 +49,7 @@ struct TerminalTitle<Content: View>: View, TransparentModifier {
     func unmount(_ node: Node, from tree: ViewTree) { tree.titles.release(by: node.id) }
 }
 
-struct TerminalProgress<Content: View>: View, TransparentModifier {
+struct TerminalProgress<Content: View>: View, Modifier {
     let isActive: Bool
     let content: Content
 

@@ -10,7 +10,7 @@ extension View {
     }
 }
 
-struct FadeIn<Content: View>: View, TransparentModifier {
+struct FadeIn<Content: View>: View, Modifier {
     /// When the fade starts, in seconds since 1970.
     let start: Double
     let content: Content

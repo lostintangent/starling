@@ -62,8 +62,6 @@ struct DrawerView<Base: View, Drawer: View>: View, Primitive, InputHandler {
         onDismiss?()
         return .handled
     }
-
-    func drawsDifferently(from old: any View) -> Bool { false }
 }
 
 /// Where a drawer is between closed, 0, and open, 1, and where it's going.

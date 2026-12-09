@@ -314,15 +314,8 @@ package final class ViewTree {
         // Layout's hot paths use loops rather than closures, since a closure formed on the main actor checks its
         // executor each time a standard library function calls it.
         for cached in node.sizes where cached.proposal == proposal { return cached.size }
-        let size: Size
-        if let primitive = node.primitive {
-            size = primitive.sizeThatFits(proposal, of: node, in: self)
-        } else if node.children.count == 1 {
-            size = self.size(of: node.children[0], for: proposal)
-        } else {
-            // A body of several views stacks them down the page.
-            size = node.contentSize(for: proposal, in: self)
-        }
+        // A body of several views stacks them down the page.
+        let size = node.primitive?.sizeThatFits(proposal, of: node, in: self) ?? node.contentSize(for: proposal, in: self)
         if node.sizes.count == 8 { node.sizes.removeFirst() }
         node.sizes.append((proposal, size))
         return size

@@ -122,6 +122,8 @@ public struct Text: View, Primitive, Equatable {
         }
     }
 
+    func drawsDifferently(from old: any View) -> Bool { (old as? Text) != self }
+
     /// The lines the text takes at a width, which a node keeps for the width it was last laid out at.
     private func layout(of node: Node, width: Int?, rows: Int?) -> [Line] {
         let key = TextLayout.Key(width: width, rows: rows, lineLimit: node.inherited.lineLimit,
