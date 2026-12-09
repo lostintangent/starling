@@ -151,7 +151,7 @@ public struct Text: View, Primitive, Equatable {
         var run: Int
     }
 
-    private static func lines(of runs: [Run], key: TextLayout.Key) -> [Line] {
+    static func lines(of runs: [Run], key: TextLayout.Key) -> [Line] {
         let string = runs.map(\.string).joined()
         var bounds: [String.Index] = []
         var index = string.startIndex

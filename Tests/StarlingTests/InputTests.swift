@@ -47,6 +47,17 @@ private final class Screen {
         #expect(host.screen == "list\nMessage")
     }
 
+    @Test func aLongPromptWrapsAsTextWould() {
+        let host = TestHost(size: Size(columns: 12, rows: 4)) {
+            VStack(alignment: .leading) {
+                TextEditor(EditableText(), prompt: Text("Reply to \(Text("Lead").bold()) or mention"))
+                Text("bottom")
+            }
+        }
+        #expect(host.screen == "Reply to\nLead or\nmention\nbottom")
+        #expect(host.terminal.style(at: Point(column: 0, row: 1)).attributes.contains(.bold))
+    }
+
     @Test func theCursorIsABlinkingBarThatHoldsStillUnderReducedMotion() {
         let host = composer(Screen())
         #expect(host.screen.contains("Message"))

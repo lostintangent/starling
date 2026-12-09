@@ -66,14 +66,17 @@ public struct TextEditor: View, Primitive, InputHandler {
         let state = node.cache as? EditorState ?? EditorState()
         state.text = text.text
         state.cursor = text.cursor
+        state.prompt = prompt
         node.cache = state
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
         guard let state = node.cache as? EditorState else { return .zero }
-        let width = proposal.columns ?? max(1, state.text.split(separator: "\n", omittingEmptySubsequences: false)
+        let shown = state.text.isEmpty ? prompt?.string ?? "" : state.text
+        let width = proposal.columns ?? max(1, shown.split(separator: "\n", omittingEmptySubsequences: false)
             .map { ColumnWidth.of($0) }.max() ?? 0) + 1
-        let rows = state.layout(width: width).rows
+        // An empty editor is as tall as its prompt, which wraps as its text would.
+        let rows = state.text.isEmpty ? max(1, state.promptLines(width: width).count) : state.layout(width: width).rows
         return Size(columns: width, rows: min(rows, proposal.rows ?? rows))
     }
 
@@ -85,9 +88,12 @@ public struct TextEditor: View, Primitive, InputHandler {
         if layout.cursor.row >= state.scroll + region.size.rows { state.scroll = layout.cursor.row - region.size.rows + 1 }
         state.scroll = max(0, min(state.scroll, layout.rows - region.size.rows))
         if state.text.isEmpty, let prompt {
-            var column = 0
-            for run in prompt.runs {
-                column = region.draw(run.string, at: Point(column: column, row: 0), style: run.emphasis.applied(to: region.style))
+            for (row, line) in state.promptLines(width: region.size.columns).enumerated() where row < region.size.rows {
+                var column = 0
+                for piece in line.pieces {
+                    column = region.draw(piece.text, at: Point(column: column, row: row),
+                                         style: prompt.runs[piece.run].emphasis.applied(to: region.style))
+                }
             }
         } else {
             for (row, line) in layout.lines.enumerated() where row >= state.scroll && row - state.scroll < region.size.rows {
@@ -188,20 +194,32 @@ public struct TextEditor: View, Primitive, InputHandler {
     }
 }
 
-/// What an editor holds between frames: the text it last read, its cursor, its lines at its width, and how far it's
-/// scrolled.
+/// What an editor holds between frames: the text it last read, its cursor and prompt, their lines at its width, and
+/// how far it's scrolled.
 @MainActor
 final class EditorState {
     var text = ""
     var cursor = 0
+    var prompt: Text?
     var scroll = 0
     private var cached: (width: Int, text: String, cursor: Int, layout: EditorLayout)?
+    private var cachedPrompt: (width: Int, prompt: Text, lines: [Text.Line])?
 
     func layout(width: Int) -> EditorLayout {
         if let cached, cached.width == width, cached.text == text, cached.cursor == cursor { return cached.layout }
         let layout = EditorLayout(text: text, cursor: cursor, width: width)
         cached = (width, text, cursor, layout)
         return layout
+    }
+
+    /// The prompt's lines, wrapped where the text would wrap at `width`.
+    func promptLines(width: Int) -> [Text.Line] {
+        guard let prompt else { return [] }
+        if let cachedPrompt, cachedPrompt.width == width, cachedPrompt.prompt == prompt { return cachedPrompt.lines }
+        let key = TextLayout.Key(width: max(1, width - 1), rows: nil, lineLimit: nil, truncationMode: .tail)
+        let lines = Text.lines(of: prompt.runs, key: key)
+        cachedPrompt = (width, prompt, lines)
+        return lines
     }
 }
 
