@@ -96,6 +96,9 @@ import Testing
             name: "iTerm2 3.7.9",
             foreground: .rgb(220, 220, 220), background: .rgb(21, 25, 30), colorScheme: .dark,
             cellPixels: Size(columns: 7, rows: 17)))
+        // Before 3.7, iTerm2 reads OSC 9;4 as a notification to post.
+        let older = capabilities("\u{1b}[?62c", ["TERM_PROGRAM": "iTerm.app", "TERM_PROGRAM_VERSION": "3.5.4"])
+        #expect(!older.progressReports && older.notifications == .osc9)
     }
 
     @Test func wezTerm() {
@@ -113,10 +116,11 @@ import Testing
     }
 
     @Test func thrush() {
-        // Thrush, in Mutation and Toy Box's own terminals, names itself only through XTVERSION, as its lead described.
-        let found = capabilities("\u{1b}[?2026;2$y\u{1b}_Gi=31;OK\u{1b}\\\u{1b}_Gi=32,e=T,U=1;OK\u{1b}\\"
-                                    + "\u{1b}P>|Thrush\u{1b}\\\u{1b}[?62;22c", ["TERM": "xterm-256color"])
-        #expect(found.kittyGraphics && found.progressReports && found.notifications == .osc777)
+        // Thrush, in Mutation and Toy Box's own terminals, names itself only through XTVERSION, with no version, as
+        // its main branch answers. It shows progress and posts notifications, and answers no graphics query yet.
+        let found = capabilities("\u{1b}[?2026;2$y\u{1b}P>|Thrush\u{1b}\\\u{1b}[?62;22c", ["TERM": "xterm-256color"])
+        #expect(found == Capabilities(synchronizedOutput: true, progressReports: true, notifications: .osc777,
+                                      colorDepth: .palette, name: "Thrush"))
     }
 
     @Test func aFeatureReplyDecidesWhetherATerminalDrawsPlaceholders() {

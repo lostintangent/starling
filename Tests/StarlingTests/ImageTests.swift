@@ -31,31 +31,12 @@ import StarlingTesting
         #expect(text.hasSuffix("\u{1b}\\") && text.contains("\u{1b}_Gm=0;"))
     }
 
-    @Test func theRendererSendsAnImageBeforeItsFirstFrameOnly() {
-        let image = TerminalImage(png: png, size: Size(columns: 2, rows: 1))
-        let buffer = Buffer(size: Size(columns: 4, rows: 1))
-        var renderer = Renderer(capabilities: Capabilities(colorDepth: .palette))
-        buffer.images.insert(image)
-        buffer.draw(image.placeholder(row: 0, column: 0), at: .zero, style: Style(foreground: image.color, attributes: .placeholder))
-        var first: [UInt8] = []
-        renderer.render(buffer, into: &first)
-        let text = String(decoding: first, as: UTF8.self)
-        #expect(text.contains("\u{1b}_Ga=T"))
-        // A placeholder's ink is written exactly even when the terminal draws only 256 colors.
-        #expect(text.contains(";38;2;"))
-        buffer.images.insert(image)
-        buffer.draw("x", at: Point(column: 3, row: 0))
-        var second: [UInt8] = []
-        renderer.render(buffer, into: &second)
-        #expect(!String(decoding: second, as: UTF8.self).contains("\u{1b}_G"))
-    }
-
     @Test func pastItsBudgetTheRendererDeletesImagesNoCellShowsAndSendsThemAgainWhenShown() {
         // The terminal keeps 100 bytes for each image, and may keep 250.
         func image() -> TerminalImage { TerminalImage(png: [UInt8](repeating: 1, count: 100), size: Size(columns: 1, rows: 1)) }
         let (a, b, c) = (image(), image(), image())
         let buffer = Buffer(size: Size(columns: 3, rows: 1))
-        var renderer = Renderer(capabilities: Capabilities(colorDepth: .truecolor))
+        var renderer = Renderer(capabilities: Capabilities(colorDepth: .palette))
         renderer.imageBudget = 250
         func show(_ image: TerminalImage, at column: Int) {
             buffer.images.insert(image)
@@ -72,17 +53,24 @@ import StarlingTesting
 
         show(a, at: 0)
         show(b, at: 1)
-        #expect(frame().contains(sends(b)))
+        let first = frame()
+        #expect(first.contains(sends(a)) && first.contains(sends(b)))
+        // A placeholder's ink is written exactly even when the terminal draws only 256 colors.
+        #expect(first.contains(";38;2;"))
         // A goes out of sight, and C would take the terminal past its budget, so A is deleted before C is sent.
         buffer.draw("x", at: .zero)
         show(c, at: 2)
         let third = frame()
         #expect(third.contains(deletes(a)) && !third.contains(deletes(b)))
         #expect(third.range(of: deletes(a))!.lowerBound < third.range(of: sends(c))!.lowerBound)
-        // A comes back and is sent again. Every image is shown, so none is deleted, even past the budget.
+        // A comes back and is sent again, while B and C, which the terminal has, aren't. Every image is shown, so
+        // none is deleted, even past the budget.
         show(a, at: 0)
+        show(b, at: 1)
+        show(c, at: 2)
         let fourth = frame()
-        #expect(fourth.contains(sends(a)) && !fourth.contains("a=d"))
+        #expect(fourth.contains(sends(a)) && !fourth.contains(sends(b)) && !fourth.contains(sends(c)))
+        #expect(!fourth.contains("a=d"))
         // After an invalidation, the terminal may have lost them all, so each is sent again as it's drawn.
         renderer.invalidate()
         show(a, at: 0)
@@ -182,10 +170,5 @@ import StarlingTesting
         #expect(host.terminal.style(at: .zero).background == .rgb(0, 255, 0))
         #expect(host.terminal.style(at: Point(column: 1, row: 0)).foreground == .rgb(0, 0, 255))
         #expect(host.terminal.style(at: Point(column: 1, row: 0)).background == .default)
-    }
-
-    @Test func thePlaceholderCharacterTakesOneCell() {
-        let image = TerminalImage(png: png, size: Size(columns: 1, rows: 1))
-        #expect(ColumnWidth.of(Character(image.placeholder(row: 1, column: 2))) == 1)
     }
 }

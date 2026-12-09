@@ -46,19 +46,71 @@ struct ScreenView: View {
     }
 }
 
-/// A transcript of 5,000 wrapped messages in a list, as toy scrolls a busy channel.
-struct TranscriptView: View {
+/// A channel of 5,000 messages, placed as toy places TranscriptKit's rows: the model keeps where each row starts
+/// from the heights the viewport measures, and gives the viewport only the rows that show.
+@MainActor
+@Observable
+final class Transcript {
+    struct Row: Hashable { let id: Int; let top: Int }
+
     let messages: [String]
-    let position: ScrollPosition
+    /// The content row at the viewport's top.
+    var offset = 0
+    let height = 60
+    /// Each row's height, two lines until the viewport measures it.
+    private var heights: [Int]
+    private var tops: [Int] = []
+
+    init(messages: [String]) {
+        self.messages = messages
+        heights = Array(repeating: 2, count: messages.count)
+        restack()
+    }
+
+    var end: Int { tops.last! + heights.last! - height }
+
+    var visible: [Row] {
+        // The first row that ends below the top, found by halving.
+        var low = 0, high = messages.count
+        while low < high {
+            let middle = (low + high) / 2
+            if tops[middle] + heights[middle] <= offset { low = middle + 1 } else { high = middle }
+        }
+        var rows: [Row] = []
+        var index = low
+        while index < messages.count, tops[index] < offset + height {
+            rows.append(Row(id: index, top: tops[index]))
+            index += 1
+        }
+        return rows
+    }
+
+    func measured(_ id: Int, height: Int) {
+        guard heights[id] != height else { return }
+        heights[id] = height
+        restack()
+    }
+
+    private func restack() {
+        var top = 0
+        tops = heights.map { height in
+            defer { top += height }
+            return top
+        }
+    }
+}
+
+struct TranscriptView: View {
+    let transcript: Transcript
 
     var body: some View {
-        List(messages.indices, id: \.self) { index in
+        Viewport(transcript.visible, id: \.id, top: \.top, offset: transcript.offset,
+                 onMeasure: { transcript.measured($0, height: $1) }) { row in
             VStack(alignment: .leading) {
                 Text("\(Text("Ada").bold()) → \(Text("Lead").foregroundStyle(.rgb(140, 140, 150))) · 2:41 PM")
-                Text(messages[index])
+                Text(transcript.messages[row.id])
             }
             .padding(.leading, 4)
         }
-        .scrollPosition(position)
     }
 }

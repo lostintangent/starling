@@ -136,27 +136,27 @@ let tree = ViewTree(size: size, environment: EnvironmentValues(), content: Scree
 var viewRenderer = Renderer(capabilities: terminal)
 var time = Duration.zero
 measurements.append(measure("Lay out and draw a 200×60 screen of views whole") {
-    tree.resize(to: Size(columns: 199, rows: 60))
-    tree.resize(to: size)
+    // Each sample resizes by a column, which lays out and draws every view.
+    tree.resize(to: Size(columns: tree.buffer.size.columns == 200 ? 199 : 200, rows: 60))
     tree.update()
     output.removeAll(keepingCapacity: true)
     viewRenderer.render(tree.buffer, into: &output)
 })
-// Scrolling a channel: a list of 5,000 messages moves a line, and only the rows that come into view are built.
-let transcriptPosition = ScrollPosition(edge: .bottom)
-let messages = (0..<5000).map { Frame.lines[$0 % Frame.lines.count] }
-let transcript = ViewTree(size: size, environment: EnvironmentValues(),
-                          content: TranscriptView(messages: messages, position: transcriptPosition))
-transcript.environment.reduceMotion = true
+// Scrolling a channel: a viewport over 5,000 messages moves a line, and only the rows that come into view are built.
+let channel = Transcript(messages: (0..<5000).map { Frame.lines[$0 % Frame.lines.count] })
+let transcript = ViewTree(size: size, environment: EnvironmentValues(), content: TranscriptView(transcript: channel))
+transcript.update()
+channel.offset = channel.end
 transcript.update()
 var transcriptRenderer = Renderer(capabilities: terminal)
 var direction = -1
 measurements.append(measure("Scroll a 5,000-message transcript by a line", bar: 4) {
-    if transcriptPosition.isAtEnd { direction = -1 } else if transcriptPosition.id == AnyHashable(0) { direction = 1 }
-    transcriptPosition.scroll(by: direction)
+    if channel.offset >= channel.end { direction = -1 } else if channel.offset <= 0 { direction = 1 }
+    channel.offset += direction
     transcript.update()
     output.removeAll(keepingCapacity: true)
     transcriptRenderer.render(transcript.buffer, into: &output)
+    precondition(!output.isEmpty)
 })
 measurements.append(measure("Evaluate every view on a 200×60 screen again") {
     screen.offset += 1

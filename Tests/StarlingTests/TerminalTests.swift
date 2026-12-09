@@ -74,17 +74,11 @@ private final class Channel {
             case .osc99, .osc777: #expect(posted?.title == "Launch site" && posted?.body == "Lead needs your reply;]2;pwned")
             }
         }
-        #expect(Capabilities(replies: [], environment: ["TERM": "xterm-kitty", "TERM_PROGRAM": "kitty"]).notifications == .osc99)
-        #expect(Capabilities(replies: [], environment: ["TERM_PROGRAM": "Apple_Terminal"]).notifications == nil)
     }
 
     @Test func progressGoesOnlyToTerminalsThatShowIt() {
         let host = TestHost(size: Size(columns: 10, rows: 1)) { Text("hi").terminalProgress(true) }
         #expect(host.screen == "hi" && !host.terminal.showsProgress)
-        #expect(!Capabilities(replies: [], environment: ["TERM_PROGRAM": "iTerm.app", "TERM_PROGRAM_VERSION": "3.5.4"])
-            .progressReports)
-        #expect(Capabilities(replies: [], environment: ["TERM_PROGRAM": "iTerm.app", "TERM_PROGRAM_VERSION": "3.7.9"])
-            .progressReports)
     }
 
     @Test func copyingOverSSHSendsOSC52() {

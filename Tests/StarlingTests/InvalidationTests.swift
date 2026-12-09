@@ -10,6 +10,20 @@ private final class Roster {
     var names = ["Ada", "Iris", "Moss"]
     var status = "idle"
     var evaluations = 0
+    /// How many times a row was evaluated, which no view reads.
+    @ObservationIgnored var rowEvaluations = 0
+}
+
+private struct NameRow: View, @MainActor Equatable {
+    let name: String
+    let roster: Roster
+
+    var body: some View {
+        roster.rowEvaluations += 1
+        return Text(name)
+    }
+
+    static func == (lhs: NameRow, rhs: NameRow) -> Bool { lhs.name == rhs.name }
 }
 
 @MainActor
@@ -97,14 +111,17 @@ private struct StatusLine: View {
         #expect(roster.evaluations == evaluations)
     }
 
-    @Test func rowsComeAndGoByTheirIDs() {
+    @Test func rowsKeepTheirViewsByIDAsTheyMove() {
         let roster = Roster()
         let host = TestHost(size: Size(columns: 30, rows: 5)) {
-            VStack(alignment: .leading) { ForEach(roster.names, id: \.self) { Text($0) } }
+            VStack(alignment: .leading) { ForEach(roster.names, id: \.self) { NameRow(name: $0, roster: roster) } }
         }
-        _ = host.screen
-        roster.names = ["Iris", "Pixel", "Ada"]
-        #expect(host.screen == "Iris\nPixel\nAda")
+        #expect(host.screen == "Ada\nIris\nMoss")
+        let evaluations = roster.rowEvaluations
+        // Each row moves with its name, so only the new one is evaluated.
+        roster.names = ["Pixel", "Moss", "Ada", "Iris"]
+        #expect(host.screen == "Pixel\nMoss\nAda\nIris")
+        #expect(roster.rowEvaluations == evaluations + 1)
         roster.names = []
         #expect(host.screen == "")
     }
