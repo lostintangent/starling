@@ -244,6 +244,10 @@ extension ForEach: ViewList {
     }
 }
 
+extension Identified: ViewList {
+    func elements(at path: [IdentityPart]) -> [ChildView] { [ChildView(identity: path + [.id(id)], view: content)] }
+}
+
 /// Whether two views are equal values of one `Equatable` type.
 func areEqual(_ lhs: any View, _ rhs: any View) -> Bool {
     guard let lhs = lhs as? any Equatable else { return false }

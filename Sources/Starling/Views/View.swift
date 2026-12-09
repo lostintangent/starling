@@ -116,3 +116,19 @@ extension ForEach where Data == Range<Int>, ID == Int {
         self.init(data, id: \.self, content: content)
     }
 }
+
+extension View {
+    /// Gives the view an identity of its own, so a new id makes a new view with fresh state, rather than changing
+    /// this one.
+    public func id<ID: Hashable>(_ id: ID) -> some View { Identified(id: AnyHashable(id), content: self) }
+}
+
+/// A view with an identity of its own, from `.id`.
+struct Identified<Content: View>: View {
+    let id: AnyHashable
+    let content: Content
+
+    var body: Never { fatalError() }
+}
+
+extension Identified: @MainActor Equatable where Content: Equatable {}

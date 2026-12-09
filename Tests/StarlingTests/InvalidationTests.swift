@@ -136,6 +136,30 @@ private struct StatusLine: View {
         #expect(await next.next() == "cancelled")
     }
 
+    @Test(.timeLimit(.minutes(1))) func aNewIDGivesAViewAFreshNodeAndTheOldOneGoes() async {
+        let roster = Roster()
+        let (events, record) = AsyncStream.makeStream(of: String.self)
+        let host = TestHost(size: Size(columns: 20, rows: 1)) {
+            let name = roster.names[0]
+            Text("\(name) \(roster.status)").task {
+                record.yield("\(name) started")
+                try? await Task.sleep(for: .seconds(3600))
+                record.yield("\(name) \(Task.isCancelled ? "cancelled" : "finished")")
+            }
+            .id(name)
+        }
+        #expect(host.screen == "Ada idle")
+        var next = events.makeAsyncIterator()
+        #expect(await next.next() == "Ada started")
+        // The same id keeps its node, so its task carries on.
+        roster.status = "working"
+        #expect(host.screen == "Ada working")
+        roster.names[0] = "Iris"
+        #expect(host.screen == "Iris working")
+        let first = await next.next(), second = await next.next()
+        #expect([first, second].compactMap(\.self).sorted() == ["Ada cancelled", "Iris started"])
+    }
+
     @Test func nothingChangedWritesNothing() {
         let roster = Roster()
         let host = TestHost(size: Size(columns: 30, rows: 5)) { StatusLine(roster: roster) }
