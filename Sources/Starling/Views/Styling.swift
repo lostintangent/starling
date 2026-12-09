@@ -20,12 +20,19 @@ extension View {
 
     /// How many lines the text inside may take, where nil is as many as it needs. One line doesn't wrap.
     public func lineLimit(_ limit: Int?) -> some View {
-        TextSettings(lineLimit: .some(limit), truncationMode: nil, content: self)
+        TextSettings(lineLimit: .some(limit), minimumLines: 0, truncationMode: nil, content: self)
+    }
+
+    /// The lines the text inside takes: as many as it needs from the range's lower bound to its upper, where a text
+    /// editor scrolls, as a composer grows from one line to six.
+    public func lineLimit(_ limit: ClosedRange<Int>) -> some View {
+        TextSettings(lineLimit: .some(limit.upperBound), minimumLines: limit.lowerBound, truncationMode: nil,
+                     content: self)
     }
 
     /// Where text inside that doesn't fit is cut.
     public func truncationMode(_ mode: Text.TruncationMode) -> some View {
-        TextSettings(lineLimit: nil, truncationMode: mode, content: self)
+        TextSettings(lineLimit: nil, minimumLines: nil, truncationMode: mode, content: self)
     }
 
     /// Mixes everything the view draws toward the terminal's background, keeping `opacity` of its own colors.
@@ -44,11 +51,13 @@ struct Styled<Content: View>: View, Modifier {
 
 struct TextSettings<Content: View>: View, Modifier {
     let lineLimit: Int??
+    let minimumLines: Int?
     let truncationMode: Text.TruncationMode?
     let content: Content
 
     func inherit(_ inherited: inout Inherited) {
         if let lineLimit { inherited.lineLimit = lineLimit }
+        if let minimumLines { inherited.minimumLines = minimumLines }
         if let truncationMode { inherited.truncationMode = truncationMode }
     }
 }

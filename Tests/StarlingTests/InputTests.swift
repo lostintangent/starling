@@ -63,6 +63,19 @@ private final class Screen {
         #expect(host.press(Key("n")) && screen.taps == 1)
     }
 
+    @Test func anEditorGrowsWithinItsLineLimitThenScrolls() {
+        let screen = Screen()
+        let host = TestHost(size: Size(columns: 10, rows: 6)) {
+            VStack(alignment: .leading) {
+                TextEditor(text: Bindable(screen).draft).lineLimit(2...3).focused(screen.focus, equals: .composer)
+                Text("end")
+            }
+        }
+        #expect(host.screen == "\n\nend")
+        host.type("one two three four five six")
+        #expect(host.screen == "three\nfour five\nsix\nend")
+    }
+
     @Test func aLongPromptWrapsAsTextWould() {
         let screen = Screen()
         let host = TestHost(size: Size(columns: 12, rows: 4)) {

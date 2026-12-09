@@ -32,8 +32,9 @@ public struct TextEditor: View, Primitive, InputHandler {
         let shown = state.text.isEmpty ? prompt?.string ?? "" : state.text
         let width = proposal.columns ?? max(1, shown.split(separator: "\n", omittingEmptySubsequences: false)
             .map { ColumnWidth.of($0) }.max() ?? 0) + 1
-        // An empty editor is as tall as its prompt, which wraps as its text would.
-        let rows = state.text.isEmpty ? max(1, state.promptLines(width: width).count) : state.layout(width: width).rows
+        // An empty editor is as tall as its prompt, which wraps as its text would, within the lines it may take.
+        let lines = state.text.isEmpty ? max(1, state.promptLines(width: width).count) : state.layout(width: width).rows
+        let rows = min(max(lines, node.inherited.minimumLines), node.inherited.lineLimit ?? .max)
         return Size(columns: width, rows: min(rows, proposal.rows ?? rows))
     }
 

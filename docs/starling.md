@@ -49,7 +49,7 @@ A view is a value: `Text`, an `HStack`, or a struct whose `body` makes others. S
 
 **The environment** holds what Starling knows about where the views run: the terminal's colors and light or dark, focus, reduced motion, the size, the capabilities and a cell's pixels, and the actions `quit`, `copy` and `runInTerminal`, each a closure the view calls. `@Environment` reads it in a `body`, tracked like anything else, and a value read later, as an action in a key's handler is, comes from the tree the view was made in. `.onChange(of:initial:_:)` runs an action when a value a view was given changes, once the frame that saw it is up to date, so what it changes draws next.
 
-The views that show something are `Text`, styled runs where a modifier on the whole fills in only what a piece hasn't set, `Table`, rows of text in light lines, `TextEditor`, a field that edits the app's own text through a `Binding`, as a terminal person expects, `List`, which builds only the rows in view and springs to where it's scrolled, `Viewport`, which places rows that an app's own model positions, `Canvas` for drawing by hand, `Image`, `ProgressView` and `Count`.
+The views that show something are `Text`, styled runs where a modifier on the whole fills in only what a piece hasn't set, `Table`, rows of text in light lines, `TextEditor`, a field that edits the app's own text through a `Binding`, as a terminal person expects, and grows within `.lineLimit(1...6)` before it scrolls, `List`, which builds only the rows in view and springs to where it's scrolled, `Viewport`, which places rows that an app's own model positions, `Canvas` for drawing by hand, `Image`, `ProgressView` and `Count`.
 
 ## Frames
 

@@ -73,6 +73,8 @@ struct Inherited: Equatable {
     /// The style text draws in, before its own styles apply.
     var style = Style.plain
     var lineLimit: Int?
+    /// The lines text takes at least, blank where it needs fewer.
+    var minimumLines = 0
     var truncationMode = Text.TruncationMode.tail
     /// The axis of the stack a node is in, which a spacer and a divider follow.
     var axis: Axis?
@@ -91,7 +93,8 @@ struct Inherited: Equatable {
     var hasFocus = false
 
     static func == (lhs: Inherited, rhs: Inherited) -> Bool {
-        lhs.style == rhs.style && lhs.lineLimit == rhs.lineLimit && lhs.truncationMode == rhs.truncationMode
+        lhs.style == rhs.style && lhs.lineLimit == rhs.lineLimit && lhs.minimumLines == rhs.minimumLines
+            && lhs.truncationMode == rhs.truncationMode
             && lhs.axis == rhs.axis && lhs.scrollPosition === rhs.scrollPosition && lhs.opacity == rhs.opacity
             && lhs.imageOpacity == rhs.imageOpacity && lhs.flash == rhs.flash && lhs.shimmer == rhs.shimmer && lhs.isInert == rhs.isInert && lhs.hasFocus == rhs.hasFocus
     }

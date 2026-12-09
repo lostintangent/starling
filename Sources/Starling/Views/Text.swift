@@ -100,7 +100,7 @@ public struct Text: View, Primitive, Equatable {
         var width = 0
         for line in lines { width = max(width, line.width) }
         if let columns = proposal.columns { width = min(width, columns) }
-        return Size(columns: width, rows: lines.count)
+        return Size(columns: width, rows: max(lines.count, node.inherited.minimumLines))
     }
 
     func draw(_ node: Node, in region: Region) {
