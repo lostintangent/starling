@@ -23,11 +23,15 @@ public final class EnvironmentValues {
     public package(set) var suspend = Action {}
     /// Copies text to the clipboard of the person at the terminal, on their own Mac or over SSH.
     public package(set) var copy = CopyAction { _ in }
+    /// Hands the terminal to a program, such as an editor, until it exits, then draws every view again.
+    public package(set) var runInTerminal = RunInTerminalAction { _ in nil }
 
     package init() {}
 
     /// The environment of the views being evaluated.
     static var current = EnvironmentValues()
+    /// Whether a view's `body` is being evaluated, when `current` is its tree's.
+    static var isEvaluating = false
 
     /// Something the environment can do when called, such as quitting.
     public struct Action {
@@ -54,15 +58,36 @@ public struct CopyAction {
     public func callAsFunction(_ text: String) { perform(text) }
 }
 
-/// A value from the environment, read while a view's `body` runs.
-@propertyWrapper
-public struct Environment<Value> {
-    let keyPath: KeyPath<EnvironmentValues, Value>
+/// Hands the terminal to a program until it exits, and returns its exit status, or nil when it couldn't start:
+/// `await runInTerminal(["sh", "-c", "exec $EDITOR \"$1\"", "sh", path])`.
+public struct RunInTerminalAction {
+    let perform: @MainActor ([String]) async -> Int32?
 
-    public init(_ keyPath: KeyPath<EnvironmentValues, Value>) {
-        self.keyPath = keyPath
+    package init(_ perform: @escaping @MainActor ([String]) async -> Int32?) {
+        self.perform = perform
     }
 
     @MainActor
-    public var wrappedValue: Value { EnvironmentValues.current[keyPath: keyPath] }
+    public func callAsFunction(_ arguments: [String]) async -> Int32? { await perform(arguments) }
+}
+
+/// A value from the environment of the tree a view is in, read while its `body` runs, or later, as a key's handler
+/// calls an action such as `quit`.
+@propertyWrapper
+public struct Environment<Value> {
+    let keyPath: KeyPath<EnvironmentValues, Value>
+    /// The environment the view was made in, which a read outside a `body` uses, since by then another tree, as
+    /// another test's, may be evaluating.
+    let madeIn: EnvironmentValues
+
+    @MainActor
+    public init(_ keyPath: KeyPath<EnvironmentValues, Value>) {
+        self.keyPath = keyPath
+        madeIn = EnvironmentValues.current
+    }
+
+    @MainActor
+    public var wrappedValue: Value {
+        (EnvironmentValues.isEvaluating ? EnvironmentValues.current : madeIn)[keyPath: keyPath]
+    }
 }

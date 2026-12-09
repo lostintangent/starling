@@ -18,6 +18,8 @@ public final class Terminal: Sendable {
 
     private let reader: Reader
     private let output: Int32
+    /// The terminal device's path, for a program the terminal is handed to.
+    private let path: String
     private let environment: [String: String]
 
     /// The terminal's size in cells.
@@ -48,15 +50,68 @@ public final class Terminal: Sendable {
         let modes = enterModes(for: capabilities)
         writeAll(modes, to: output)
         reader.start(reentering: enterScreen + modes, capabilities: capabilities, environment: environment)
-        return Terminal(capabilities: capabilities, reader: reader, output: output, environment: environment)
+        return Terminal(capabilities: capabilities, reader: reader, output: output, path: path,
+                        environment: environment)
     }
 
-    private init(capabilities: Capabilities, reader: Reader, output: Int32, environment: [String: String]) {
+    private init(capabilities: Capabilities, reader: Reader, output: Int32, path: String,
+                 environment: [String: String]) {
         self.capabilities = capabilities
         self.reader = reader
         self.output = output
+        self.path = path
         self.environment = environment
         events = reader.events
+    }
+
+    /// Hands the terminal to a program, such as an editor, and takes it back once the program exits. Until then the
+    /// app's modes and raw mode are gone, the program has the keys, and ⌃C and ⌃\ reach only the program, as a shell
+    /// does it. Then `events` delivers `.resume`, so every view draws again. It returns the program's exit status, or
+    /// nil when the program couldn't start.
+    public func run(_ arguments: [String]) async -> Int32? {
+        guard !arguments.isEmpty else { return nil }
+        reader.pause()
+        RawMode.restore()
+        Signals.ignoreInterrupts(true)
+        let path = path
+        let status = await withCheckedContinuation { (done: CheckedContinuation<Int32?, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                done.resume(returning: Self.spawn(arguments, on: path))
+            }
+        }
+        Signals.ignoreInterrupts(false)
+        reader.resume()
+        return status
+    }
+
+    /// Runs a program with the terminal at `path` as its input and output, with every signal as it would be from a
+    /// shell, and waits for it to exit.
+    private static func spawn(_ arguments: [String], on path: String) -> Int32? {
+        var actions = posix_spawn_file_actions_t(bitPattern: 0)
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, path, O_RDWR, 0)
+        posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDOUT_FILENO)
+        posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDERR_FILENO)
+        var attributes = posix_spawnattr_t(bitPattern: 0)
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        var none = sigset_t(), all = sigset_t()
+        sigemptyset(&none)
+        sigfillset(&all)
+        posix_spawnattr_setsigmask(&attributes, &none)
+        posix_spawnattr_setsigdefault(&attributes, &all)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF))
+        let argv = arguments.map { strdup($0) } + [nil]
+        defer { for pointer in argv { free(pointer) } }
+        var process: pid_t = 0
+        guard posix_spawnp(&process, arguments[0], &actions, &attributes, argv, environ) == 0 else { return nil }
+        var status: Int32 = 0
+        while waitpid(process, &status, 0) < 0, errno == EINTR {}
+        // A program that exits on its own gives its exit code, and one a signal ends gives 128 and the signal, as a
+        // shell reports it.
+        let signal = status & 0x7f
+        return signal == 0 ? (status >> 8) & 0xff : 128 + signal
     }
 
     /// Copies `text` to the clipboard of the person at the terminal, on their own Mac or over SSH, without waiting.
@@ -168,6 +223,9 @@ private final class Reader: @unchecked Sendable {
     private var probed: ProbeResult = ([], nil)
     private var isProbing = true
     private var probeWaiter: CheckedContinuation<ProbeResult, Never>?
+    /// Whether the terminal is handed to another program, which reads its keys and handles its stops.
+    private var isPaused = false
+    private let readSource: any DispatchSourceRead
     /// Inside tmux, the capabilities to describe the terminal tmux draws for with, and the environment to find tmux
     /// with. Asking tmux takes a while, so it happens on a queue of its own, where `tmuxClient` is touched.
     private var tmux: (capabilities: Capabilities, environment: [String: String])?
@@ -182,10 +240,29 @@ private final class Reader: @unchecked Sendable {
         sizeLock = Mutex(measured?.cells ?? Size(columns: 80, rows: 24))
         pixelLock.withLock { $0 = measured?.cellPixels }
         (events, continuation) = AsyncStream.makeStream(of: Event.self)
-        let read = DispatchSource.makeReadSource(fileDescriptor: input, queue: queue)
-        read.setEventHandler { [unowned self] in readAvailable() }
-        read.resume()
-        sources.append(read)
+        readSource = DispatchSource.makeReadSource(fileDescriptor: input, queue: queue)
+        readSource.setEventHandler { [unowned self] in readAvailable() }
+        readSource.resume()
+        sources.append(readSource)
+    }
+
+    /// Stops reading the terminal while another program has it.
+    func pause() {
+        queue.sync {
+            guard !isPaused else { return }
+            isPaused = true
+            readSource.suspend()
+        }
+    }
+
+    /// Takes the terminal over again after another program had it, and asks the app to draw it all.
+    func resume() {
+        queue.sync {
+            guard isPaused else { return }
+            isPaused = false
+            readSource.resume()
+            continued()
+        }
     }
 
     var size: Size { sizeLock.withLock { $0 } }
@@ -331,6 +408,8 @@ private final class Reader: @unchecked Sendable {
     }
 
     private func continued() {
+        // While another program has the terminal, it takes the terminal back itself after a stop.
+        guard !isPaused else { return }
         RawMode.reenter()
         writeAll(reentering, to: output)
         resized()

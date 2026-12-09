@@ -41,8 +41,9 @@ public struct Renderer {
     var imageBudget = 32 << 20
     /// The frames that drew an image, which order the stored images by when one last drew them.
     private var frames = 0
-    /// The shape the terminal last drew its cursor in.
+    /// The shape the terminal last drew its cursor in, and whether it blinks.
     private var shape: Cursor.Shape?
+    private var blinks: Bool?
     /// The title the terminal shows, or nil for its own, and whether it shows progress.
     private var title: String?
     private var showsProgress = false
@@ -86,6 +87,7 @@ public struct Renderer {
             output.append("\u{1b}[0m\u{1b}[2J\u{1b}[?25l")
             cursor = nil
             shape = nil
+            blinks = nil
             pen = 0
             if link != nil { output.append("\u{1b}]8;;\u{1b}\\") }
             link = nil
@@ -590,17 +592,18 @@ public struct Renderer {
         guard target != cursor || position != target.position else { return }
         if output.count == start { beginFrame(&output) }
         moveCursor(to: target.position, into: &output)
-        if shape != target.shape {
-            // DECSCUSR's steady shapes.
+        if shape != target.shape || blinks != target.blinks {
+            // DECSCUSR's shapes, where each blinking one is one less than the steady.
             let code = switch target.shape {
             case .block: 2
             case .underline: 4
             case .bar: 6
             }
             output.append("\u{1b}[")
-            output.append(decimal: code)
+            output.append(decimal: target.blinks ? code - 1 : code)
             output.append(" q")
             shape = target.shape
+            blinks = target.blinks
         }
         if cursor == nil { output.append("\u{1b}[?25h") }
         cursor = target

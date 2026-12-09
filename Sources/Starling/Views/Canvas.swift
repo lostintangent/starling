@@ -31,6 +31,8 @@ public struct Region {
     let paper: (UInt8, UInt8, UInt8)
     /// The node drawing, which owns the cursor it places.
     let node: Int
+    /// Whether motion is reduced, which holds the cursor steady.
+    let reducesMotion: Bool
 
     public var size: Size { bounds.size }
 
@@ -48,11 +50,12 @@ public struct Region {
         buffer.fill(rect.intersection(clip), style: faded(style))
     }
 
-    /// Places the terminal's cursor in the region, as a text field does. It stays until the view hides it or goes.
+    /// Places the terminal's cursor in the region, as a text field does, blinking unless motion is reduced. It stays
+    /// until the view hides it or goes.
     public func showCursor(at point: Point, shape: Cursor.Shape = .bar) {
         let position = Point(column: bounds.minColumn + point.column, row: bounds.minRow + point.row)
         guard Rect(origin: bounds.origin, size: bounds.size).contains(position) else { return hideCursor() }
-        buffer.cursor = Cursor(position: position, shape: shape)
+        buffer.cursor = Cursor(position: position, shape: shape, blinks: !reducesMotion)
         buffer.cursorOwner = node
     }
 

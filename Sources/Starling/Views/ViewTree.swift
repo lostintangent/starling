@@ -151,6 +151,8 @@ package final class ViewTree {
         var views: [ChildView] = []
         let produce = {
             EnvironmentValues.current = self.environment
+            EnvironmentValues.isEvaluating = true
+            defer { EnvironmentValues.isEvaluating = false }
             if let primitive = node.primitive {
                 primitive.children(of: node, into: &views)
             } else if node.view is any ViewList {
@@ -371,7 +373,8 @@ package final class ViewTree {
         guard !visible.isEmpty else { return }
         node.primitive?.draw(node, in: Region(buffer: buffer, bounds: node.frame, clip: visible,
                                               style: node.inherited.style, opacity: node.inherited.opacity,
-                                              ink: ink, paper: paper, node: node.id))
+                                              ink: ink, paper: paper, node: node.id,
+                                              reducesMotion: environment.reduceMotion))
         for child in node.children { draw(child, clip: visible) }
     }
 

@@ -10,6 +10,7 @@ public struct TestTerminal {
     public private(set) var cursorPosition = Point.zero
     public private(set) var isCursorVisible = true
     public private(set) var cursorShape: Cursor.Shape?
+    public private(set) var cursorBlinks = false
     /// Whether writing past the last column wraps to the next row, which Starling turns off.
     public private(set) var autowrap = true
     /// Whether a frame is being held with synchronized output.
@@ -321,12 +322,14 @@ public struct TestTerminal {
             default: break
             }
         case UInt8(ascii: "q") where intermediate == UInt8(ascii: " "):
-            cursorShape = switch parameter(0, default: 0) {
+            let code = parameter(0, default: 0)
+            cursorShape = switch code {
             case 1, 2: .block
             case 3, 4: .underline
             case 5, 6: .bar
             default: nil
             }
+            cursorBlinks = code % 2 == 1
         case UInt8(ascii: "h"), UInt8(ascii: "l"):
             guard isPrivate else { return }
             let on = final == UInt8(ascii: "h")

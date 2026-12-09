@@ -13,7 +13,8 @@ private final class Channel {
 }
 
 @MainActor
-/// What the app tells the terminal besides its cells: its title, its progress and the clipboard.
+/// What the app tells the terminal besides its cells: its title, its progress and the clipboard, and handing it to
+/// another program.
 @Suite struct TerminalTests {
     @Test func theNewestViewsTitleShowsAndTheTerminalsOwnComesBackWhenItGoes() {
         let channel = Channel()
@@ -67,6 +68,20 @@ private final class Channel {
         #expect(host.copied == ["Ship B"])
     }
 
+    @Test(.timeLimit(.minutes(1))) func aProgramTheTerminalIsHandedToRunsThenEveryViewDrawsAgain() async {
+        let channel = Channel()
+        let host = TestHost(size: Size(columns: 20, rows: 1)) { Editing(channel: channel) }
+        host.runProgram = { arguments in
+            channel.name = "edited by \(arguments[0])"
+            return 0
+        }
+        let frames = host.frames
+        host.press(Key("g", .control))
+        while !channel.isWorking { await Task.yield() }
+        #expect(host.programs == [["vi", "draft.md"]])
+        #expect(host.screen == "edited by vi" && host.frames > frames)
+    }
+
     @Test func aCommandBesideTheTerminalReadsItsInputAndAnswersWithALine() {
         #expect(Subprocess.run(["cat"], input: Array("first\nsecond\n".utf8)) == "first")
         #expect(Subprocess.run(["no-such-command-\(UInt32.random(in: 0...UInt32.max))"]) == nil)
@@ -78,6 +93,20 @@ private struct CopyButton: View {
     var body: some View {
         Text("copy").onKeyPress { _ in
             copy("Ship B")
+            return .handled
+        }
+    }
+}
+
+private struct Editing: View {
+    let channel: Channel
+    @Environment(\.runInTerminal) var runInTerminal
+    var body: some View {
+        Text(channel.name).onKeyPress { _ in
+            Task {
+                _ = await runInTerminal(["vi", "draft.md"])
+                channel.isWorking = true
+            }
             return .handled
         }
     }

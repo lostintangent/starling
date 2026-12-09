@@ -34,6 +34,21 @@ enum Signals {
         sigaction(signal, &action, previous + Int(signal))
     }
 
+    /// Ignores ⌃C's and ⌃\'s signals while another program has the terminal, as a shell waiting for a program
+    /// does, and handles them again afterward.
+    static func ignoreInterrupts(_ ignore: Bool) {
+        for signal in [SIGINT, SIGQUIT] {
+            if ignore {
+                Darwin.signal(signal, SIG_IGN)
+            } else {
+                var action = sigaction()
+                action.__sigaction_u.__sa_handler = { Signals.terminate($0) }
+                sigemptyset(&action.sa_mask)
+                sigaction(signal, &action, nil)
+            }
+        }
+    }
+
     private static func crash(_ signal: Int32) {
         RawMode.restore()
         sigaction(signal, previous + Int(signal), nil)

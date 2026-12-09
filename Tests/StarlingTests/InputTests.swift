@@ -17,8 +17,9 @@ private final class Screen {
 
 @MainActor
 @Suite struct InputTests {
-    private func composer(_ screen: Screen, size: Size = Size(columns: 12, rows: 4)) -> TestHost {
-        TestHost(size: size) {
+    private func composer(_ screen: Screen, size: Size = Size(columns: 12, rows: 4),
+                          reduceMotion: Bool = false) -> TestHost {
+        TestHost(size: size, reduceMotion: reduceMotion) {
             VStack(alignment: .leading) {
                 Text("list").onTapGesture { screen.taps += 1 }.focused(screen.focus, equals: .list)
                 TextEditor(screen.draft, prompt: Text("Message"))
@@ -44,6 +45,25 @@ private final class Screen {
         host.press(Key(.enter))
         #expect(screen.sent == ["hi there"])
         #expect(host.screen == "list\nMessage")
+    }
+
+    @Test func theCursorIsABlinkingBarThatHoldsStillUnderReducedMotion() {
+        let host = composer(Screen())
+        #expect(host.screen.contains("Message"))
+        #expect(host.terminal.cursorShape == .bar && host.terminal.cursorBlinks)
+        let reduced = composer(Screen(), reduceMotion: true)
+        #expect(reduced.screen.contains("Message"))
+        #expect(reduced.terminal.cursorShape == .bar && !reduced.terminal.cursorBlinks)
+    }
+
+    @Test func completingAMentionReplacesWhatWasTypedInOneEdit() {
+        let screen = Screen()
+        let host = composer(screen, size: Size(columns: 30, rows: 4))
+        host.type("Looks great @i")
+        screen.draft.replace(12..<14, with: "@iris ")
+        #expect(screen.draft.text == "Looks great @iris " && screen.draft.cursor == 18)
+        host.type("ship it")
+        #expect(host.screen == "list\nLooks great @iris ship it")
     }
 
     @Test func editingKeysMoveByCharacterWordAndLine() {

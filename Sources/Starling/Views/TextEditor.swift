@@ -34,13 +34,14 @@ public final class EditableText {
         cursor += string.count
     }
 
-    /// Removes the characters in `range`, leaving the cursor where they began.
-    func remove(_ range: Range<Int>) {
-        guard !range.isEmpty else { return }
+    /// Replaces the characters in `range` with `string` in one edit, as completing a mention does, and puts the
+    /// cursor after it.
+    public func replace(_ range: Range<Int>, with string: String) {
+        let range = range.clamped(to: 0..<storedText.count)
         let start = text.index(text.startIndex, offsetBy: range.lowerBound)
         let end = text.index(start, offsetBy: range.count)
-        text.removeSubrange(start..<end)
-        cursor = range.lowerBound
+        text.replaceSubrange(start..<end, with: string)
+        cursor = range.lowerBound + string.count
     }
 }
 
@@ -123,17 +124,17 @@ public struct TextEditor: View, Primitive, InputHandler {
             text.insert("\n")
         case (.backspace, []):
             guard cursor > 0 else { return .handled }
-            text.remove((cursor - 1)..<cursor)
+            text.replace((cursor - 1)..<cursor, with: "")
         case (.backspace, .alt), (.backspace, .control), (.character("w"), .control):
-            text.remove(Self.wordStart(before: cursor, in: characters)..<cursor)
+            text.replace(Self.wordStart(before: cursor, in: characters)..<cursor, with: "")
         case (.delete, []), (.character("d"), .control):
             guard cursor < characters.count else { return .handled }
-            text.remove(cursor..<(cursor + 1))
+            text.replace(cursor..<(cursor + 1), with: "")
         case (.character("d"), .alt), (.delete, .alt):
-            text.remove(cursor..<Self.wordEnd(after: cursor, in: characters))
+            text.replace(cursor..<Self.wordEnd(after: cursor, in: characters), with: "")
             text.cursor = cursor
         case (.character("u"), .control):
-            text.remove(Self.lineStart(of: cursor, in: characters)..<cursor)
+            text.replace(Self.lineStart(of: cursor, in: characters)..<cursor, with: "")
         case (.left, []):
             text.cursor = cursor - 1
         case (.right, []):

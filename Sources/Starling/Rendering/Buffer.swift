@@ -252,10 +252,13 @@ public final class Buffer {
 public struct Cursor: Hashable, Sendable {
     public var position: Point
     public var shape: Shape
+    /// Whether the terminal blinks it, which costs the app no frames.
+    public var blinks: Bool
 
-    public init(position: Point, shape: Shape = .bar) {
+    public init(position: Point, shape: Shape = .bar, blinks: Bool = false) {
         self.position = position
         self.shape = shape
+        self.blinks = blinks
     }
 
     public enum Shape: Hashable, Sendable {

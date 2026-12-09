@@ -17,6 +17,11 @@ public final class TestHost {
     public private(set) var frames = 0
     /// What the app copied to the clipboard, in order.
     public private(set) var copied: [String] = []
+    /// The programs the app handed the terminal to, in order.
+    public private(set) var programs: [[String]] = []
+    /// What a program the app hands the terminal to does, standing in for it, such as an editor changing a file. It
+    /// returns the program's exit status.
+    public var runProgram: @MainActor ([String]) async -> Int32? = { _ in 0 }
 
     /// How long the host has run, on its test clock, which moves only when a test advances it.
     public private(set) var time = Duration.zero
@@ -40,6 +45,16 @@ public final class TestHost {
         renderer.synchronizedOutput = true
         environment.quit = EnvironmentValues.Action { [unowned self] in didQuit = true }
         environment.copy = CopyAction { [unowned self] in copied.append($0) }
+        environment.runInTerminal = RunInTerminalAction { [weak self] arguments in
+            guard let self else { return nil }
+            programs.append(arguments)
+            let status = await runProgram(arguments)
+            // Taking the terminal back draws every view again.
+            renderer.invalidate()
+            tree.invalidateAll()
+            update()
+            return status
+        }
         update()
     }
 
