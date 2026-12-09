@@ -1,8 +1,9 @@
 /// Rows the app places itself, for a model that already knows where everything goes, such as TranscriptKit's
 /// transcript. The app gives the rows that show, each with the content row it starts at, and the content row at the
 /// viewport's top. The viewport draws each row there at its own width, clipped to its bounds, and reports what the
-/// app needs back: each row's measured height, its own size, and the wheel. It reports a height or a size only when
-/// it changes.
+/// app needs back: each row's measured height, its own size, and the wheel. It reports its size and the heights of
+/// the rows it placed each time it lays out, and the app ignores what it already knows, so a model the app replaced,
+/// or one that forgot a height, learns them again.
 public struct Viewport<Data: RandomAccessCollection, ID: Hashable, Row: View>: View, Primitive, InputHandler {
     var isHitTestable: Bool { true }
     public var body: Never { fatalError() }
@@ -19,8 +20,8 @@ public struct Viewport<Data: RandomAccessCollection, ID: Hashable, Row: View>: V
     /// - Parameters:
     ///   - top: Where each row starts, in rows of the content.
     ///   - offset: The content row at the viewport's top.
-    ///   - onMeasure: Called with a row's height at the viewport's width when it's first measured or changes.
-    ///   - onResize: Called with the viewport's size when it's first laid out or changes.
+    ///   - onMeasure: Called with each placed row's height at the viewport's width, each time it lays out.
+    ///   - onResize: Called with the viewport's size each time it lays out.
     ///   - onScroll: Called with lines to scroll, down for a positive number, when the wheel turns over it.
     public init(_ items: Data, id: KeyPath<Data.Element, ID>, top: KeyPath<Data.Element, Int>, offset: Int,
                 onMeasure: (@MainActor (ID, Int) -> Void)? = nil, onResize: (@MainActor (Size) -> Void)? = nil,
@@ -44,25 +45,15 @@ public struct Viewport<Data: RandomAccessCollection, ID: Hashable, Row: View>: V
     }
 
     func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) {
-        let state = node.cache as? ViewportState<ID> ?? ViewportState()
-        node.cache = state
         var measured: [(ID, Int)] = []
         for (item, child) in zip(items, node.children) {
             let height = tree.size(of: child, for: ProposedViewSize(columns: bounds.size.columns, rows: nil)).rows
             tree.place(child, in: Rect(column: bounds.minColumn, row: bounds.minRow + item[keyPath: top] - offset,
                                        columns: bounds.size.columns, rows: height))
-            let id = item[keyPath: id]
-            if state.heights[id] != height || state.width != bounds.size.columns {
-                state.heights[id] = height
-                measured.append((id, height))
-            }
+            measured.append((item[keyPath: id], height))
         }
-        state.width = bounds.size.columns
         // The app hears about sizes after the rows are placed, and changes it makes are laid out in the same frame.
-        if state.size != bounds.size {
-            state.size = bounds.size
-            onResize?(bounds.size)
-        }
+        onResize?(bounds.size)
         for (id, height) in measured { onMeasure?(id, height) }
     }
 
@@ -72,11 +63,4 @@ public struct Viewport<Data: RandomAccessCollection, ID: Hashable, Row: View>: V
         onScroll(direction == .up ? -3 : 3)
         return .handled
     }
-}
-
-/// What a viewport last reported, so it reports only changes.
-final class ViewportState<ID: Hashable> {
-    var heights: [ID: Int] = [:]
-    var width = 0
-    var size: Size?
 }

@@ -26,6 +26,13 @@ private final class Feed {
     }
 }
 
+/// Which feed a viewport shows, as an app opens one channel's transcript in another's place.
+@MainActor
+@Observable
+private final class Shelf {
+    var feed = Feed()
+}
+
 @MainActor
 @Suite struct ViewportTests {
     @Test func placesRowsWhereTheAppSaysAndReportsWhatItMeasures() {
@@ -47,5 +54,25 @@ private final class Feed {
         #expect(host.screen == "four\nfive\nsix")
         host.scroll(.down, at: Point(column: 0, row: 0))
         #expect(feed.scrolled == 3)
+    }
+
+    @Test func aModelTheAppPutsInAnothersPlaceLearnsTheSizeAndHeights() {
+        let shelf = Shelf()
+        let host = TestHost(size: Size(columns: 6, rows: 4)) {
+            let feed = shelf.feed
+            Viewport(feed.items, id: \.id, top: \.top, offset: 0,
+                     onMeasure: { id, height in
+                         guard feed.heights[id] != height else { return }
+                         feed.heights[id] = height
+                         feed.restack(["one two three", "four", "five six"])
+                     },
+                     onResize: { if feed.size != $0 { feed.size = $0 } }) { item in Text(item.text) }
+        }
+        #expect(shelf.feed.size == Size(columns: 6, rows: 4))
+        // A new model of the same size, which no change in size or height would ever tell.
+        shelf.feed = Feed()
+        host.update()
+        #expect(shelf.feed.size == Size(columns: 6, rows: 4) && shelf.feed.heights == [0: 3, 1: 1, 2: 2])
+        #expect(host.screen == "one\ntwo\nthree\nfour")
     }
 }
