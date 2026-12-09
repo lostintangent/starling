@@ -2,22 +2,25 @@
 /// two, beside its control, and what follows a control in its row, such as a note on what's wrong with it, under the
 /// control. Sections are a blank line apart, with their footers under the controls.
 ///
-/// The row that has the keyboard shows the tint's `▌` at the form's edge and its label in ink, and the others' labels
-/// are in the secondary ink. ⇥ and ⇧⇥ give the keyboard to the next and previous rows `.focused` makes focusable, ↑
+/// The labels' column fits the labels the form is given too, as those of rows it shows only sometimes, so the controls
+/// stay where they are when those rows come and go. The row that has the keyboard shows the tint's `▌` at the form's
+/// edge and its label in ink, and the others' labels are in the secondary ink. ⇥ and ⇧⇥ give the keyboard to the next and previous rows `.focused` makes focusable, ↑
 /// and ↓ do too from a picker, and a click gives it to the row clicked.
 public struct Form<Content: View>: View, Primitive, InputHandler {
     public var body: Never { fatalError() }
 
+    let labels: [String]
     let content: Content
 
-    public init(@ViewBuilder content: () -> Content) {
+    public init(fitting labels: String..., @ViewBuilder content: () -> Content) {
+        self.labels = labels
         self.content = content()
     }
 
     func children(of node: Node, into children: inout [ChildView]) {
         var items: [ChildView] = []
         collect(content, at: [], into: &items)
-        var titles: [String] = []
+        var titles = labels
         var isAfterSection = false
         for item in items {
             guard let section = item.view as? any FormSection else {

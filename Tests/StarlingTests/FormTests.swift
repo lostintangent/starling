@@ -84,6 +84,13 @@ private let ink = Color.rgb(240, 240, 240), quiet = Color.rgb(130, 130, 130), ac
         #expect(settings.name == "x")
     }
 
+    @Test func aFormsLabelsMakeRoomForRowsItShowsOnlySometimes() {
+        let host = TestHost(size: Size(columns: 30, rows: 1)) {
+            Form(fitting: "Reasoning") { LabeledContent("Name") { Text("Ada") } }
+        }
+        #expect(host.screen == " Name       Ada")
+    }
+
     @Test func tabAndClicksMoveTheKeyboardAndOnlyAPickerLetsTheArrowsMoveIt() {
         let settings = Settings()
         let host = form(settings)
