@@ -31,8 +31,9 @@ public final class PseudoTerminal: @unchecked Sendable {
 
     /// Starts `executable` with `arguments` in a terminal of `size`, leading a session of its own whose controlling
     /// terminal is this one, as a shell starts a program, so a resize reaches it. The program starts with no signal
-    /// blocked or ignored, whatever thread starts it. It inherits the test's environment as an `xterm-256color` that
-    /// claims no colors of its own, plus `environment`.
+    /// blocked or ignored, whatever thread starts it, and with no file of the test's open but the terminal, so it
+    /// never holds a pipe another test is waiting to see closed. It inherits the test's environment as an
+    /// `xterm-256color` that claims no colors of its own, plus `environment`.
     /// The terminal answers each DA1 the program sends with `answers`.
     public init(_ executable: String, arguments: [String] = [], environment: [String: String] = [:],
                 size: Size = Size(columns: 140, rows: 40), answers: String = PseudoTerminal.plainTerminal) throws {
@@ -45,6 +46,7 @@ public final class PseudoTerminal: @unchecked Sendable {
         defer { for pointer in argv + envp { free(pointer) } }
         var none = sigset_t()
         sigemptyset(&none)
+        let files = Self.highestOpenFile() + 64
 
         // posix_spawn opens the terminal before the new session exists, so the program would have no controlling
         // terminal. forkpty makes the session and its terminal. Between fork and exec, the child may only call what's
@@ -62,6 +64,11 @@ public final class PseudoTerminal: @unchecked Sendable {
                         _ = Darwin.signal(signal, SIG_DFL)
                         signal += 1
                     }
+                    var file: Int32 = 3
+                    while file < files {
+                        _ = fcntl(file, F_SETFD, FD_CLOEXEC)
+                        file += 1
+                    }
                     execve(path, arguments, entries)
                     _exit(127)
                 }
@@ -74,6 +81,16 @@ public final class PseudoTerminal: @unchecked Sendable {
         self.processIdentifier = process
         self.answers = Array(answers.utf8)
         screen = TestTerminal(size: size)
+    }
+
+    /// The highest file this process has open. A process may open thousands, so the child marks only those up to a
+    /// little past it, since files open lowest first.
+    private static func highestOpenFile() -> Int32 {
+        let stride = MemoryLayout<proc_fdinfo>.stride
+        let size = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, nil, 0)
+        var files = [proc_fdinfo](repeating: proc_fdinfo(), count: max(0, Int(size)) / stride + 64)
+        let filled = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, &files, Int32(files.count * stride))
+        return files.prefix(max(0, Int(filled)) / stride).map(\.proc_fd).max() ?? STDERR_FILENO
     }
 
     deinit {
