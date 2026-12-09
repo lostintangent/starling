@@ -2,23 +2,14 @@
 /// writes only the cells that changed, in as few bytes as it can, inside synchronized output where the terminal
 /// has it.
 public struct Renderer {
-    /// How many colors the terminal draws. Each style's colors are brought down to it.
-    public var colorDepth: ColorDepth {
-        didSet { if colorDepth != oldValue { frontSize = nil } }
-    }
-    /// Whether the terminal holds a frame until it's whole, with mode 2026.
-    public var synchronizedOutput: Bool
+    /// What the terminal does, which decides how each frame is written: its colors, synchronized output, margins,
+    /// images, progress and notifications.
+    public let capabilities: Capabilities
     /// Whether images draw with iTerm2's inline images, over their placeholders' cells, rather than with the
     /// placeholder characters kitty's graphics protocol draws.
-    public var inlineImages: Bool
+    private var inlineImages: Bool { capabilities.inlineImages && !capabilities.kittyGraphics }
     /// Whether kitty graphics commands go to the terminal outside tmux through tmux's passthrough.
-    public var tmuxPassthrough: Bool
-    /// Whether the terminal takes left and right margins, so a band narrower than the screen can scroll.
-    public var leftRightMargins: Bool
-    /// Whether the terminal shows a progress indicator for OSC 9;4.
-    public var progressReports: Bool
-    /// How the terminal posts a notification, or nil where it doesn't.
-    public var notifications: NotificationProtocol?
+    private var tmuxPassthrough: Bool { capabilities.tmux?.passesThrough ?? false }
     /// Counts the notifications posted, for OSC 99's identifiers.
     private var notificationCount = 0
 
@@ -52,24 +43,8 @@ public struct Renderer {
     private var title: String?
     private var showsProgress = false
 
-    public init(colorDepth: ColorDepth = .truecolor, synchronizedOutput: Bool = true, inlineImages: Bool = false,
-                tmuxPassthrough: Bool = false, leftRightMargins: Bool = false, progressReports: Bool = false,
-                notifications: NotificationProtocol? = nil) {
-        self.colorDepth = colorDepth
-        self.synchronizedOutput = synchronizedOutput
-        self.inlineImages = inlineImages
-        self.tmuxPassthrough = tmuxPassthrough
-        self.leftRightMargins = leftRightMargins
-        self.progressReports = progressReports
-        self.notifications = notifications
-    }
-
     public init(capabilities: Capabilities) {
-        self.init(colorDepth: capabilities.colorDepth, synchronizedOutput: capabilities.synchronizedOutput,
-                  inlineImages: capabilities.inlineImages && !capabilities.kittyGraphics,
-                  tmuxPassthrough: capabilities.tmux?.passesThrough ?? false,
-                  leftRightMargins: capabilities.leftRightMargins, progressReports: capabilities.progressReports,
-                  notifications: capabilities.notifications)
+        self.capabilities = capabilities
     }
 
     /// Forgets what the terminal shows, so the next frame clears the screen and draws every cell, and sends again
@@ -139,7 +114,7 @@ public struct Renderer {
             pen = nil
         }
         placeCursor(buffer.cursor, size: size, start: start, into: &output)
-        if output.count > start, synchronizedOutput { output.append("\u{1b}[?2026l") }
+        if output.count > start, capabilities.synchronizedOutput { output.append("\u{1b}[?2026l") }
         writeTitleAndProgress(of: buffer, into: &output)
         postNotifications(of: buffer, into: &output)
         if buffer.compact(alongside: &front) {
@@ -283,7 +258,7 @@ public struct Renderer {
             }
         }
         guard changed >= 3 else { return }
-        if !leftRightMargins { (left, right) = (0, columns - 1) }
+        if !capabilities.leftRightMargins { (left, right) = (0, columns - 1) }
         let shift: Int, band: ClosedRange<Int>
         let found: (shift: Int, band: ClosedRange<Int>)? = buffer.cells.withUnsafeBufferPointer { cells in
             front.withUnsafeBufferPointer { front in
@@ -331,29 +306,27 @@ public struct Renderer {
         (shift, band) = found
         // What scrolls: the band and the rows the band moves through, which the scroll leaves blank.
         let rows = shift > 0 ? band.lowerBound...(band.upperBound + shift) : (band.lowerBound + shift)...band.upperBound
-        var scrolled = front
-        for row in shift > 0 ? Array(rows) : rows.reversed() {
-            for column in left...right {
-                scrolled[row * columns + column] = rows.contains(row + shift) ? front[(row + shift) * columns + column] : .blank
-            }
-        }
         let isNarrow = left > 0 || right < columns - 1
+        // The cells that differ from what the terminal shows, before the scroll and after it.
         let cost: (before: Int, after: Int) = buffer.cells.withUnsafeBufferPointer { cells in
-            var (before, after) = (0, 0)
-            for row in rows {
-                for column in left...right {
-                    let index = row * columns + column
-                    if cells[index] != front[index] { before += 1 }
-                    if cells[index] != scrolled[index] { after += 1 }
+            front.withUnsafeBufferPointer { front in
+                func splits(_ index: Int) -> Bool { cells[index].glyph == .continuation || front[index].glyph == .continuation }
+                var (before, after) = (0, 0)
+                for row in rows {
+                    let base = row * columns
+                    // A wide character across a margin would be split by the scroll.
+                    if left > 0 && splits(base + left) || right + 1 < columns && splits(base + right + 1) {
+                        return (before, .max)
+                    }
+                    let source = rows.contains(row + shift) ? (row + shift) * columns : nil
+                    for column in left...right {
+                        let cell = cells[base + column]
+                        if cell != front[base + column] { before += 1 }
+                        if cell != source.map({ front[$0 + column] }) ?? .blank { after += 1 }
+                    }
                 }
-                // A wide character across a margin would be split by the scroll.
-                let base = row * columns
-                let edges = [left > 0 ? base + left : nil, right + 1 < columns ? base + right + 1 : nil].compactMap(\.self)
-                if edges.contains(where: { cells[$0].glyph == .continuation || front[$0].glyph == .continuation }) {
-                    return (before, .max)
-                }
+                return (before, after)
             }
-            return (before, after)
         }
         // Setting the margins and scrolling costs about as much as writing a dozen cells.
         guard cost.after < cost.before - 12 else { return }
@@ -385,8 +358,13 @@ public struct Renderer {
         if isNarrow { output.append("\u{1b}[s\u{1b}[?69l") }
         // Setting margins puts the cursor at the top left.
         position = nil
-        front = scrolled
-        for row in rows { buffer.dirtyRows[row] = true }
+        // The terminal's copy moves as its screen did, each row taken before it's overwritten.
+        func move(_ row: Int) {
+            let source = rows.contains(row + shift) ? (row + shift) * columns : nil
+            for column in left...right { front[row * columns + column] = source.map { front[$0 + column] } ?? .blank }
+            buffer.dirtyRows[row] = true
+        }
+        if shift > 0 { for row in rows { move(row) } } else { for row in rows.reversed() { move(row) } }
     }
 
     /// Tells the terminal the buffer's title and progress, when they changed. A title that goes puts back the
@@ -402,7 +380,7 @@ public struct Renderer {
                 output.append("\u{1b}[23;0t\u{1b}[22;0t")
             }
         }
-        if progressReports, buffer.showsProgress != showsProgress {
+        if capabilities.progressReports, buffer.showsProgress != showsProgress {
             showsProgress = buffer.showsProgress
             output.append(showsProgress ? "\u{1b}]9;4;3\u{1b}\\" : "\u{1b}]9;4;0\u{1b}\\")
         }
@@ -412,7 +390,7 @@ public struct Renderer {
     /// a server.
     private mutating func postNotifications(of buffer: Buffer, into output: inout [UInt8]) {
         defer { buffer.notifications.removeAll() }
-        guard let notifications else { return }
+        guard let notifications = capabilities.notifications else { return }
         func clean(_ text: String) -> String {
             String(String.UnicodeScalarView(text.unicodeScalars.filter { !ColumnWidth.isControl($0.value) }).prefix(1000))
         }
@@ -450,9 +428,9 @@ public struct Renderer {
     }
 
     private mutating func beginFrame(_ output: inout [UInt8]) {
-        if synchronizedOutput { output.append("\u{1b}[?2026h") }
+        if capabilities.synchronizedOutput { output.append("\u{1b}[?2026h") }
         // Without synchronized output, the cursor would flicker across the screen as the frame draws.
-        if cursor != nil, !synchronizedOutput {
+        if cursor != nil, !capabilities.synchronizedOutput {
             output.append("\u{1b}[?25l")
             cursor = nil
         }
@@ -594,9 +572,9 @@ public struct Renderer {
         if attributes.contains(.underline) { bytes.append(";4") }
         if attributes.contains(.inverse) { bytes.append(";7") }
         if attributes.contains(.strikethrough) { bytes.append(";9") }
-        appendColor(attributes.contains(.placeholder) ? style.foreground : style.foreground.reduced(to: colorDepth),
+        appendColor(attributes.contains(.placeholder) ? style.foreground : style.foreground.reduced(to: capabilities.colorDepth),
                     base: 30, into: &bytes)
-        appendColor(style.background.reduced(to: colorDepth), base: 40, into: &bytes)
+        appendColor(style.background.reduced(to: capabilities.colorDepth), base: 40, into: &bytes)
         bytes.append("m")
         return bytes
     }

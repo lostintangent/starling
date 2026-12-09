@@ -10,7 +10,7 @@ public final class TestHost {
     /// Whether the app asked to quit.
     public private(set) var didQuit = false
     private let tree: ViewTree
-    private var renderer = Renderer()
+    private var renderer: Renderer
     private var output: [UInt8] = []
     private var pacing = FramePacing()
     /// How many frames have drawn, each an update that had something to do.
@@ -42,7 +42,6 @@ public final class TestHost {
         terminal = TestTerminal(size: size)
         terminal.read(Array("\u{1b}[?7l".utf8))
         renderer = Renderer(capabilities: capabilities)
-        renderer.synchronizedOutput = true
         environment.quit = EnvironmentValues.Action { [unowned self] in didQuit = true }
         environment.copy = CopyAction { [unowned self] in copied.append($0) }
         environment.runInTerminal = RunInTerminalAction { [weak self] arguments in
@@ -142,7 +141,6 @@ public final class TestHost {
     public func setCapabilities(_ capabilities: Capabilities) {
         environment.capabilities = capabilities
         renderer = Renderer(capabilities: capabilities)
-        renderer.synchronizedOutput = true
         tree.invalidateAll()
         update()
     }

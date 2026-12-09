@@ -23,7 +23,8 @@ import StarlingTesting
         let buffer = Buffer(size: size)
         // Half the seeds play a terminal with left and right margins, which scrolls bands narrower than the screen.
         let margins = seed.isMultiple(of: 2)
-        var renderer = Renderer(leftRightMargins: margins)
+        let capabilities = Capabilities(synchronizedOutput: true, leftRightMargins: margins, colorDepth: .truecolor)
+        var renderer = Renderer(capabilities: capabilities)
         var incremental = terminal(size)
         var band = Band(size: size, using: &random)
         for frame in 0..<150 {
@@ -38,7 +39,7 @@ import StarlingTesting
             if Int.random(in: 0..<3, using: &random) > 0 { band.scroll(buffer, using: &random) }
             incremental.read(render(buffer, with: &renderer))
 
-            var fresh = Renderer(leftRightMargins: margins)
+            var fresh = Renderer(capabilities: capabilities)
             var full = terminal(size)
             full.read(render(buffer, with: &fresh))
             #expect(incremental.looksLike(full), "seed \(seed), frame \(frame)")
@@ -54,7 +55,7 @@ import StarlingTesting
     @Test func anUnchangedFrameWritesNothing() {
         let buffer = Buffer(size: Size(columns: 20, rows: 4))
         buffer.draw("hello", at: .zero, style: Style(foreground: .palette(3)))
-        var renderer = Renderer()
+        var renderer = Renderer(capabilities: Capabilities(synchronizedOutput: true, colorDepth: .truecolor))
         #expect(!render(buffer, with: &renderer).isEmpty)
         #expect(render(buffer, with: &renderer).isEmpty)
     }
@@ -62,7 +63,7 @@ import StarlingTesting
     @Test func aChangeWritesOnlyItsCellsInsideSynchronizedOutput() {
         let buffer = Buffer(size: Size(columns: 20, rows: 4))
         buffer.draw("hello world", at: Point(column: 0, row: 1))
-        var renderer = Renderer()
+        var renderer = Renderer(capabilities: Capabilities(synchronizedOutput: true, colorDepth: .truecolor))
         _ = render(buffer, with: &renderer)
         buffer.draw("W", at: Point(column: 6, row: 1))
         #expect(String(decoding: render(buffer, with: &renderer), as: UTF8.self) == "\u{1b}[?2026h\u{1b}[5DW\u{1b}[?2026l")
@@ -71,7 +72,7 @@ import StarlingTesting
     @Test func erasesRunsOfBlanksRatherThanWritingThem() {
         let buffer = Buffer(size: Size(columns: 30, rows: 1))
         buffer.draw(String(repeating: "x", count: 30), at: .zero)
-        var renderer = Renderer(synchronizedOutput: false)
+        var renderer = Renderer(capabilities: Capabilities(colorDepth: .truecolor))
         _ = render(buffer, with: &renderer)
         buffer.clear()
         buffer.draw("x", at: Point(column: 29, row: 0))
@@ -81,18 +82,18 @@ import StarlingTesting
     @Test func bringsColorsDownToTheTerminalsDepth() {
         let buffer = Buffer(size: Size(columns: 4, rows: 1))
         buffer.draw("a", at: .zero, style: Style(foreground: .rgb(255, 0, 0), attributes: .bold))
-        var palette = Renderer(colorDepth: .palette, synchronizedOutput: false)
+        var palette = Renderer(capabilities: Capabilities(colorDepth: .palette))
         #expect(String(decoding: render(buffer, with: &palette), as: UTF8.self).contains("\u{1b}[0;1;38;5;196ma"))
-        var ansi = Renderer(colorDepth: .ansi, synchronizedOutput: false)
+        var ansi = Renderer(capabilities: Capabilities(colorDepth: .ansi))
         #expect(String(decoding: render(buffer, with: &ansi), as: UTF8.self).contains("\u{1b}[0;1;91ma"))
-        var none = Renderer(colorDepth: .none, synchronizedOutput: false)
+        var none = Renderer(capabilities: Capabilities(colorDepth: .none))
         #expect(String(decoding: render(buffer, with: &none), as: UTF8.self).contains("\u{1b}[0;1ma"))
     }
 
     @Test func showsTheCursorWhereTheBufferPutsIt() {
         let buffer = Buffer(size: Size(columns: 10, rows: 3))
         buffer.cursor = Cursor(position: Point(column: 4, row: 2))
-        var renderer = Renderer()
+        var renderer = Renderer(capabilities: Capabilities(synchronizedOutput: true, colorDepth: .truecolor))
         var terminal = terminal(buffer.size)
         terminal.read(render(buffer, with: &renderer))
         #expect(terminal.cursorPosition == Point(column: 4, row: 2))
@@ -116,7 +117,7 @@ import StarlingTesting
             }
         }
         for margins in [true, false] {
-            var renderer = Renderer(synchronizedOutput: false, leftRightMargins: margins)
+            var renderer = Renderer(capabilities: Capabilities(leftRightMargins: margins, colorDepth: .truecolor))
             var shown = terminal(size)
             draw(lines: 0..<10)
             shown.read(render(buffer, with: &renderer))
@@ -139,7 +140,7 @@ import StarlingTesting
     @Test func linksOpenAndCloseAroundTheirCells() {
         let buffer = Buffer(size: Size(columns: 10, rows: 1))
         buffer.draw("docs", at: Point(column: 2, row: 0), style: Style(link: "https://toy.box/\u{1b}docs"))
-        var renderer = Renderer(synchronizedOutput: false)
+        var renderer = Renderer(capabilities: Capabilities(colorDepth: .truecolor))
         let text = String(decoding: render(buffer, with: &renderer), as: UTF8.self)
         #expect(text.contains("\u{1b}]8;;https://toy.box/docs\u{1b}\\docs\u{1b}]8;;\u{1b}\\"))
     }

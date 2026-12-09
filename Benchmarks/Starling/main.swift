@@ -76,7 +76,9 @@ measurements.append(measure("Wrap 1,000 characters at 80 columns", unit: "µs", 
 
 let size = Size(columns: 200, rows: 60)
 let buffer = Buffer(size: size)
-var renderer = Renderer()
+// A terminal as Terminal.app is: truecolor and synchronized output, without left and right margins.
+let terminal = Capabilities(synchronizedOutput: true, colorDepth: .truecolor)
+var renderer = Renderer(capabilities: terminal)
 var output: [UInt8] = []
 output.reserveCapacity(1 << 16)
 var offset = 0
@@ -92,7 +94,8 @@ measurements.append(measure("Build and diff a 200×60 frame", bar: 4, bytes: fra
 
 // The same scroll where the terminal takes left and right margins, as Ghostty does, so the transcript's columns
 // scroll as a band and only the line that comes into view is written.
-var scrollingRenderer = Renderer(leftRightMargins: true)
+var scrollingRenderer = Renderer(capabilities: Capabilities(synchronizedOutput: true, leftRightMargins: true,
+                                                               colorDepth: .truecolor))
 _ = Frame.bytes(of: {}, on: buffer, renderer: &scrollingRenderer)
 let scrollBytes = Frame.bytes(of: { offset += 1; Frame.draw(on: buffer, scrolledTo: offset) }, on: buffer,
                               renderer: &scrollingRenderer)
@@ -130,7 +133,7 @@ measurements.append(measure("Diff a frame where nothing changed", unit: "µs") {
 // message, then a moment when only the spinners move.
 let screen = Screen()
 let tree = ViewTree(size: size, environment: EnvironmentValues(), content: ScreenView(screen: screen))
-var viewRenderer = Renderer()
+var viewRenderer = Renderer(capabilities: terminal)
 var time = Duration.zero
 measurements.append(measure("Lay out and draw a 200×60 screen of views whole") {
     tree.resize(to: Size(columns: 199, rows: 60))
@@ -146,7 +149,7 @@ let transcript = ViewTree(size: size, environment: EnvironmentValues(),
                           content: TranscriptView(messages: messages, position: transcriptPosition))
 transcript.environment.reduceMotion = true
 transcript.update()
-var transcriptRenderer = Renderer()
+var transcriptRenderer = Renderer(capabilities: terminal)
 var direction = -1
 measurements.append(measure("Scroll a 5,000-message transcript by a line", bar: 4) {
     if transcriptPosition.isAtEnd { direction = -1 } else if transcriptPosition.id == AnyHashable(0) { direction = 1 }

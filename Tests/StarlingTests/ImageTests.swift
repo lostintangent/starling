@@ -34,7 +34,7 @@ import StarlingTesting
     @Test func theRendererSendsAnImageBeforeItsFirstFrameOnly() {
         let image = TerminalImage(png: png, size: Size(columns: 2, rows: 1))
         let buffer = Buffer(size: Size(columns: 4, rows: 1))
-        var renderer = Renderer(colorDepth: .palette, synchronizedOutput: false)
+        var renderer = Renderer(capabilities: Capabilities(colorDepth: .palette))
         buffer.images.insert(image)
         buffer.draw(image.placeholder(row: 0, column: 0), at: .zero, style: Style(foreground: image.color, attributes: .placeholder))
         var first: [UInt8] = []
@@ -55,7 +55,7 @@ import StarlingTesting
         func image() -> TerminalImage { TerminalImage(png: [UInt8](repeating: 1, count: 100), size: Size(columns: 1, rows: 1)) }
         let (a, b, c) = (image(), image(), image())
         let buffer = Buffer(size: Size(columns: 3, rows: 1))
-        var renderer = Renderer(synchronizedOutput: false)
+        var renderer = Renderer(capabilities: Capabilities(colorDepth: .truecolor))
         renderer.imageBudget = 250
         func show(_ image: TerminalImage, at column: Int) {
             buffer.images.insert(image)
@@ -111,7 +111,7 @@ import StarlingTesting
         let png = try png(width: 2, height: 4, [red, red, red, red, blue, blue, blue, blue])
         let image = TerminalImage(png: png, size: Size(columns: 2, rows: 2))
         let buffer = Buffer(size: Size(columns: 4, rows: 3))
-        var renderer = Renderer(synchronizedOutput: false, inlineImages: true)
+        var renderer = Renderer(capabilities: Capabilities(inlineImages: true, colorDepth: .truecolor))
         func show(at origin: Point) {
             buffer.images.insert(image)
             for row in 0..<2 {
