@@ -83,6 +83,13 @@ public struct Text: View, Primitive, Equatable {
     public func inverse(_ isActive: Bool = true) -> Text { emphasized { $0.fill(.inverse, isActive) } }
     public func foregroundStyle(_ color: Color) -> Text { emphasized { $0.foreground = $0.foreground ?? color } }
     public func background(_ color: Color) -> Text { emphasized { $0.background = $0.background ?? color } }
+    /// The text followed by `other`, each keeping its own styles, as SwiftUI joins texts.
+    public static func + (text: Text, other: Text) -> Text {
+        var joined = text
+        joined.runs += other.runs
+        return joined
+    }
+
     /// Makes the text a link the terminal opens, with OSC 8.
     public func link(_ url: String) -> Text { emphasized { $0.link = $0.link ?? url } }
 

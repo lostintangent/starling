@@ -26,7 +26,7 @@ Every frame is one trip around this loop, and nothing runs between trips.
 | `App.swift` | The `App` protocol and the frame loop: events in, one frame out, the terminal given back on exit |
 | `Terminal/` | The device: raw mode, signals, the probe and its `Capabilities`, tmux, the clipboard, and handing the terminal to another program |
 | `Input/` | Bytes in: `Event`, `Key`, `Mouse`, and the decoder |
-| `Text/` | Character widths, wrapping, Markdown, code highlighting and matching |
+| `Text/` | Character widths and wrapping |
 | `Rendering/` | The `Buffer` of cells, `Style`, `Color`, geometry, and the `Renderer` |
 | `Images/` | Pictures through kitty's graphics, iTerm2's inline images or half blocks |
 | `Layout/` | What only arranges: stacks, frames, padding, overlays, drawers and popovers |
@@ -49,7 +49,7 @@ A view is a value: `Text`, an `HStack`, or a struct whose `body` makes others. S
 
 **The environment** holds what Starling knows about where the views run: the terminal's colors and light or dark, focus, reduced motion, the size, the capabilities and a cell's pixels, and the actions `quit`, `copy` and `runInTerminal`, each a closure the view calls. `@Environment` reads it in a `body`, tracked like anything else, and a value read later, as an action in a key's handler is, comes from the tree the view was made in. `.onChange(of:initial:_:)` runs an action when a value a view was given changes, once the frame that saw it is up to date, so what it changes draws next.
 
-The views that show something are `Text`, styled runs where a modifier on the whole fills in only what a piece hasn't set, `Markdown`, `TextEditor`, a field that edits the app's own text through a `Binding`, as a terminal person expects, `List`, which builds only the rows in view and springs to where it's scrolled, `Viewport`, which places rows that an app's own model positions, `Canvas` for drawing by hand, `Image`, `ProgressView` and `Count`.
+The views that show something are `Text`, styled runs where a modifier on the whole fills in only what a piece hasn't set, `Table`, rows of text in light lines, `TextEditor`, a field that edits the app's own text through a `Binding`, as a terminal person expects, `List`, which builds only the rows in view and springs to where it's scrolled, `Viewport`, which places rows that an app's own model positions, `Canvas` for drawing by hand, `Image`, `ProgressView` and `Count`.
 
 ## Frames
 
@@ -120,9 +120,7 @@ Every terminal takes the title. A band scrolls within margins in a terminal that
 
 **Widths** come from a table generated to Thrush's rules, Unicode 11 widths with the emoji from U+1F000 to U+1FFFF wide, so `toy` and the terminal it most often runs in agree on every cell. A character of several scalars is one cluster, as terminals with grapheme clustering place it. Wrapping breaks at spaces, keeps a wide character whole, and caches a text's lines by its node's version and width.
 
-**Markdown** draws blocks a terminal can show, from paragraphs, headings, lists, quotes and rules to tables and code blocks with their syntax highlighted, in a `MarkdownStyle` the app gives it.
-
-**Matching** finds a query's letters in a text in order, ignoring case, accents and punctuation, and ranks matches as the Mac ranks its channel choices: the whole text, a prefix, containing, then letters in order. `Text(_:highlighting:)` draws the matched letters bold.
+**Styled text** joins with `+`, or by interpolating one `Text` in another, each piece keeping its own styles, so an app draws Markdown, highlighted code or a match's letters from its own parsing without Starling knowing their rules. A `Table` draws rows of text in light lines.
 
 ## Images
 

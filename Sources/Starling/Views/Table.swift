@@ -1,125 +1,16 @@
-/// Markdown drawn in cells, from blocks an app parses: paragraphs, headings, list items, quotes, code, tables and
-/// rules, each holding `Text` with its inline styles. toy parses with TranscriptKit, so it draws exactly the blocks
-/// the Apple apps do. Each block is its own view, so as a message grows only its last block lays out again.
-public struct Markdown: View, @MainActor Equatable {
-    public enum Block: @MainActor Equatable {
-        case paragraph(Text)
-        case heading(level: Int, Text)
-        /// A list item with its marker as written, such as `-` or `2.`, nested `depth` levels.
-        case listItem(marker: String, Text, depth: Int)
-        case quote(Text)
-        case code(language: String, String)
-        /// A table's rows, the first its header.
-        case table([[Text]])
-        case rule
-    }
-
-    let blocks: [Block]
-    let style: MarkdownStyle
-
-    public init(_ blocks: [Block], style: MarkdownStyle = MarkdownStyle()) {
-        self.blocks = blocks
-        self.style = style
-    }
-
-    public var body: some View {
-        VStack(alignment: .leading) {
-            ForEach(blocks.indices, id: \.self) { index in
-                MarkdownBlockView(block: blocks[index], style: style,
-                                  gap: index > 0 && !Self.isListItem(blocks[index - 1], then: blocks[index]))
-            }
-        }
-    }
-
-    /// A list's items sit line under line, and every other block has a blank line before it.
-    private static func isListItem(_ previous: Block, then block: Block) -> Bool {
-        if case .listItem = previous, case .listItem = block { return true }
-        return false
-    }
-}
-
-/// The colors Markdown draws its marks in, from the app's theme.
-public struct MarkdownStyle: Equatable, Sendable {
-    /// List markers, a code block's language, and comments in code.
-    public var secondary: Color
-    /// A quote's bar, a table's lines and a rule.
-    public var rule: Color
-    /// The fill under code, inline and in blocks.
-    public var raise: Color
-    /// Strings in code.
-    public var string: Color
-
-    public init(secondary: Color = .palette(8), rule: Color = .palette(8), raise: Color = .default,
-                string: Color = .palette(2)) {
-        self.secondary = secondary
-        self.rule = rule
-        self.raise = raise
-        self.string = string
-    }
-}
-
-struct MarkdownBlockView: View, @MainActor Equatable {
-    let block: Markdown.Block
-    let style: MarkdownStyle
-    let gap: Bool
-
-    var body: some View {
-        content.padding(.top, gap ? 1 : 0)
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        switch block {
-        case .paragraph(let text):
-            text
-        case .heading(let level, let text):
-            text.bold().underline(level == 1)
-        case .listItem(let marker, let text, let depth):
-            HStack(alignment: .top, spacing: 1) {
-                Text(Self.bullet(for: marker)).foregroundStyle(style.secondary)
-                text
-            }
-            .padding(.leading, 2 * depth)
-        case .quote(let text):
-            text.italic()
-                .padding(.leading, 2)
-                .background(alignment: .leading) {
-                    Canvas { region in
-                        for row in 0..<region.size.rows {
-                            region.draw("▎", at: Point(column: 0, row: row), style: region.style.foreground(style.rule))
-                        }
-                    }
-                    .frame(width: 1)
-                }
-        case .code(let language, let code):
-            VStack(alignment: .leading) {
-                if !language.isEmpty { Text(language).foregroundStyle(style.secondary) }
-                CodeHighlighting.text(code, language: language, style: style)
-            }
-            .padding(.horizontal, 1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(style.raise)
-        case .table(let rows):
-            MarkdownTable(rows: rows, rule: style.rule)
-        case .rule:
-            Divider().foregroundStyle(style.rule)
-        }
-    }
-
-    /// A bullet for `-`, `*` and `+`, and a number as it's written.
-    private static func bullet(for marker: String) -> String {
-        ["-", "*", "+"].contains(marker) ? "•" : marker
-    }
-}
-
-/// A table drawn in light box-drawing lines, each column as wide as its widest cell, or narrower in proportion
-/// when they don't all fit, with its cells wrapped to their columns.
-struct MarkdownTable: View, Primitive, @MainActor Equatable {
+/// Rows of text in a table drawn in light box-drawing lines in `rule`, its first row the header in bold. Each column
+/// is as wide as its widest cell, or narrower in proportion when they don't all fit, with its cells wrapped to it.
+public struct Table: View, Primitive, @MainActor Equatable {
     var isHitTestable: Bool { true }
     let rows: [[Text]]
     let rule: Color
 
-    var body: Never { fatalError() }
+    public init(_ rows: [[Text]], rule: Color) {
+        self.rows = rows
+        self.rule = rule
+    }
+
+    public var body: Never { fatalError() }
 
     private var columnCount: Int { rows.map(\.count).max() ?? 0 }
 
