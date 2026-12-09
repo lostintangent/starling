@@ -24,7 +24,7 @@ private struct StatusLine: View {
 
 @MainActor
 @Suite struct InvalidationTests {
-    @Test func aBurstOfChangesDrawsAFewFramesAtOnceThenOneAFrameInterval() {
+    @Test func aBurstOfChangesDrawsAFewFramesAtOnceThenAtTheDisplaysPace() {
         let roster = Roster()
         let host = TestHost(size: Size(columns: 20, rows: 1)) {
             StatusLine(roster: roster).onKeyPress { _ in
@@ -41,15 +41,15 @@ private struct StatusLine: View {
             host.advance(by: .milliseconds(1))
         }
         #expect(host.frames == 4 && shown() == "status: 3")
-        // Then a burst waits out the frame interval, however many changes it brings, and draws once with the last.
+        // Then a burst waits for the budget's next frame, however many changes it brings, and draws once with the last.
         let evaluations = roster.evaluations
-        for count in 4...500 {
+        for count in 4...250 {
             roster.status = "\(count)"
             host.advance(by: .microseconds(20))
         }
         #expect(host.frames == 4 && shown() == "status: 3")
-        host.advance(by: .milliseconds(10))
-        #expect(host.frames == 5 && shown() == "status: 500")
+        host.advance(by: .milliseconds(5))
+        #expect(host.frames == 5 && shown() == "status: 250")
         #expect(roster.evaluations == evaluations + 1)
         // A key right after that frame draws without waiting.
         host.press(Key("k"))

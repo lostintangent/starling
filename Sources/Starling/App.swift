@@ -28,14 +28,17 @@ struct AppRoot<Root: App>: View {
 }
 
 /// When a frame draws. What the terminal reports, a key above all, draws at once, and so does time's motion. Changes
-/// the app made draw at once while the frames for them stay within a budget, a few at a time and 60 a second over
-/// time, and otherwise when the budget has room again. So a few events together, as a status change that comes on
-/// two streams is, draw without waiting, while a burst from a server costs a frame a sixtieth of a second however
-/// many events it brings.
+/// the app made draw at once while the frames for them stay within a budget, a few at a time and 120 a second over
+/// time, as fast as a display shows them, and otherwise when the budget has room again. So a few events together,
+/// as a status change that comes on two streams is, draw without waiting, a steady stream of events waits 8 ms at
+/// most, inside the 16 ms a server event has to draw in, and a burst from a server costs at most 120 frames a second
+/// however many events it brings.
 package struct FramePacing {
     /// How many frames of changes may draw at once after a quiet moment.
     package static let burst = 3.0
-    /// The frames the budget has room for, which refills by one each frame interval up to `burst`.
+    /// How often the budget gains room for a frame.
+    package static let interval = Duration.seconds(1) / 120
+    /// The frames the budget has room for, which refills by one each interval up to `burst`.
     private var room = FramePacing.burst
     private var refilled = Duration.zero
 
@@ -44,7 +47,7 @@ package struct FramePacing {
     /// The soonest a frame may draw changes the app made, waiting at `now`.
     package func nextFrame(at now: Duration) -> Duration {
         let room = room(at: now)
-        return room >= 1 ? now : now + ViewTree.frameInterval * (1 - room)
+        return room >= 1 ? now : now + Self.interval * (1 - room)
     }
 
     package mutating func drew(at time: Duration) {
@@ -53,7 +56,7 @@ package struct FramePacing {
     }
 
     private func room(at time: Duration) -> Double {
-        min(Self.burst, room + (time - refilled) / ViewTree.frameInterval)
+        min(Self.burst, room + (time - refilled) / Self.interval)
     }
 }
 
