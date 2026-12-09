@@ -87,16 +87,21 @@ public final class TerminalImage: Hashable, Sendable {
         return bytes
     }
 
-    /// Appends a command, or, through tmux, its passthrough: the command with each Esc doubled, which tmux hands to
-    /// the terminal outside it.
+    /// Appends a command, or, through tmux, its passthrough.
     private static func append(_ command: [UInt8], throughTmux: Bool, to bytes: inout [UInt8]) {
-        guard throughTmux else { return bytes.append(contentsOf: command) }
+        bytes.append(contentsOf: throughTmux ? passthrough(command) : command)
+    }
+
+    /// A command in tmux's passthrough: with each Esc doubled, which tmux hands to the terminal outside it.
+    static func passthrough(_ command: [UInt8]) -> [UInt8] {
+        var bytes: [UInt8] = []
         bytes.append("\u{1b}Ptmux;")
         for byte in command {
             if byte == 0x1b { bytes.append(0x1b) }
             bytes.append(byte)
         }
         bytes.append("\u{1b}\\")
+        return bytes
     }
 
     /// The placeholder for the image's cell at `row` and `column`: U+10EEEE with a diacritic for each.

@@ -22,6 +22,10 @@ public struct TestTerminal {
     private var savedTitles: [String?] = []
     /// Whether its progress indicator shows, as OSC 9;4 sets it.
     public private(set) var showsProgress = false
+    /// The desktop notifications it posted, from OSC 9, 99 or 777, as its title and body.
+    public private(set) var notifications: [(title: String, body: String)] = []
+    /// An OSC 99 notification still being written, by its identifier.
+    private var pendingNotifications: [String: (title: String, body: String)] = [:]
 
     private var cells: [TestCell]
     private var pen = Style.plain
@@ -404,6 +408,27 @@ public struct TestTerminal {
         }
     }
 
+    private static func base64Decoded(_ text: String) -> String? {
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".utf8)
+        var values: [UInt8] = []
+        for byte in text.utf8 where byte != UInt8(ascii: "=") {
+            guard let index = alphabet.firstIndex(of: byte) else { return nil }
+            values.append(UInt8(index))
+        }
+        var bytes: [UInt8] = []
+        var index = 0
+        while index + 1 < values.count {
+            let chunk = values[index..<min(index + 4, values.count)]
+            let padded = Array(chunk) + Array(repeating: 0, count: 4 - chunk.count)
+            let value = UInt32(padded[0]) << 18 | UInt32(padded[1]) << 12 | UInt32(padded[2]) << 6 | UInt32(padded[3])
+            bytes.append(UInt8(truncatingIfNeeded: value >> 16))
+            if chunk.count > 2 { bytes.append(UInt8(truncatingIfNeeded: value >> 8)) }
+            if chunk.count > 3 { bytes.append(UInt8(truncatingIfNeeded: value)) }
+            index += 4
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
     private mutating func dispatchString() {
         if sequence.starts(with: Array("]2;".utf8)) {
             let text = String(decoding: sequence.dropFirst(3), as: UTF8.self)
@@ -412,6 +437,38 @@ public struct TestTerminal {
         }
         if sequence.starts(with: Array("]9;4;".utf8)) {
             showsProgress = sequence.dropFirst(5).first.map { $0 != UInt8(ascii: "0") } ?? false
+            return
+        }
+        if sequence.starts(with: Array("]9;".utf8)) {
+            notifications.append(("", String(decoding: sequence.dropFirst(3), as: UTF8.self)))
+            return
+        }
+        if sequence.starts(with: Array("]777;notify;".utf8)) {
+            let fields = String(decoding: sequence.dropFirst(12), as: UTF8.self).split(separator: ";", maxSplits: 1,
+                                                                                         omittingEmptySubsequences: false)
+            notifications.append((String(fields[0]), fields.count > 1 ? String(fields[1]) : ""))
+            return
+        }
+        if sequence.starts(with: Array("]99;".utf8)) {
+            // "]99;i=1:d=0:e=1;title" then "]99;i=1:p=body:e=1;body", base64 where e=1.
+            let text = String(decoding: sequence.dropFirst(4), as: UTF8.self)
+            guard let separator = text.firstIndex(of: ";") else { return }
+            var keys: [String: String] = [:]
+            for pair in text[..<separator].split(separator: ":") {
+                let parts = pair.split(separator: "=", maxSplits: 1)
+                if parts.count == 2 { keys[String(parts[0])] = String(parts[1]) }
+            }
+            var payload = String(text[text.index(after: separator)...])
+            if keys["e"] == "1", let data = Self.base64Decoded(payload) { payload = data }
+            let id = keys["i"] ?? ""
+            var notification = pendingNotifications[id] ?? ("", "")
+            if keys["p"] == "body" { notification.body += payload } else { notification.title += payload }
+            if keys["d"] == "0" {
+                pendingNotifications[id] = notification
+            } else {
+                pendingNotifications[id] = nil
+                notifications.append(notification)
+            }
             return
         }
         // OSC 8: "]8;parameters;URL", where an empty URL ends the link.

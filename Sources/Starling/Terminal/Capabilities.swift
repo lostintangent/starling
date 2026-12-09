@@ -27,6 +27,8 @@ public struct Capabilities: Hashable, Sendable {
     /// OSC 9;4: the terminal shows a progress indicator, as Ghostty and iTerm2 from 3.7 do. Elsewhere OSC 9 can post
     /// a notification, so it goes only to terminals known to show progress.
     public let progressReports: Bool
+    /// How the terminal posts a desktop notification, or nil where it doesn't.
+    public let notifications: NotificationProtocol?
     public let colorDepth: ColorDepth
     /// The terminal's name and version, such as "ghostty 1.2.3", from XTVERSION or else `TERM_PROGRAM`.
     public let name: String?
@@ -45,6 +47,7 @@ public struct Capabilities: Hashable, Sendable {
                 inBandResize: Bool = false, leftRightMargins: Bool = false, kittyKeyboard: Bool = false,
                 kittyGraphics: Bool = false,
                 inlineImages: Bool = false, sixel: Bool = false, progressReports: Bool = false,
+                notifications: NotificationProtocol? = nil,
                 colorDepth: ColorDepth = .ansi, name: String? = nil,
                 foreground: Color? = nil, background: Color? = nil, colorScheme: ColorScheme? = nil,
                 cellPixels: Size? = nil, tmux: TmuxClient? = nil) {
@@ -58,6 +61,7 @@ public struct Capabilities: Hashable, Sendable {
         self.inlineImages = inlineImages
         self.sixel = sixel
         self.progressReports = progressReports
+        self.notifications = notifications
         self.colorDepth = colorDepth
         self.name = name
         self.foreground = foreground
@@ -75,6 +79,7 @@ public struct Capabilities: Hashable, Sendable {
                      leftRightMargins: leftRightMargins, kittyKeyboard: kittyKeyboard,
                      kittyGraphics: client?.drawsPlaceholders ?? false, inlineImages: false, sixel: sixel,
                      progressReports: false,
+                     notifications: client.flatMap { $0.passesThrough ? NotificationProtocol(terminal: $0.terminal) : nil },
                      colorDepth: colorDepth, name: name, foreground: foreground, background: background,
                      colorScheme: colorScheme, cellPixels: cellPixels, tmux: client)
     }
@@ -159,7 +164,33 @@ public struct Capabilities: Hashable, Sendable {
                   inlineImages: isOne(of: "iterm", "wezterm") || isOne(of: "vscode") && attributes.dropFirst().contains(4),
                   sixel: attributes.dropFirst().contains(4),
                   progressReports: isOne(of: "ghostty") || Self.isITerm2(from: (3, 7), name: name),
+                  notifications: NotificationProtocol(terminal: identity),
                   colorDepth: depth, name: name, foreground: foreground, background: background, colorScheme: scheme,
                   cellPixels: cellPixels)
+    }
+}
+
+/// How a terminal posts a desktop notification.
+public enum NotificationProtocol: Hashable, Sendable {
+    /// OSC 9, a line of text, as iTerm2 reads it.
+    case osc9
+    /// OSC 99, a title and a body, as kitty reads it.
+    case osc99
+    /// OSC 777's notify, a title and a body, as rxvt began it and Ghostty and WezTerm read it.
+    case osc777
+
+    /// The protocol a terminal of that name reads, or nil for one that posts no notifications, or one that might
+    /// read OSC 9 as something else.
+    init?(terminal name: String) {
+        let name = name.lowercased()
+        if name.hasPrefix("kitty") {
+            self = .osc99
+        } else if name.hasPrefix("ghostty") || name.hasPrefix("wezterm") {
+            self = .osc777
+        } else if name.hasPrefix("iterm") {
+            self = .osc9
+        } else {
+            return nil
+        }
     }
 }

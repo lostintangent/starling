@@ -11,6 +11,8 @@ public final class Buffer {
     public var title: String?
     /// Whether the terminal's progress indicator shows, one that never ends.
     public var showsProgress = false
+    /// The notifications to post with the next frame.
+    var notifications: [TerminalNotification] = []
     /// The images the frame's placeholders show, which the renderer sends the terminal before any of their cells.
     var images: Set<TerminalImage> = []
 

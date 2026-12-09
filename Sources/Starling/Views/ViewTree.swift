@@ -17,6 +17,8 @@ package final class ViewTree {
     /// The terminal's title and whether its progress indicator shows, as the views on screen set them.
     var titles = TerminalClaims<String>()
     var progress = TerminalClaims<Bool>()
+    /// The notifications that have appeared, posted or not, so each posts at most once.
+    private var notified: Set<String> = []
     private var nextID = 0
     private var damage: [Rect] = []
 
@@ -327,6 +329,12 @@ package final class ViewTree {
     }
 
     /// Places a node in `bounds`, damaging where it was and where it goes if they differ.
+    /// Posts a notification the first time it appears, if the terminal's window isn't focused.
+    func post(_ notification: TerminalNotification) {
+        guard notified.insert(notification.id).inserted, !environment.isFocused else { return }
+        buffer.notifications.append(notification)
+    }
+
     /// Makes a node float over the views around it.
     func float(_ node: Node) {
         guard !node.isFloating else { return }

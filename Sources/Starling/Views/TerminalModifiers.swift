@@ -10,6 +10,31 @@ extension View {
     public func terminalProgress(_ isActive: Bool) -> some View {
         TerminalProgress(isActive: isActive, content: self)
     }
+
+    /// Posts a desktop notification through the terminal when this view first appears while the terminal's window
+    /// isn't focused, as a new request does while you're away. One that first appears while you're looking never
+    /// posts, and each `id` posts once. Terminals that don't post notifications, or don't say when they're focused,
+    /// are left alone.
+    public func terminalNotification(id: String, title: String, body: String) -> some View {
+        TerminalNotifying(notification: TerminalNotification(id: id, title: title, body: body), content: self)
+    }
+}
+
+/// A desktop notification for the terminal to post.
+struct TerminalNotification: Hashable {
+    let id: String
+    let title: String
+    let body: String
+}
+
+struct TerminalNotifying<Content: View>: View, TransparentModifier {
+    let notification: TerminalNotification
+    let content: Content
+
+    func children(of node: Node, into children: inout [ChildView]) {
+        ViewTree.current?.post(notification)
+        collect(content, at: [], into: &children)
+    }
 }
 
 struct TerminalTitle<Content: View>: View, TransparentModifier {

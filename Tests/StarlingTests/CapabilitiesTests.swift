@@ -63,8 +63,8 @@ import Testing
             ["TERM": "xterm-ghostty", "TERM_PROGRAM": "ghostty", "TERM_PROGRAM_VERSION": "1.4.0", "COLORTERM": "truecolor"])
         #expect(found == Capabilities(
             synchronizedOutput: true, graphemeClustering: true, colorSchemeReports: true, inBandResize: true,
-            leftRightMargins: true, kittyKeyboard: true, kittyGraphics: true, progressReports: true, colorDepth: .truecolor,
-            name: "ghostty 1.4.0",
+            leftRightMargins: true, kittyKeyboard: true, kittyGraphics: true, progressReports: true,
+            notifications: .osc777, colorDepth: .truecolor, name: "ghostty 1.4.0",
             foreground: .rgb(255, 255, 255), background: .rgb(40, 44, 52), colorScheme: .dark,
             cellPixels: Size(columns: 16, rows: 34)))
     }
@@ -77,7 +77,7 @@ import Testing
             ["TERM": "xterm-kitty", "COLORTERM": "truecolor"])
         #expect(found == Capabilities(
             synchronizedOutput: true, colorSchemeReports: true, inBandResize: true, kittyKeyboard: true,
-            kittyGraphics: true, colorDepth: .truecolor, name: "kitty(0.51.1)", foreground: .rgb(221, 221, 221),
+            kittyGraphics: true, notifications: .osc99, colorDepth: .truecolor, name: "kitty(0.51.1)", foreground: .rgb(221, 221, 221),
             background: .rgb(0, 0, 0), colorScheme: .dark))
     }
 
@@ -92,7 +92,8 @@ import Testing
              "COLORTERM": "truecolor"])
         #expect(found == Capabilities(
             synchronizedOutput: true, colorSchemeReports: true, inBandResize: true, kittyKeyboard: true,
-            inlineImages: true, sixel: true, progressReports: true, colorDepth: .truecolor, name: "iTerm2 3.7.9",
+            inlineImages: true, sixel: true, progressReports: true, notifications: .osc9, colorDepth: .truecolor,
+            name: "iTerm2 3.7.9",
             foreground: .rgb(220, 220, 220), background: .rgb(21, 25, 30), colorScheme: .dark,
             cellPixels: Size(columns: 7, rows: 17)))
     }
@@ -106,7 +107,7 @@ import Testing
                 + "\u{1b}]11;rgb:0000/0000/0000\u{1b}\\\u{1b}[?65;4;6;18;22;52c",
             ["TERM": "xterm-256color", "TERM_PROGRAM": "WezTerm", "TERM_PROGRAM_VERSION": "20240203-110809-5046fc22"])
         #expect(found == Capabilities(
-            synchronizedOutput: true, graphemeClustering: true, inlineImages: true, sixel: true,
+            synchronizedOutput: true, graphemeClustering: true, inlineImages: true, sixel: true, notifications: .osc777,
             colorDepth: .truecolor, name: "WezTerm 20240203-110809-5046fc22", foreground: .rgb(178, 178, 178),
             background: .rgb(0, 0, 0), colorScheme: .dark))
     }

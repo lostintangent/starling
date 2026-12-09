@@ -47,6 +47,37 @@ private final class Channel {
         #expect(!host.terminal.showsProgress)
     }
 
+    @Test func aNotificationPostsOnceWhenItAppearsWhileTheTerminalIsUnfocused() {
+        for notifications in [NotificationProtocol.osc9, .osc99, .osc777] {
+            let channel = Channel()
+            let host = TestHost(size: Size(columns: 20, rows: 1),
+                                capabilities: Capabilities(notifications: notifications, colorDepth: .truecolor)) {
+                if channel.needsYou > 0 {
+                    Text("request").terminalNotification(id: "request \(channel.needsYou)", title: channel.name,
+                                                         body: "Lead needs your reply;\u{7}\u{1b}]2;pwned")
+                }
+            }
+            // One that appears while you're looking never posts, even once you look away.
+            channel.needsYou = 1
+            host.update()
+            host.setFocused(false)
+            #expect(host.terminal.notifications.isEmpty)
+            // One that appears while you're away posts once, cleaned of anything a terminal would act on.
+            channel.needsYou = 2
+            host.update()
+            channel.name = "Launch; site"
+            host.update()
+            #expect(host.terminal.notifications.count == 1)
+            let posted = host.terminal.notifications.first
+            switch notifications {
+            case .osc9: #expect(posted?.body == "Launch site: Lead needs your reply;]2;pwned")
+            case .osc99, .osc777: #expect(posted?.title == "Launch site" && posted?.body == "Lead needs your reply;]2;pwned")
+            }
+        }
+        #expect(Capabilities(replies: [], environment: ["TERM": "xterm-kitty", "TERM_PROGRAM": "kitty"]).notifications == .osc99)
+        #expect(Capabilities(replies: [], environment: ["TERM_PROGRAM": "Apple_Terminal"]).notifications == nil)
+    }
+
     @Test func progressGoesOnlyToTerminalsThatShowIt() {
         let host = TestHost(size: Size(columns: 10, rows: 1)) { Text("hi").terminalProgress(true) }
         #expect(host.screen == "hi" && !host.terminal.showsProgress)

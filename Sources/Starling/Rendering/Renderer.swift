@@ -17,6 +17,10 @@ public struct Renderer {
     public var leftRightMargins: Bool
     /// Whether the terminal shows a progress indicator for OSC 9;4.
     public var progressReports: Bool
+    /// How the terminal posts a notification, or nil where it doesn't.
+    public var notifications: NotificationProtocol?
+    /// Counts the notifications posted, for OSC 99's identifiers.
+    private var notificationCount = 0
 
     /// The cells the terminal shows, as the buffer numbers them.
     private var front: [Cell] = []
@@ -49,20 +53,23 @@ public struct Renderer {
     private var showsProgress = false
 
     public init(colorDepth: ColorDepth = .truecolor, synchronizedOutput: Bool = true, inlineImages: Bool = false,
-                tmuxPassthrough: Bool = false, leftRightMargins: Bool = false, progressReports: Bool = false) {
+                tmuxPassthrough: Bool = false, leftRightMargins: Bool = false, progressReports: Bool = false,
+                notifications: NotificationProtocol? = nil) {
         self.colorDepth = colorDepth
         self.synchronizedOutput = synchronizedOutput
         self.inlineImages = inlineImages
         self.tmuxPassthrough = tmuxPassthrough
         self.leftRightMargins = leftRightMargins
         self.progressReports = progressReports
+        self.notifications = notifications
     }
 
     public init(capabilities: Capabilities) {
         self.init(colorDepth: capabilities.colorDepth, synchronizedOutput: capabilities.synchronizedOutput,
                   inlineImages: capabilities.inlineImages && !capabilities.kittyGraphics,
-                  tmuxPassthrough: capabilities.tmux != nil && capabilities.kittyGraphics,
-                  leftRightMargins: capabilities.leftRightMargins, progressReports: capabilities.progressReports)
+                  tmuxPassthrough: capabilities.tmux?.passesThrough ?? false,
+                  leftRightMargins: capabilities.leftRightMargins, progressReports: capabilities.progressReports,
+                  notifications: capabilities.notifications)
     }
 
     /// Forgets what the terminal shows, so the next frame clears the screen and draws every cell, and sends again
@@ -134,6 +141,7 @@ public struct Renderer {
         placeCursor(buffer.cursor, size: size, start: start, into: &output)
         if output.count > start, synchronizedOutput { output.append("\u{1b}[?2026l") }
         writeTitleAndProgress(of: buffer, into: &output)
+        postNotifications(of: buffer, into: &output)
         if buffer.compact(alongside: &front) {
             sequences = []
             pen = nil
@@ -397,6 +405,47 @@ public struct Renderer {
         if progressReports, buffer.showsProgress != showsProgress {
             showsProgress = buffer.showsProgress
             output.append(showsProgress ? "\u{1b}]9;4;3\u{1b}\\" : "\u{1b}]9;4;0\u{1b}\\")
+        }
+    }
+
+    /// Posts the notifications the frame brought, in the terminal's protocol, sanitized, since their words come from
+    /// a server.
+    private mutating func postNotifications(of buffer: Buffer, into output: inout [UInt8]) {
+        defer { buffer.notifications.removeAll() }
+        guard let notifications else { return }
+        func clean(_ text: String) -> String {
+            String(String.UnicodeScalarView(text.unicodeScalars.filter { !ColumnWidth.isControl($0.value) }).prefix(1000))
+        }
+        for notification in buffer.notifications {
+            let title = clean(notification.title), body = clean(notification.body)
+            var command: [UInt8] = []
+            switch notifications {
+            case .osc9:
+                // A line starting with a number could read as another OSC 9 command, such as 4 for progress.
+                let line = "\(title): \(body)"
+                command.append("\u{1b}]9;")
+                command.append(contentsOf: Array((line.first?.isNumber ?? false ? " " + line : line).utf8))
+                command.append("\u{1b}\\")
+            case .osc777:
+                // The title ends at its first semicolon, so it has none.
+                command.append("\u{1b}]777;notify;")
+                command.append(contentsOf: Array(String(title.map { $0 == ";" ? "," : $0 }).utf8))
+                command.append(";")
+                command.append(contentsOf: Array(body.utf8))
+                command.append("\u{1b}\\")
+            case .osc99:
+                notificationCount += 1
+                command.append("\u{1b}]99;i=")
+                command.append(decimal: notificationCount)
+                command.append(":d=0:e=1;")
+                command.append(contentsOf: Base64.encode(Array(title.utf8)))
+                command.append("\u{1b}\\\u{1b}]99;i=")
+                command.append(decimal: notificationCount)
+                command.append(":p=body:e=1;")
+                command.append(contentsOf: Base64.encode(Array(body.utf8)))
+                command.append("\u{1b}\\")
+            }
+            output.append(contentsOf: tmuxPassthrough ? TerminalImage.passthrough(command) : command)
         }
     }
 
