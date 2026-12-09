@@ -6,8 +6,8 @@ import Observation
 /// Its well shows the option chosen, or `currentValueLabel` when none is, with `▾` at its end. ← and → step through
 /// the options. Space opens a menu under the well, which keeps the keyboard until it closes: typing narrows its options
 /// and ranks them as `TextMatch` does, with the matched letters in bold, ↑ and ↓ move, ⏎ chooses and ⎋ closes. In a
-/// form, its title is its row's label. A tag matches the selection as `AnyHashable` does, so `.tag("a")` stands for
-/// a `String?` selection's `"a"`.
+/// form, its title is its row's label. A tag stands for the selection's value whether or not it's optional, so
+/// `.tag("a")` and `.tag(Optional("a"))` both stand for a `String?` selection's `"a"`.
 public struct Picker<SelectionValue: Hashable, Content: View, CurrentValueLabel: View>: View, Primitive, FormRow,
     FormChoice, InputHandler {
     public var body: Never { fatalError() }
@@ -29,7 +29,7 @@ public struct Picker<SelectionValue: Hashable, Content: View, CurrentValueLabel:
         let state = node.cache as? PickerState ?? PickerState()
         node.cache = state
         let inherited = node.inherited
-        let chosen = options.first { $0.tag == AnyHashable(selection.wrappedValue) }
+        let chosen = options.first(where: isChosen)
         let well = HStack(spacing: 0) {
             if let chosen {
                 (Text(" ") + chosen.label).lineLimit(1).truncationMode(.tail)
@@ -92,7 +92,7 @@ public struct Picker<SelectionValue: Hashable, Content: View, CurrentValueLabel:
             }
             return .handled
         }
-        let chosen = options.firstIndex { $0.tag == AnyHashable(selection.wrappedValue) }
+        let chosen = options.firstIndex(where: isChosen)
         switch key {
         case Key(.left), Key(.right):
             guard !options.isEmpty else { break }
@@ -110,6 +110,12 @@ public struct Picker<SelectionValue: Hashable, Content: View, CurrentValueLabel:
 
     private func choose(_ option: PickerOption) {
         if let value = option.tag.base as? SelectionValue { selection.wrappedValue = value }
+    }
+
+    /// Whether an option stands for the selection, as its tag cast to the selection's type, which wraps a value in an
+    /// optional where the selection is one.
+    private func isChosen(_ option: PickerOption) -> Bool {
+        option.tag.base as? SelectionValue == selection.wrappedValue
     }
 
     /// The options, in order: each `Text` inside that a tag marks.

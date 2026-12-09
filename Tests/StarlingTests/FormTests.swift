@@ -115,8 +115,11 @@ private let ink = Color.rgb(240, 240, 240), quiet = Color.rgb(130, 130, 130), ac
         let settings = Settings()
         settings.field.current = .model
         let host = form(settings)
+        // A plain tag stands for an optional selection's value.
         host.press(Key(.left))
-        #expect(settings.model == "Haiku")
+        host.press(Key(.left))
+        #expect(settings.model == "Sonnet" && host.screen.contains("Lead model   Sonnet"))
+        host.press(Key(.right))
         host.press(Key(.right))
         #expect(settings.model == "Opus")
         host.press(Key(" "))
