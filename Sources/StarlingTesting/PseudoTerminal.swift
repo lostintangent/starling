@@ -19,6 +19,9 @@ public final class PseudoTerminal: @unchecked Sendable {
     private var exitStatus: Int32?
     /// What the program wrote since its last probe was answered, for finding a query that two reads split.
     private var recent: [UInt8] = []
+    /// Reads between waits too, as a terminal never stops reading, so a program never blocks on a full terminal while
+    /// a test does something else.
+    private var reader: DispatchSourceTimer?
 
     /// Why the program didn't do what a test waited for.
     public struct Failure: Error, CustomStringConvertible {
@@ -81,6 +84,11 @@ public final class PseudoTerminal: @unchecked Sendable {
         self.processIdentifier = process
         self.answers = Array(answers.utf8)
         screen = TestTerminal(size: size)
+        let reader = DispatchSource.makeTimerSource(queue: queue)
+        reader.schedule(deadline: .now(), repeating: .milliseconds(10))
+        reader.setEventHandler { [weak self] in self?.readOnce(waiting: 0) }
+        reader.resume()
+        self.reader = reader
     }
 
     /// The highest file this process has open. A process may open thousands, so the child marks only those up to a
@@ -94,6 +102,7 @@ public final class PseudoTerminal: @unchecked Sendable {
     }
 
     deinit {
+        reader?.cancel()
         if exitStatus == nil {
             kill(processIdentifier, SIGKILL)
             waitpid(processIdentifier, nil, 0)
@@ -166,10 +175,10 @@ public final class PseudoTerminal: @unchecked Sendable {
         }
     }
 
-    /// Reads what the program wrote within a moment, answering its probe, and notes when it exits.
-    private func readOnce() {
+    /// Reads what the program wrote within `milliseconds`, answering its probe, and notes when it exits.
+    private func readOnce(waiting milliseconds: Int32 = 20) {
         var poll = pollfd(fd: terminal, events: Int16(POLLIN), revents: 0)
-        if Darwin.poll(&poll, 1, 20) > 0 {
+        if Darwin.poll(&poll, 1, milliseconds) > 0 {
             var buffer = [UInt8](repeating: 0, count: 1 << 16)
             let count = read(terminal, &buffer, buffer.count)
             if count > 0 {
