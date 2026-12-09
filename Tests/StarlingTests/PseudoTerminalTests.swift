@@ -26,4 +26,13 @@ import StarlingTesting
         try await terminal.wait(for: "you typed hello")
         #expect(try await terminal.quit(with: Key("d", .control)) >> 8 == 3)
     }
+
+    @Test func aResizeReachesTheProgramThroughItsControllingTerminal() async throws {
+        // The trap runs only if SIGWINCH reaches the shell, unblocked, and stty reads the size from the terminal.
+        let script = "trap 'stty size' WINCH; echo ready; while :; do sleep 0.05; done"
+        let terminal = try PseudoTerminal("/bin/sh", arguments: ["-c", script], size: Size(columns: 40, rows: 4))
+        try await terminal.wait(for: "ready")
+        try await terminal.resize(to: Size(columns: 60, rows: 20))
+        try await terminal.wait(for: "20 60")
+    }
 }

@@ -14,7 +14,6 @@ public final class PseudoTerminal: @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "Starling.PseudoTerminal")
     private let terminal: Int32
-    private let process: pid_t
     private let answers: [UInt8]
     private var screen: TestTerminal
     private var exitStatus: Int32?
@@ -27,48 +26,60 @@ public final class PseudoTerminal: @unchecked Sendable {
         public init(_ description: String) { self.description = description }
     }
 
+    /// The program's process.
+    public let processIdentifier: pid_t
+
     /// Starts `executable` with `arguments` in a terminal of `size`, leading a session of its own whose controlling
-    /// terminal is this one, as a shell starts a program, so a resize reaches it. The program inherits the test's
-    /// environment as an `xterm-256color` that claims no colors of its own, plus `environment`. The terminal answers
-    /// each DA1 the program sends with `answers`.
+    /// terminal is this one, as a shell starts a program, so a resize reaches it. The program starts with no signal
+    /// blocked or ignored, whatever thread starts it. It inherits the test's environment as an `xterm-256color` that
+    /// claims no colors of its own, plus `environment`.
+    /// The terminal answers each DA1 the program sends with `answers`.
     public init(_ executable: String, arguments: [String] = [], environment: [String: String] = [:],
                 size: Size = Size(columns: 140, rows: 40), answers: String = PseudoTerminal.plainTerminal) throws {
+        guard access(executable, X_OK) == 0 else { throw Failure("Couldn't start \(executable): it isn't executable.") }
         let environment = ProcessInfo.processInfo.environment.filter { !["NO_COLOR", "COLORTERM"].contains($0.key) }
             .merging(["TERM": "xterm-256color"]) { $1 }.merging(environment) { $1 }
         var window = winsize(ws_row: UInt16(size.rows), ws_col: UInt16(size.columns), ws_xpixel: 0, ws_ypixel: 0)
-        var terminal: Int32 = 0, device: Int32 = 0
-        guard openpty(&terminal, &device, nil, nil, &window) == 0 else { throw Failure("Couldn't open a pseudo-terminal.") }
-        defer { close(device) }
-        var attributes = posix_spawnattr_t(bitPattern: 0)
-        posix_spawnattr_init(&attributes)
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
-        var actions = posix_spawn_file_actions_t(bitPattern: 0)
-        posix_spawn_file_actions_init(&actions)
-        posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, ptsname(terminal), O_RDWR, 0)
-        posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDOUT_FILENO)
-        posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDERR_FILENO)
-        posix_spawn_file_actions_addclose(&actions, terminal)
-        posix_spawn_file_actions_addclose(&actions, device)
         let argv = ([executable] + arguments).map { strdup($0) } + [nil]
         let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
-        defer {
-            for pointer in argv + envp { free(pointer) }
-            posix_spawn_file_actions_destroy(&actions)
-            posix_spawnattr_destroy(&attributes)
+        defer { for pointer in argv + envp { free(pointer) } }
+        var none = sigset_t()
+        sigemptyset(&none)
+
+        // posix_spawn opens the terminal before the new session exists, so the program would have no controlling
+        // terminal. forkpty makes the session and its terminal. Between fork and exec, the child may only call what's
+        // safe while another thread holds a lock, so it resets its signals and executes the program with values made
+        // before the fork and no Swift generics, whose metadata takes a lock the first time.
+        var terminal: Int32 = 0
+        let process = argv.withUnsafeBufferPointer { argv in
+            envp.withUnsafeBufferPointer { envp in
+                let path = argv[0], arguments = argv.baseAddress, entries = envp.baseAddress
+                let process = forkpty(&terminal, nil, nil, &window)
+                if process == 0 {
+                    sigprocmask(SIG_SETMASK, &none, nil)
+                    var signal: Int32 = 1
+                    while signal < NSIG {
+                        _ = Darwin.signal(signal, SIG_DFL)
+                        signal += 1
+                    }
+                    execve(path, arguments, entries)
+                    _exit(127)
+                }
+                return process
+            }
         }
-        var process: pid_t = 0
-        let status = posix_spawn(&process, executable, &actions, &attributes, argv, envp)
-        guard status == 0 else { throw Failure("Couldn't start \(executable): \(String(cString: strerror(status))).") }
+        guard process > 0 else { throw Failure("Couldn't start \(executable): \(String(cString: strerror(errno))).") }
+        _ = fcntl(terminal, F_SETFD, FD_CLOEXEC)
         self.terminal = terminal
-        self.process = process
+        self.processIdentifier = process
         self.answers = Array(answers.utf8)
         screen = TestTerminal(size: size)
     }
 
     deinit {
         if exitStatus == nil {
-            kill(process, SIGKILL)
-            waitpid(process, nil, 0)
+            kill(processIdentifier, SIGKILL)
+            waitpid(processIdentifier, nil, 0)
         }
         close(terminal)
     }
@@ -81,7 +92,7 @@ public final class PseudoTerminal: @unchecked Sendable {
         try await onQueue { [self] in
             let deadline = ContinuousClock.now.advanced(by: timeout)
             while !(!screen.isSynchronizing && condition(screen)) {
-                guard exitStatus == nil else { throw Failure("It exited before it showed \(what):\n\(screen.screen)") }
+                guard exitStatus == nil else { throw Failure("It exited with status \(exitStatus!) before it showed \(what):\n\(screen.screen)") }
                 guard ContinuousClock.now < deadline else { throw Failure("It never showed \(what):\n\(screen.screen)") }
                 readOnce()
             }
@@ -151,7 +162,7 @@ public final class PseudoTerminal: @unchecked Sendable {
             }
         }
         var status: Int32 = 0
-        if exitStatus == nil, waitpid(process, &status, WNOHANG) == process { exitStatus = status }
+        if exitStatus == nil, waitpid(processIdentifier, &status, WNOHANG) == processIdentifier { exitStatus = status }
     }
 
     private func onQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
