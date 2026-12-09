@@ -32,7 +32,10 @@ public struct Form<Content: View>: View, Primitive, InputHandler {
             collect(section.rows, at: item.identity + [.second], into: &rows)
             titles += rows.compactMap { formTitle(of: $0.view) }
             children += rows
-            if let footer = section.footer {
+            // A footer that shows nothing, as an `if` that's false, takes no line.
+            var footer: [ChildView] = []
+            if let content = section.footer { collect(content, at: [], into: &footer) }
+            if !footer.isEmpty {
                 children.append(ChildView(identity: item.identity + [.index(0)], view: FormFooter(content: footer)))
             }
             isAfterSection = true
@@ -152,13 +155,13 @@ protocol FormSection {
 struct FormFooter: View, Primitive {
     var body: Never { fatalError() }
 
-    let content: any View
+    let content: [ChildView]
 
     func children(of node: Node, into children: inout [ChildView]) {
         let indent = String(repeating: " ", count: (node.inherited.formLabelWidth ?? 0) + 1)
         children.append(ChildView(identity: [], view: HStack(alignment: .top, spacing: 0) {
             Text(indent)
-            AnyContent(view: content)
+            ChildViews(content)
             Text(" ")
         }))
     }
@@ -234,11 +237,13 @@ public struct TextField: View, Primitive, FormRow {
     }
 }
 
-/// Any view, for a view kept as a value of its own, such as a section's footer.
-struct AnyContent: View, Primitive {
+/// Views already gathered, such as a section's footer, one under another.
+struct ChildViews: View, Primitive {
     var body: Never { fatalError() }
 
-    let view: any View
+    let views: [ChildView]
 
-    func children(into children: inout [ChildView]) { collect(view, at: [], into: &children) }
+    init(_ views: [ChildView]) { self.views = views }
+
+    func children(into children: inout [ChildView]) { children += views }
 }

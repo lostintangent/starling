@@ -41,7 +41,7 @@ private let ink = Color.rgb(240, 240, 240), quiet = Color.rgb(130, 130, 130), ac
                         }
                         .focused(settings.field, equals: .model)
                     } footer: {
-                        Text("Applies next time")
+                        if settings.purpose.isEmpty { Text("Applies next time") }
                     }
                 }
                 .focused(settings.app, equals: "settings")
@@ -72,6 +72,10 @@ private let ink = Color.rgb(240, 240, 240), quiet = Color.rgb(130, 130, 130), ac
         settings.name = "x"
         host.update()
         #expect(host.screen.hasPrefix("▌Name         x\n             Too short\n Purpose"))
+        // A footer that shows nothing takes no line.
+        settings.purpose = "Launch"
+        host.update()
+        #expect(host.screen.hasSuffix("Lead model   Choose one             ▾"))
         // A view inside another focus's view has the keyboard only while that view does.
         settings.app.current = "elsewhere"
         host.update()
