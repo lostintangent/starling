@@ -35,4 +35,11 @@ import StarlingTesting
         try await terminal.resize(to: Size(columns: 60, rows: 20))
         try await terminal.wait(for: "20 60")
     }
+
+    @Test func showsACharacterThatArrivesSplitAcrossReads() {
+        // The pty hands over a program's output in whatever pieces it holds, which can end partway through a character.
+        var terminal = TestTerminal(size: Size(columns: 10, rows: 1))
+        for byte in "⏎ send 🏃".utf8 { terminal.read([byte]) }
+        #expect(terminal.text(ofRow: 0) == "⏎ send 🏃 ")
+    }
 }

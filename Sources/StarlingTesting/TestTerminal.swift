@@ -71,7 +71,21 @@ public struct TestTerminal {
             bytesRead += 1
             read(byte)
         }
+        // A read can end partway through a character, so its first bytes wait for the rest.
+        let partial = text.suffix(partialCharacterLength)
+        text.removeLast(partial.count)
         flushText()
+        text.append(contentsOf: partial)
+    }
+
+    /// How many bytes at the end of the text begin a character whose other bytes haven't arrived.
+    private var partialCharacterLength: Int {
+        for length in 1...3 where length <= text.count && text[text.count - length] & 0xc0 != 0x80 {
+            let lead = text[text.count - length]
+            let needed = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1
+            return needed > length ? length : 0
+        }
+        return 0
     }
 
     /// The character in a cell, which is nil for the right half of a wide one.
