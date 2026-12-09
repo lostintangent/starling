@@ -3,8 +3,8 @@ import Starling
 
 /// A terminal that reads back what a renderer writes, so a test can render any buffer at any size and compare the
 /// cells a terminal would show. It understands what Starling writes: text, cursor moves, erasing, scrolling within
-/// margins, SGR, OSC 8 links and the modes, and it places each character in the cells its column width says, as a
-/// terminal with grapheme clustering does.
+/// margins, SGR, OSC 8 links and the modes, and what tmux writes besides, its character sets among them. It places
+/// each character in the cells its column width says, as a terminal with grapheme clustering does.
 public struct TestTerminal {
     public private(set) var size: Size
     /// Where the cursor is, and whether it shows.
@@ -36,6 +36,10 @@ public struct TestTerminal {
     /// Mode 69, under which `CSI s` sets the left and right margins.
     private var hasLeftRightMargins = false
     private var state = State.ground
+    /// The character sets G0 and G1, and whether SO has shifted to G1, as tmux draws lines in DEC's special graphics
+    /// where it can't count on UTF-8.
+    private var charsets: (g0: Charset, g1: Charset) = (.ascii, .ascii)
+    private var isShifted = false
     private var sequence: [UInt8] = []
     private var text: [UInt8] = []
 
@@ -139,6 +143,16 @@ public struct TestTerminal {
 
     private enum State {
         case ground, escape, csi, string, stringEscape
+        /// An escape with an intermediate byte, such as `ESC ( 0`, waiting for its final byte.
+        case escapeIntermediate(UInt8)
+    }
+
+    private enum Charset {
+        case ascii, specialGraphics
+
+        /// DEC's special graphics, which draw lines and a few symbols in place of `_` and the lowercase letters.
+        static let graphics: [Character: Character] = Dictionary(uniqueKeysWithValues: zip(
+            "_`abcdefghijklmnopqrstuvwxyz{|}~", " ◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·"))
     }
 
     private mutating func read(_ byte: UInt8) {
@@ -154,11 +168,14 @@ public struct TestTerminal {
             case 0x0d: cursorPosition.column = 0
             case 0x0a: lineFeed()
             case 0x08: cursorPosition.column = max(0, cursorPosition.column - 1)
+            case 0x0e: isShifted = true
+            case 0x0f: isShifted = false
             default: break
             }
         case .escape:
             sequence.removeAll(keepingCapacity: true)
             switch byte {
+            case 0x20...0x2f: state = .escapeIntermediate(byte)
             case UInt8(ascii: "["): state = .csi
             case UInt8(ascii: "]"), UInt8(ascii: "P"), UInt8(ascii: "_"), UInt8(ascii: "^"), UInt8(ascii: "X"):
                 sequence.append(byte)
@@ -193,13 +210,22 @@ public struct TestTerminal {
                 state = .escape
                 read(byte)
             }
+        case .escapeIntermediate(let intermediate):
+            // More intermediates can come before the final byte.
+            guard !(0x20...0x2f).contains(byte) else { return }
+            state = .ground
+            let charset: Charset = byte == UInt8(ascii: "0") ? .specialGraphics : .ascii
+            if intermediate == UInt8(ascii: "(") { charsets.g0 = charset }
+            if intermediate == UInt8(ascii: ")") { charsets.g1 = charset }
         }
     }
 
     private mutating func flushText() {
         guard !text.isEmpty else { return }
         defer { text.removeAll(keepingCapacity: true) }
+        let isGraphics = (isShifted ? charsets.g1 : charsets.g0) == .specialGraphics
         for character in String(decoding: text, as: UTF8.self) {
+            let character = isGraphics ? Charset.graphics[character] ?? character : character
             let width = ColumnWidth.of(character)
             guard width > 0 else { continue }
             if cursorPosition.column + width > size.columns {

@@ -148,7 +148,7 @@ Each one shows where it ends under reduced motion and while motion is paused.
 
 ## Testing
 
-**`TestTerminal`** reads back everything the renderer writes: text and its widths, cursor moves, erasing, scrolling within margins, SGR, links, the title and its stack, progress, notifications, and the modes. So a test renders a buffer or a view at any size and compares cells, and `svg()` draws what it shows for a person to look at.
+**`TestTerminal`** reads back everything the renderer writes: text and its widths, cursor moves, erasing, scrolling within margins, SGR, links, the title and its stack, progress, notifications, and the modes. It follows what tmux writes too, its character sets among them, so a workflow can run `toy` inside tmux. So a test renders a buffer or a view at any size and compares cells, and `svg()` draws what it shows for a person to look at.
 
 **`TestHost`** runs views through the real tree and renderer into a test terminal, with typing, pasting, clicks, resizes, focus and a test clock. `advance(by:)` draws each frame the loop would, paced the same way, and `frames` counts them. It stands in for the clipboard and for a program the terminal is handed to.
 

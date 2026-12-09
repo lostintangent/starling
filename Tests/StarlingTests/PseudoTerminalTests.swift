@@ -42,4 +42,12 @@ import StarlingTesting
         for byte in "⏎ send 🏃".utf8 { terminal.read([byte]) }
         #expect(terminal.text(ofRow: 0) == "⏎ send 🏃 ")
     }
+
+    @Test func followsTheCharacterSetsTmuxDrawsWith() {
+        // tmux names G0 as ASCII before most of what it writes, and where it can't count on UTF-8, it draws lines in
+        // DEC's special graphics, through G0 or through G1 and SO.
+        var terminal = TestTerminal(size: Size(columns: 12, rows: 1))
+        terminal.read(Array("\u{1b}(Bok \u{1b}(0lqk\u{1b}(B \u{1b})0\u{0e}x\u{0f}x".utf8))
+        #expect(terminal.text(ofRow: 0) == "ok ┌─┐ │x   ")
+    }
 }
