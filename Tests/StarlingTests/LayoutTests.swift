@@ -1,6 +1,14 @@
+import Observation
 import Testing
 import Starling
 import StarlingTesting
+
+@MainActor
+@Observable
+private final class Mentioning {
+    var isOpen = true
+    var picked: [String] = []
+}
 
 @MainActor
 @Suite struct LayoutTests {
@@ -57,6 +65,44 @@ import StarlingTesting
         #expect(host.screen == "row\n···!")
         #expect(host.terminal.style(at: Point(column: 8, row: 0)).background == wash)
         #expect(host.terminal.style(at: Point(column: 8, row: 1)).background == .default)
+    }
+
+    @Test func aPopoverFloatsOverWhatsAboveItsAnchorAndFlipsBelowWhenThereIsNoRoom() {
+        let mentioning = Mentioning()
+        func menu() -> some View {
+            VStack(alignment: .leading) {
+                Text("Ada").onTapGesture { mentioning.picked.append("Ada") }
+                Text("Iris").onTapGesture { mentioning.picked.append("Iris") }
+            }
+            .background(.rgb(40, 40, 48))
+            .padding(.leading, 2)
+        }
+        let host = TestHost(size: Size(columns: 12, rows: 4)) {
+            VStack(alignment: .leading) {
+                Text("transcript")
+                Text("more")
+                Spacer()
+                Text("> @").popover(isPresented: mentioning.isOpen) { menu() }
+            }
+        }
+        // It covers what's above the field, from the field's leading edge and the panel's padding, and only where
+        // it draws.
+        #expect(host.screen == "transcript\nmoAda\n  Iris\n> @")
+        // It takes clicks before what it covers.
+        host.click(at: Point(column: 3, row: 2))
+        #expect(mentioning.picked == ["Iris"])
+        // Closing it shows what it covered.
+        mentioning.isOpen = false
+        #expect(host.screen == "transcript\nmore\n\n> @")
+
+        // A field at the top has no room above, so its menu goes below.
+        let top = TestHost(size: Size(columns: 12, rows: 4)) {
+            VStack(alignment: .leading) {
+                Text("> @").popover(isPresented: true) { menu() }
+                Text("transcript")
+            }
+        }
+        #expect(top.screen == "> @\ntrAda ript\n  Iris")
     }
 
     @Test func dividersFollowTheirStack() {

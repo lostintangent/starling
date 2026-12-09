@@ -20,6 +20,9 @@ final class Node {
     var inherited: Inherited
     var frame = Rect(column: 0, row: 0, columns: 0, rows: 0)
     var isPlaced = false
+    /// Whether the node floats over the views around it, as a popover's panel does: drawn last, hit first, and
+    /// clipped only by the screen.
+    var isFloating = false
     /// Whether the node must be evaluated again, because something it read changed.
     var isInvalid = true
     /// Whether the node's cached sizes are out of date.

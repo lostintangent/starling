@@ -105,6 +105,11 @@ public struct EdgeInsets: Hashable, Sendable {
     }
 }
 
+/// The top or the bottom, as of a list to scroll to or a view a popover attaches to.
+public enum VerticalEdge: Hashable, Sendable {
+    case top, bottom
+}
+
 public enum Edge: Hashable, Sendable {
     case top, leading, bottom, trailing
 

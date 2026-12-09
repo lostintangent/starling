@@ -12,6 +12,8 @@ package final class ViewTree {
     private(set) var nodes: [Int: Node] = [:]
     /// The nodes that may take the keyboard.
     var focusTargets: Set<Int> = []
+    /// The nodes that float over the rest, in the order they appeared, which draw last and take clicks first.
+    private(set) var floating: Set<Int> = []
     /// The terminal's title and whether its progress indicator shows, as the views on screen set them.
     var titles = TerminalClaims<String>()
     var progress = TerminalClaims<Bool>()
@@ -246,6 +248,7 @@ package final class ViewTree {
             buffer.cursorOwner = nil
         }
         node.primitive?.unmount(node, from: self)
+        floating.remove(node.id)
         nodes[node.id] = nil
         node.isTracked = false
         node.generation &+= 1
@@ -324,6 +327,16 @@ package final class ViewTree {
     }
 
     /// Places a node in `bounds`, damaging where it was and where it goes if they differ.
+    /// Makes a node float over the views around it.
+    func float(_ node: Node) {
+        guard !node.isFloating else { return }
+        node.isFloating = true
+        floating.insert(node.id)
+    }
+
+    /// The floating nodes, bottom to top.
+    var floatingNodes: [Node] { floating.sorted().compactMap { nodes[$0] } }
+
     func place(_ node: Node, in bounds: Rect) {
         node.placedInPass = pass
         if !node.isPlaced || node.frame != bounds {
@@ -360,9 +373,11 @@ package final class ViewTree {
 
     private func drawDamage() -> Bool {
         guard !damage.isEmpty else { return false }
+        let floating = floatingNodes
         for rect in Self.merge(damage) {
             buffer.fill(rect)
             draw(root, clip: rect)
+            for node in floating { draw(node, clip: rect) }
         }
         damage.removeAll(keepingCapacity: true)
         return true
@@ -375,7 +390,7 @@ package final class ViewTree {
                                               style: node.inherited.style, opacity: node.inherited.opacity,
                                               ink: ink, paper: paper, node: node.id,
                                               reducesMotion: environment.reduceMotion))
-        for child in node.children { draw(child, clip: visible) }
+        for child in node.children where !child.isFloating { draw(child, clip: visible) }
     }
 
     /// Joins rectangles that overlap or touch, and joins all of them once there are very many, so a frame draws each

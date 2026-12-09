@@ -196,10 +196,6 @@ public final class ScrollPosition {
         case lines(Int)
     }
 
-    public enum VerticalEdge: Hashable, Sendable {
-        case top, bottom
-    }
-
     public init(edge: VerticalEdge = .top) {
         isAtEnd = edge == .bottom
         request = .edge(edge)

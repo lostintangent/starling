@@ -140,7 +140,8 @@ extension ViewTree {
 
     /// Sends the mouse to the topmost view under it, then its ancestors.
     package func handle(_ mouse: Mouse) -> Bool {
-        bubble(from: node(at: mouse.position, in: root)) { $0.handle(mouse, node: $1, tree: self) }
+        let floating = floatingNodes.reversed().lazy.compactMap { self.node(at: mouse.position, in: $0) }.first
+        return bubble(from: floating ?? node(at: mouse.position, in: root)) { $0.handle(mouse, node: $1, tree: self) }
     }
 
     private func bubble(from node: Node?, _ handle: (any InputHandler, Node) -> KeyPress.Result) -> Bool {
@@ -172,7 +173,7 @@ extension ViewTree {
         guard node.frame.contains(point) else { return nil }
         // What a drawer dims takes no clicks of its own, so they go to the drawer.
         if node.inherited.isInert { return node }
-        for child in node.children.reversed() {
+        for child in node.children.reversed() where !child.isFloating {
             if let hit = self.node(at: point, in: child) { return hit }
         }
         return node
