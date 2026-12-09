@@ -122,6 +122,14 @@ public final class TestHost {
         update()
     }
 
+    /// Drags with the left button from `start` to `end`, then lets go there.
+    public func drag(from start: Point, to end: Point) {
+        _ = tree.handle(Mouse(.press(.left), at: start))
+        _ = tree.handle(Mouse(.drag(.left), at: end))
+        _ = tree.handle(Mouse(.release(.left), at: end))
+        update()
+    }
+
     public func scroll(_ direction: Mouse.Direction, at point: Point) {
         _ = tree.handle(Mouse(.scroll(direction), at: point))
         update()

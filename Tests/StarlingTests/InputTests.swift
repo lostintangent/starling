@@ -181,6 +181,23 @@ private final class Screen {
         #expect(screen.draft == "a[31mb\nc    d")
     }
 
+    @Test func aDragKeepsTheMouseFromItsPressUntilTheButtonComesUp() {
+        var moves: [Int] = [], ended: Int?
+        let host = TestHost(size: Size(columns: 20, rows: 1)) {
+            HStack(spacing: 0) {
+                Text("│").gesture(DragGesture()
+                    .onChanged { moves.append($0.translation.columns) }
+                    .onEnded { ended = $0.translation.columns })
+                Text("transcript")
+            }
+        }
+        // The pointer leaves the edge for the transcript, and the edge still has it.
+        host.drag(from: Point(column: 0, row: 0), to: Point(column: 8, row: 0))
+        #expect(moves == [8] && ended == 8)
+        host.drag(from: Point(column: 4, row: 0), to: Point(column: 1, row: 0))
+        #expect(moves == [8])
+    }
+
     @Test func focusMovesTheCursorAndClicksReachTheirViews() {
         let screen = Screen()
         let host = composer(screen)

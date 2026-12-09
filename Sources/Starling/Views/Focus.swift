@@ -34,9 +34,49 @@ extension View {
         PasteHandler(action: action, content: self)
     }
 
+    /// Follows a drag with the left button that starts on the view, as SwiftUI's drag gesture does. The view keeps the
+    /// mouse from the press until the button comes up, wherever the pointer goes, as a pane's edge does while it's
+    /// dragged.
+    public func gesture(_ gesture: DragGesture) -> some View {
+        DragHandler(gesture: gesture, content: self)
+    }
+
     /// Runs `action` when the view is clicked.
     public func onTapGesture(perform action: @escaping @MainActor () -> Void) -> some View {
         TapHandler(action: action, content: self)
+    }
+}
+
+/// A drag with the left button: `.gesture(DragGesture().onChanged { width = start + $0.translation.columns })`.
+public struct DragGesture {
+    /// Where a drag is, on the screen: where the button went down, and where the pointer is now.
+    public struct Value: Hashable, Sendable {
+        public let startLocation: Point
+        public let location: Point
+
+        /// How far the pointer has moved since the button went down.
+        public var translation: Size {
+            Size(columns: location.column - startLocation.column, rows: location.row - startLocation.row)
+        }
+    }
+
+    var changed: (@MainActor (Value) -> Void)?
+    var ended: (@MainActor (Value) -> Void)?
+
+    public init() {}
+
+    /// Runs `action` each time the pointer moves while the button is down.
+    public func onChanged(_ action: @escaping @MainActor (Value) -> Void) -> DragGesture {
+        var gesture = self
+        gesture.changed = action
+        return gesture
+    }
+
+    /// Runs `action` when the button comes up.
+    public func onEnded(_ action: @escaping @MainActor (Value) -> Void) -> DragGesture {
+        var gesture = self
+        gesture.ended = action
+        return gesture
     }
 }
 
@@ -112,6 +152,28 @@ struct PasteHandler<Content: View>: View, Modifier, InputHandler {
     func handle(paste text: String, node: Node, tree: ViewTree) -> KeyPress.Result { action(text) }
 }
 
+struct DragHandler<Content: View>: View, Modifier, InputHandler {
+    let gesture: DragGesture
+    let content: Content
+
+    func handle(_ mouse: Mouse, node: Node, tree: ViewTree) -> KeyPress.Result {
+        switch mouse.action {
+        case .press(.left):
+            tree.mouseCapture = (node.id, mouse.position)
+        case .drag(.left):
+            guard let start = tree.mouseCapture?.start else { return .ignored }
+            gesture.changed?(DragGesture.Value(startLocation: start, location: mouse.position))
+        case .release:
+            guard let start = tree.mouseCapture?.start else { return .ignored }
+            tree.mouseCapture = nil
+            gesture.ended?(DragGesture.Value(startLocation: start, location: mouse.position))
+        default:
+            return .ignored
+        }
+        return .handled
+    }
+}
+
 struct TapHandler<Content: View>: View, Modifier, InputHandler {
     var isHitTestable: Bool { true }
     let action: @MainActor () -> Void
@@ -140,9 +202,17 @@ extension ViewTree {
         return route { $0.handle(paste: text, node: $1, tree: self) }
     }
 
-    /// Sends the mouse to the topmost view under it, then its ancestors.
+    /// Sends the mouse to the topmost view under it, then its ancestors, or while a drag holds it, to the view the
+    /// drag started on.
     package func handle(_ mouse: Mouse) -> Bool {
         if needsUpdate { update() }
+        if let capture = mouseCapture {
+            guard let node = nodes[capture.node], let handler = node.view as? any InputHandler else {
+                mouseCapture = nil
+                return false
+            }
+            return handler.handle(mouse, node: node, tree: self) == .handled
+        }
         let floating = floatingNodes.reversed().lazy.compactMap { self.node(at: mouse.position, in: $0) }.first
         return bubble(from: floating ?? node(at: mouse.position, in: root)) { $0.handle(mouse, node: $1, tree: self) }
     }

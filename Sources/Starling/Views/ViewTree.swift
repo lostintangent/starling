@@ -12,6 +12,8 @@ package final class ViewTree {
     private(set) var nodes: [Int: Node] = [:]
     /// The nodes that may take the keyboard.
     var focusTargets: Set<Int> = []
+    /// The node a drag started on, which keeps the mouse until the button comes up, and where the drag started.
+    var mouseCapture: (node: Int, start: Point)?
     /// The nodes that float over the rest, in the order they appeared, which draw last and take clicks first.
     private(set) var floating: Set<Int> = []
     /// The terminal's title and whether its progress indicator shows, as the views on screen set them.
