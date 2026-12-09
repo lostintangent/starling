@@ -14,7 +14,17 @@ public protocol App {
 extension App {
     /// Takes over the terminal, runs the app until it quits or the terminal goes, and gives the terminal back.
     public func run(environment: [String: String] = Terminal.environment, reduceMotion: Bool = false) async throws {
-        let terminal = try await Terminal.open(environment: environment)
+        await run(on: try await Terminal.open(environment: environment), reduceMotion: reduceMotion)
+    }
+
+    /// Runs the app on a terminal already taken over until it quits or the terminal goes, and gives the terminal
+    /// back. Opening the terminal while the app is still being made, off the main actor, hides the probe's round
+    /// trip behind that work:
+    ///
+    ///     let opening = Task.detached { try await Terminal.open() }
+    ///     let app = MyApp()
+    ///     await app.run(on: try await opening.value)
+    public func run(on terminal: Terminal, reduceMotion: Bool = false) async {
         defer { terminal.close() }
         let loop = FrameLoop(terminal: terminal, content: AppRoot(app: self), reduceMotion: reduceMotion)
         await loop.run()
