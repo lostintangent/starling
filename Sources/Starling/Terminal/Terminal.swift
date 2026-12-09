@@ -174,11 +174,22 @@ final class Terminal: Sendable {
     /// terminal's. The device's own path matters, since macOS can't watch /dev/tty for input.
     private static func devicePath() -> String? {
         for descriptor in [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO] where isatty(descriptor) != 0 {
-            if let name = ttyname(descriptor) { return String(cString: name) }
+            if let path = path(of: descriptor) { return path }
         }
         let descriptor = Darwin.open("/dev/tty", O_RDONLY | O_NOCTTY)
         guard descriptor >= 0 else { return nil }
         defer { Darwin.close(descriptor) }
+        return path(of: descriptor)
+    }
+
+    /// The path of the device a terminal file is open on, which the file knows. `ttyname` searches all of `/dev` for
+    /// it, which takes milliseconds, so it's left for a file opened as `/dev/tty`, which names only that.
+    private static func path(of descriptor: Int32) -> String? {
+        let path = withUnsafeTemporaryAllocation(of: CChar.self, capacity: Int(MAXPATHLEN)) { buffer in
+            guard let start = buffer.baseAddress, fcntl(descriptor, F_GETPATH, start) == 0 else { return String?.none }
+            return String(cString: start)
+        }
+        if let path, path != "/dev/tty" { return path }
         return ttyname(descriptor).map { String(cString: $0) }
     }
 }

@@ -4,13 +4,16 @@
 final class Node {
     let id: Int
     var view: any View {
-        didSet { primitive = view as? any Primitive }
+        // A node's views are all of one type, so only a primitive's is cast again.
+        didSet { if primitive != nil { primitive = view as? any Primitive } }
     }
     /// The view as a primitive, cast once whenever the view changes rather than whenever it's laid out or drawn.
     private(set) var primitive: (any Primitive)?
     /// Where the node sits among its siblings, by position, branch or id.
     let identity: [IdentityPart]
     let viewType: ObjectIdentifier
+    /// Whether the view stands for several, as a list row's `if` does, which become its children.
+    let isList: Bool
     let depth: Int
     /// The node's parent, which outlives it while it's mounted. It's unowned, since a weak reference would give every
     /// node a side table and slow every retain in a traversal.
@@ -52,6 +55,7 @@ final class Node {
         depth = (parent?.depth ?? -1) + 1
         self.inherited = inherited
         primitive = view as? any Primitive
+        isList = primitive == nil && view is any ViewList
     }
 }
 
@@ -126,6 +130,8 @@ protocol Primitive: View where Body == Never {
     /// over its whole frame, such as a list. The empty space in a stack or around a spacer lets the mouse through to
     /// what's under it, as in SwiftUI.
     var isHitTestable: Bool { get }
+    /// The priority a stack offers this view space in, or nil to take its one child's, as a modifier does.
+    var layoutPriority: Double? { get }
 }
 
 extension Primitive {
@@ -145,6 +151,7 @@ extension Primitive {
     func mount(_ node: Node, in tree: ViewTree) {}
     func unmount(_ node: Node, from tree: ViewTree) {}
     var isHitTestable: Bool { false }
+    var layoutPriority: Double? { nil }
 }
 
 /// A primitive that wraps one view, its content, such as padding, a frame or a style.

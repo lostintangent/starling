@@ -171,7 +171,7 @@ package final class ViewTree {
             defer { EnvironmentValues.isEvaluating = false }
             if let primitive = node.primitive {
                 primitive.children(of: node, into: &views)
-            } else if node.view is any ViewList {
+            } else if node.isList {
                 // A view that stands for several, such as a list row's `if`, holds them as children.
                 Starling.collect(node.view, at: [], into: &views)
             } else {
@@ -236,12 +236,14 @@ package final class ViewTree {
     /// Gives a node a new value from its parent, and evaluates it again unless nothing changed.
     private func update(_ node: Node, with view: any View, inherited: Inherited) {
         let inheritanceChanged = inherited != node.inherited
-        guard node.isInvalid || inheritanceChanged || !areEqual(node.view, view) else { return }
-        if node.isPlaced, inheritanceChanged || (view as? any Primitive)?.drawsDifferently(from: node.view) ?? false {
+        let isUnchanged = areEqual(node.view, view)
+        guard node.isInvalid || inheritanceChanged || !isUnchanged else { return }
+        if !isUnchanged { node.version &+= 1 }
+        let old = node.view
+        node.view = view
+        if node.isPlaced, inheritanceChanged || node.primitive?.drawsDifferently(from: old) ?? false {
             damage(node.frame)
         }
-        if !areEqual(node.view, view) { node.version &+= 1 }
-        node.view = view
         node.inherited = inherited
         evaluate(node, fresh: true)
     }
