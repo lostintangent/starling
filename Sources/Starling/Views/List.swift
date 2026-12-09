@@ -4,11 +4,18 @@ import Observation
 /// Rows down the page that scroll. A list builds and lays out only the rows around where it shows, so a list of
 /// thousands costs what its visible rows cost. A `ForEach` in it makes a row of each element without building the
 /// rows that don't show. The wheel scrolls it, and `.scrollPosition` lets the app read and move where it is.
+///
+/// While the view it's in has the keyboard, Page Up and Page Down, and Space, scroll a list with rows out of view a page
+/// of its height less a line. A list with a selection, by its rows' ids, steps it instead: ↑, ↓, j and k to the next row that can be
+/// selected, which `.selectionDisabled` keeps a row from being, and the page keys a page along. A click selects a row
+/// that doesn't take the click itself. The list scrolls the least that shows the selection whenever it changes, and
+/// each row draws whether it's the one selected, as the app knows.
 public struct List<Content: View>: View, Primitive, InputHandler {
     var isHitTestable: Bool { true }
     public var body: Never { fatalError() }
 
     let content: Content
+    var selection: ListSelection?
 
     public init(@ViewBuilder content: () -> Content) {
         self.content = content()
@@ -25,6 +32,25 @@ public struct List<Content: View>: View, Primitive, InputHandler {
         content = ForEach(data, content: rowContent)
     }
 
+    public init<SelectionValue: Hashable>(selection: Binding<SelectionValue?>, @ViewBuilder content: () -> Content) {
+        self.content = content()
+        self.selection = ListSelection(selection)
+    }
+
+    public init<Data, ID, Row: View, SelectionValue: Hashable>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<SelectionValue?>,
+        @ViewBuilder rowContent: @escaping (Data.Element) -> Row) where Content == ForEach<Data, ID, Row> {
+        content = ForEach(data, id: id, content: rowContent)
+        self.selection = ListSelection(selection)
+    }
+
+    public init<Data, Row: View, SelectionValue: Hashable>(
+        _ data: Data, selection: Binding<SelectionValue?>, @ViewBuilder rowContent: @escaping (Data.Element) -> Row)
+        where Data.Element: Identifiable, Content == ForEach<Data, Data.Element.ID, Row> {
+        content = ForEach(data, content: rowContent)
+        self.selection = ListSelection(selection)
+    }
+
     func children(of node: Node, into children: inout [ChildView]) {
         let state = node.cache as? ListState ?? ListState()
         node.cache = state
@@ -35,6 +61,11 @@ public struct List<Content: View>: View, Primitive, InputHandler {
         state.builtFor = viewport
         guard rows.count > 0 else { return }
         let position = node.inherited.scrollPosition ?? state.position
+        if let selection {
+            let selected = selection.id()
+            if selected != state.selected, let selected { position.scrollTo(id: selected) }
+            state.selected = selected
+        }
         let anchor = rows.index(of: position.id, near: state.anchorIndex) ?? 0
         state.anchorIndex = anchor
         let center = switch position.request {
@@ -97,6 +128,7 @@ public struct List<Content: View>: View, Primitive, InputHandler {
         let reachesEnd = state.window.upperBound == state.count, reachesStart = state.window.lowerBound == 0
         if reachesEnd { top = min(top, total - viewport) }
         if reachesStart { top = max(top, 0) }
+        state.overflows = !(reachesStart && reachesEnd && total <= viewport)
         // While every row fits, the list keeps to the end it was at, so one that starts short and grows stays at its
         // top unless it was following its end.
         isAtEnd = reachesEnd && (total <= viewport ? isAtEnd : top >= total - viewport)
@@ -119,11 +151,122 @@ public struct List<Content: View>: View, Primitive, InputHandler {
     }
 
     func handle(_ mouse: Mouse, node: Node, tree: ViewTree) -> KeyPress.Result {
-        guard case .scroll(let direction) = mouse.action, direction == .up || direction == .down,
-              let state = node.cache as? ListState else { return .ignored }
-        (node.inherited.scrollPosition ?? state.position).scroll(by: direction == .up ? -3 : 3)
+        guard let state = node.cache as? ListState else { return .ignored }
+        switch mouse.action {
+        case .scroll(let direction) where direction == .up || direction == .down:
+            (node.inherited.scrollPosition ?? state.position).scroll(by: direction == .up ? -3 : 3)
+        case .press(.left):
+            guard let selection, let row = node.children.first(where: { $0.frame.contains(mouse.position) }),
+                  case .id(let id)? = row.identity.last, Self.isSelectable(row.view) else { return .ignored }
+            selection.select(id)
+        default:
+            return .ignored
+        }
         return .handled
     }
+
+    func handle(_ key: Key, node: Node, tree: ViewTree) -> KeyPress.Result {
+        guard let state = node.cache as? ListState else { return .ignored }
+        let page = max(1, (state.viewport ?? 2) - 1)
+        // A list with nothing out of view has no pages, so the page keys go on to what's around it.
+        let isPageKey = [Key(.pageDown), Key(.pageUp), Key(" ")].contains(key)
+        if isPageKey, !state.overflows { return .ignored }
+        guard let selection else {
+            let position = node.inherited.scrollPosition ?? state.position
+            switch key {
+            case Key(.pageDown), Key(" "): position.scroll(by: page)
+            case Key(.pageUp): position.scroll(by: -page)
+            default: return .ignored
+            }
+            return .handled
+        }
+        let step = switch key {
+        case Key(.down), Key("j"): 1
+        case Key(.up), Key("k"): -1
+        case Key(.pageDown): page
+        case Key(.pageUp): -page
+        default: 0
+        }
+        guard step != 0 else { return .ignored }
+        if let id = Self.row(stepping: step, from: selection.id(), in: Rows(content), node: node, state: state) {
+            selection.select(id)
+        }
+        return .handled
+    }
+
+    /// The row a step from the selection lands on: the next that can be selected, or for a page, the one that many
+    /// lines along or the nearest before it. From no selection, the first going down and the last going up. Nil keeps
+    /// the selection where it is, as at either end.
+    private static func row(stepping step: Int, from selected: AnyHashable?, in rows: Rows, node: Node,
+                            state: ListState) -> AnyHashable? {
+        let direction = step > 0 ? 1 : -1
+        let isSelectable = { (index: Int) in Self.isSelectable(rows.row(at: index).view) }
+        guard let current = selected.flatMap({ rows.index(of: $0, near: state.anchorIndex) }) else {
+            let order = direction > 0 ? Array(0..<rows.count) : Array((0..<rows.count).reversed())
+            return order.first(where: isSelectable).map(rows.id(at:))
+        }
+        // A row laid out has its height, and one that isn't counts a line.
+        func height(_ index: Int) -> Int {
+            let id = rows.id(at: index)
+            return node.children.first { $0.identity == [.id(id)] }?.frame.size.rows ?? 1
+        }
+        var index = current, lines = 0
+        while lines < abs(step), index + direction >= 0, index + direction < rows.count {
+            index += direction
+            lines += max(1, height(index))
+        }
+        if let found = stride(from: index, through: direction > 0 ? rows.count - 1 : 0, by: direction)
+            .first(where: { $0 != current && isSelectable($0) }) {
+            return rows.id(at: found)
+        }
+        return stride(from: index, to: current, by: -direction).first(where: isSelectable).map(rows.id(at:))
+    }
+
+    /// Whether a list may select a row, which `.selectionDisabled` says, through the modifiers and the `if` around it.
+    static func isSelectable(_ view: any View) -> Bool {
+        var view = view
+        while true {
+            if let row = view as? any SelectionDisabling { return !row.isSelectionDisabled }
+            if let modifier = view as? any Modifier {
+                view = modifier.content
+            } else if let list = view as? any ViewList, case let elements = list.elements(at: []), elements.count == 1 {
+                view = elements[0].view
+            } else {
+                return true
+            }
+        }
+    }
+
+    func mount(_ node: Node, in tree: ViewTree) { tree.controls.insert(node.id) }
+    func unmount(_ node: Node, from tree: ViewTree) { tree.controls.remove(node.id) }
+}
+
+/// A list's selection, as the ids of its rows.
+struct ListSelection {
+    let id: @MainActor () -> AnyHashable?
+    let select: @MainActor (AnyHashable) -> Void
+
+    init<Value: Hashable>(_ binding: Binding<Value?>) {
+        id = { binding.wrappedValue.map { AnyHashable($0) } }
+        select = { if let value = $0.base as? Value { binding.wrappedValue = value } }
+    }
+}
+
+extension View {
+    /// Keeps a list's selection off this row, as off a heading, while `isDisabled`.
+    public func selectionDisabled(_ isDisabled: Bool = true) -> some View {
+        SelectionDisabled(isSelectionDisabled: isDisabled, content: self)
+    }
+}
+
+struct SelectionDisabled<Content: View>: View, Modifier, SelectionDisabling {
+    let isSelectionDisabled: Bool
+    let content: Content
+}
+
+@MainActor
+protocol SelectionDisabling {
+    var isSelectionDisabled: Bool { get }
 }
 
 /// What a list knows from its last layout: its height, and which of its rows it built.
@@ -139,6 +282,10 @@ final class ListState {
     var count = 0
     /// Where the list is scrolled when the app doesn't hold its position.
     let position = ScrollPosition()
+    /// The selection the list last showed, so it scrolls to show a new one once.
+    var selected: AnyHashable?
+    /// Whether some of its rows are out of view, so it has pages to move through.
+    var overflows = false
     var isLaidOut = false
     /// How far what shows trails where the list is scrolled.
     var scroll = ScrollSpring()

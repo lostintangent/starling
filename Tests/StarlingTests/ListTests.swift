@@ -10,8 +10,61 @@ private final class Growing {
 }
 
 @MainActor
+@Observable
+private final class Picking {
+    var selected: String?
+    let focus = Focus("list")
+}
+
+@MainActor
 @Suite struct ListTests {
     private let rows = (1...500).map { "row \($0)" }
+
+    @Test func aSelectionStepsOverRowsItCantSelectAndStaysInView() {
+        let model = Picking()
+        // Every fifth row is a heading, which can't be selected.
+        let host = TestHost(size: Size(columns: 12, rows: 4)) {
+            List(rows, id: \.self, selection: Bindable(model).selected) { row in
+                Text(row == model.selected ? "> \(row)" : row).selectionDisabled(row.hasSuffix("5"))
+            }
+            .focused(model.focus, equals: "list")
+        }
+        host.press(Key(.down))
+        #expect(model.selected == "row 1")
+        for _ in 0..<4 { host.press(Key("j")) }
+        #expect(model.selected == "row 6")
+        host.advance(by: .milliseconds(300))
+        #expect(host.screen == "row 3\nrow 4\nrow 5\n> row 6")
+        // A page is the list's height less a line, to the nearest row it can select.
+        host.press(Key(.pageDown))
+        #expect(model.selected == "row 9")
+        host.press(Key(.up))
+        #expect(model.selected == "row 8")
+        // A selection the app puts on a row the list can't select stays, and the keys step from it.
+        model.selected = "row 15"
+        host.advance(by: .milliseconds(300))
+        #expect(host.screen.hasSuffix("> row 15"))
+        host.press(Key(.down))
+        #expect(model.selected == "row 16")
+        host.advance(by: .milliseconds(300))
+        host.click(at: Point(column: 1, row: 1))
+        #expect(model.selected == "row 14")
+        // At either end, the selection stays where it is.
+        model.selected = "row 1"
+        host.press(Key(.up))
+        #expect(model.selected == "row 1")
+    }
+
+    @Test func aModelCopiesThroughTheTerminalOfTheAppThatsRunning() {
+        let host = TestHost(size: Size(columns: 4, rows: 1)) {
+            Text("copy").onKeyPress(Key("c")) {
+                Clipboard.copy("Launch site")
+                return .handled
+            }
+        }
+        host.press(Key("c"))
+        #expect(host.copied == ["Launch site"])
+    }
 
     @Test func buildsOnlyTheRowsAroundWhereItShows() {
         var built = 0

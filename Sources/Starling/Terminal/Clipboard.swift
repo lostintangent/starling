@@ -1,7 +1,14 @@
-/// Copying text to the clipboard of the person at the terminal, wherever they are. On their own Mac it's `pbcopy`,
-/// which every terminal shares. Over SSH it's OSC 52, which their terminal reads, through tmux's own buffer when
-/// tmux is in between, since tmux keeps an app's OSC 52 to itself unless told otherwise.
-enum Clipboard {
+/// The clipboard of the person at the terminal, wherever they are, which a model writes to as a Mac app's writes to
+/// `NSPasteboard`. On their own Mac it's `pbcopy`, which every terminal shares. Over SSH it's OSC 52, which their
+/// terminal reads, through tmux's own buffer when tmux is in between, since tmux keeps an app's OSC 52 to itself
+/// unless told otherwise.
+public enum Clipboard {
+    /// Puts `text` on the clipboard, through the terminal of the app that's running.
+    @MainActor
+    public static func copy(_ text: String) {
+        ViewTree.current?.environment.copy(text)
+    }
+
     /// How to copy for a terminal with `environment`, for text that `write` would send it.
     static func copy(_ text: String, environment: [String: String], write: ([UInt8]) -> Void) {
         let isRemote = environment["SSH_CONNECTION"] != nil || environment["SSH_TTY"] != nil

@@ -212,12 +212,14 @@ extension ViewTree {
 
     /// Sends a key to the focused view, then its ancestors, until one handles it.
     package func handle(_ key: Key) -> Bool {
+        Self.current = self
         if needsUpdate { update() }
         return route { $0.handle(key, node: $1, tree: self) }
     }
 
     /// Sends pasted text to the focused view, then its ancestors.
     package func handle(paste text: String) -> Bool {
+        Self.current = self
         if needsUpdate { update() }
         return route { $0.handle(paste: text, node: $1, tree: self) }
     }
@@ -225,6 +227,7 @@ extension ViewTree {
     /// Sends the mouse to the topmost view under it, then its ancestors, or while a drag holds it, to the view the
     /// drag started on.
     package func handle(_ mouse: Mouse) -> Bool {
+        Self.current = self
         if needsUpdate { update() }
         if let capture = mouseCapture {
             guard let node = nodes[capture.node], let handler = node.view as? any InputHandler else {
@@ -246,16 +249,17 @@ extension ViewTree {
         return false
     }
 
-    /// Sends input to the focused view, or the root when none is: first down to the text editor inside it, as SwiftUI
-    /// gives a focused row's field the keys, or else through the views it wraps one inside another, outermost first,
-    /// so a handler between `.focused` and a text editor sees a key before the editor does, then up through its
-    /// ancestors. A background, an overlay or a popover wraps its content, which is its first.
+    /// Sends input to the focused view, or the root when none is: first down to the controls inside it, its text
+    /// editors and selecting lists in order, as SwiftUI gives a focused row's field the keys, or else through the
+    /// views it wraps one inside another, outermost first, so a handler between `.focused` and a control sees a key
+    /// before the control does, then up through its ancestors. A background, an overlay or a popover wraps its
+    /// content, which is its first.
     private func route(_ handle: (any InputHandler, Node) -> KeyPress.Result) -> Bool {
         let focused = focusTargets.compactMap { nodes[$0] }
             .filter { node in (node.view as? any FocusTarget)?.hasKeyboard(in: node) ?? false }
             .max { $0.depth < $1.depth }
         guard let target = focused ?? root else { return false }
-        var path = editorPath(from: target) ?? []
+        var path = controlPaths(from: target)
         if path.isEmpty {
             var node: Node? = target
             while let next = node {
@@ -270,23 +274,23 @@ extension ViewTree {
         return bubble(from: target.parent, handle)
     }
 
-    /// The views from `target` down to the first text editor inside it, leaving out any another `.focused` holds.
-    private func editorPath(from target: Node) -> [Node]? {
-        var found: [Node]?
-        for id in editors.sorted() {
-            guard let editor = nodes[id] else { continue }
-            var path = [editor], node = editor.parent
+    /// The views from `target` down to each control inside it, each view once, leaving out controls another
+    /// `.focused` holds. The control mounted first comes first, as a form's first field.
+    private func controlPaths(from target: Node) -> [Node] {
+        var paths: [Node] = [], visited = Set<ObjectIdentifier>()
+        for id in controls.sorted() {
+            guard let control = nodes[id] else { continue }
+            var path = [control], node = control.parent
             while let next = node, next !== target, !(next.view is any FocusTarget) {
                 path.append(next)
                 node = next.parent
             }
-            // The editor mounted first is the first inside, as a form's first field.
-            if node === target {
-                found = [target] + path.reversed()
-                break
+            guard node === target else { continue }
+            for node in [target] + path.reversed() where visited.insert(ObjectIdentifier(node)).inserted {
+                paths.append(node)
             }
         }
-        return found
+        return paths
     }
 
     /// The topmost view at `point` that the mouse stops at, or nil when only empty space is there, which lets the

@@ -66,8 +66,8 @@ public struct TextEditor: View, Primitive, InputHandler {
 
     func drawsDifferently(from old: any View) -> Bool { true }
 
-    func mount(_ node: Node, in tree: ViewTree) { tree.editors.insert(node.id) }
-    func unmount(_ node: Node, from tree: ViewTree) { tree.editors.remove(node.id) }
+    func mount(_ node: Node, in tree: ViewTree) { tree.controls.insert(node.id) }
+    func unmount(_ node: Node, from tree: ViewTree) { tree.controls.remove(node.id) }
 
     func handle(paste pasted: String, node: Node, tree: ViewTree) -> KeyPress.Result {
         // Pasted text keeps its lines and its tabs as spaces, and loses every other control.
