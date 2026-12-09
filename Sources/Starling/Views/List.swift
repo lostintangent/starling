@@ -97,7 +97,9 @@ public struct List<Content: View>: View, Primitive, InputHandler {
         let reachesEnd = state.window.upperBound == state.count, reachesStart = state.window.lowerBound == 0
         if reachesEnd { top = min(top, total - viewport) }
         if reachesStart { top = max(top, 0) }
-        isAtEnd = reachesEnd && top >= total - viewport
+        // While every row fits, the list keeps to the end it was at, so one that starts short and grows stays at its
+        // top unless it was following its end.
+        isAtEnd = reachesEnd && (total <= viewport ? isAtEnd : top >= total - viewport)
         // What shows springs toward where the list is scrolled, in whole rows. A move farther than the viewport, a
         // list's first layout, or a moment without motion jumps.
         let moved = anchor == nil ? 0 : top - settledTop

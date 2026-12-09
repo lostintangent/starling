@@ -4,6 +4,12 @@ import Starling
 import StarlingTesting
 
 @MainActor
+@Observable
+private final class Growing {
+    var rows = ["row 1", "row 2"]
+}
+
+@MainActor
 @Suite struct ListTests {
     private let rows = (1...500).map { "row \($0)" }
 
@@ -18,6 +24,21 @@ import StarlingTesting
         }
         #expect(host.screen == "row 1\nrow 2\nrow 3\nrow 4")
         #expect(built < 20)
+    }
+
+    @Test func aListThatStartsShortKeepsToTheEndItStartedAtAsItGrows() {
+        let model = Growing()
+        let top = ScrollPosition(), bottom = ScrollPosition(edge: .bottom)
+        let host = TestHost(size: Size(columns: 25, rows: 3)) {
+            HStack(spacing: 1) {
+                List(model.rows, id: \.self) { Text($0) }.scrollPosition(top).frame(width: 12)
+                List(model.rows, id: \.self) { Text($0) }.scrollPosition(bottom).frame(width: 12)
+            }
+        }
+        #expect(host.screen == "row 1        row 1\nrow 2        row 2")
+        model.rows = Array(rows.prefix(6))
+        host.advance(by: .milliseconds(300))
+        #expect(host.screen == "row 1        row 4\nrow 2        row 5\nrow 3        row 6")
     }
 
     @Test func theWheelReachesAListThroughTheEmptySpaceOfAnOverlay() {
