@@ -142,12 +142,21 @@ import Testing
         // tmux's answer in Ghostty, as captured, with each allow-passthrough.
         let ghostty = "ghostty 1.4.0\t256,bpaste,ccolour,clipboard,hyperlinks,cstyle,extkeys,focus,margins,mouse,osc7,"
             + "overline,progressbar,RGB,strikethrough,sync,title,usstyle\t"
-        #expect(tmux.capabilities.attached(to: TmuxClient(answer: ghostty + "all")).kittyGraphics)
+        #expect(tmux.capabilities.attached(to: TmuxClient(answer: ghostty + "all\tC-b\tNone")).kittyGraphics)
         // With passthrough only while the pane shows, an image sent while it's hidden would be lost.
-        #expect(!tmux.capabilities.attached(to: TmuxClient(answer: ghostty + "on")).kittyGraphics)
+        #expect(!tmux.capabilities.attached(to: TmuxClient(answer: ghostty + "on\tC-b\tNone")).kittyGraphics)
         // A client on a terminal without placeholders, such as one on a phone, gets none.
-        #expect(!tmux.capabilities.attached(to: TmuxClient(answer: "Blink 17.3\t256,RGB\tall")).kittyGraphics)
-        #expect(TmuxClient(answer: "\t\toff") == nil)
+        let blink = TmuxClient(answer: "Blink 17.3\t256,RGB\tall\tC-b\tNone")
+        #expect(!tmux.capabilities.attached(to: blink).kittyGraphics)
+        #expect(TmuxClient(answer: "\t\toff\tC-b\tNone") == nil)
+    }
+
+    @Test func tmuxsPrefixesAreTheKeysAPersonPresses() {
+        let prefixes = { (answer: String) in TmuxClient(answer: "ghostty 1.4.0\tRGB\tall\t" + answer)?.prefixes }
+        #expect(prefixes("C-b\tNone") == [Key("b", .control)])
+        #expect(prefixes("C-a\tC-Space") == [Key("a", .control), Key(" ", .control)])
+        #expect(prefixes("`\tC-M-F12") == [Key("`"), Key(.function(12), [.control, .alt])])
+        #expect(prefixes("C-\\\tNone") == [Key("\\", .control)])
     }
 
     @Test func aTerminalThatAnswersOnlyDA1GetsTheLeast() {
