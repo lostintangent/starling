@@ -112,6 +112,13 @@ import Testing
             background: .rgb(0, 0, 0), colorScheme: .dark))
     }
 
+    @Test func thrush() {
+        // Thrush, in Mutation and Toy Box's own terminals, names itself only through XTVERSION, as its lead described.
+        let found = capabilities("\u{1b}[?2026;2$y\u{1b}_Gi=31;OK\u{1b}\\\u{1b}_Gi=32,e=T,U=1;OK\u{1b}\\"
+                                    + "\u{1b}P>|Thrush\u{1b}\\\u{1b}[?62;22c", ["TERM": "xterm-256color"])
+        #expect(found.kittyGraphics && found.progressReports && found.notifications == .osc777)
+    }
+
     @Test func aFeatureReplyDecidesWhetherATerminalDrawsPlaceholders() {
         func placeholders(_ reply: String, name: String, graphics: String = "OK") -> Bool {
             capabilities("\u{1b}_Gi=31;\(graphics)\u{1b}\\\u{1b}_Gi=32,\(reply);OK\u{1b}\\\u{1b}P>|\(name)\u{1b}\\\u{1b}[?62c", [:])

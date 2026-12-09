@@ -24,7 +24,7 @@ public struct Capabilities: Hashable, Sendable {
     public let inlineImages: Bool
     /// Sixel graphics, which DA1's attribute 4 announces.
     public let sixel: Bool
-    /// OSC 9;4: the terminal shows a progress indicator, as Ghostty and iTerm2 from 3.7 do. Elsewhere OSC 9 can post
+    /// OSC 9;4: the terminal shows a progress indicator, as Ghostty, Thrush and iTerm2 from 3.7 do. Elsewhere OSC 9 can post
     /// a notification, so it goes only to terminals known to show progress.
     public let progressReports: Bool
     /// How the terminal posts a desktop notification, or nil where it doesn't.
@@ -163,7 +163,7 @@ public struct Capabilities: Hashable, Sendable {
                   kittyGraphics: placeholders ?? (graphics && isOne(of: "ghostty", "kitty")),
                   inlineImages: isOne(of: "iterm", "wezterm") || isOne(of: "vscode") && attributes.dropFirst().contains(4),
                   sixel: attributes.dropFirst().contains(4),
-                  progressReports: isOne(of: "ghostty") || Self.isITerm2(from: (3, 7), name: name),
+                  progressReports: isOne(of: "ghostty", "thrush") || Self.isITerm2(from: (3, 7), name: name),
                   notifications: NotificationProtocol(terminal: identity),
                   colorDepth: depth, name: name, foreground: foreground, background: background, colorScheme: scheme,
                   cellPixels: cellPixels)
@@ -176,7 +176,7 @@ public enum NotificationProtocol: Hashable, Sendable {
     case osc9
     /// OSC 99, a title and a body, as kitty reads it.
     case osc99
-    /// OSC 777's notify, a title and a body, as rxvt began it and Ghostty and WezTerm read it.
+    /// OSC 777's notify, a title and a body, as rxvt began it and Ghostty, WezTerm and Thrush read it.
     case osc777
 
     /// The protocol a terminal of that name reads, or nil for one that posts no notifications, or one that might
@@ -185,7 +185,7 @@ public enum NotificationProtocol: Hashable, Sendable {
         let name = name.lowercased()
         if name.hasPrefix("kitty") {
             self = .osc99
-        } else if name.hasPrefix("ghostty") || name.hasPrefix("wezterm") {
+        } else if name.hasPrefix("ghostty") || name.hasPrefix("wezterm") || name.hasPrefix("thrush") {
             self = .osc777
         } else if name.hasPrefix("iterm") {
             self = .osc9
