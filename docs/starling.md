@@ -1,0 +1,163 @@
+# Starling
+
+**Starling turns state into bytes and bytes into events, and does nothing in between.** A terminal is a grid of cells that two byte streams reach: bytes in say what the person did, and bytes out say what to draw. Starling makes those streams feel like a modern UI toolkit, with SwiftUI's vocabulary where it fits (views, stacks, modifiers, `@Environment`, Observation) and none of its machinery, and it spends nothing while nothing changes. It imports only the system's own libraries, Observation, Dispatch, Synchronization, Foundation and, for pictures, ImageIO and CoreGraphics, so it can leave `toy` for a repository of its own. [The spec](README.md) says what `toy` asks of it, and [Measuring toy](../Benchmarks/README.md) keeps its numbers.
+
+## The loop
+
+Every frame is one trip around this loop, and nothing runs between trips.
+
+```text
+  bytes in ──► Input ──► Event ──► the app's models change ──► Observation invalidates the views that read them
+                                                                              │
+  bytes out ◄── Renderer ◄── Buffer ◄── draw ◄── lay out ◄── evaluate ◄──────┘
+       ▲                                                        ▲
+  Terminal and its Capabilities, asked once at launch      Motion's clock ticks only while something moves
+```
+
+1. **The terminal** reads bytes on a queue of its own, and **Input** decodes them into events: a key, the mouse, a paste, focus, a resize, the terminal's colors. Replies to Starling's own queries are decoded there too, and never reach the app.
+2. **The frame loop**, on the main actor, routes each event, and the app's `@Observable` models change.
+3. **Observation** marks each view whose `body` read what changed, and only those evaluate again.
+4. **Layout** sizes and places what moved, in whole cells.
+5. Views **draw** into the **buffer**, a grid of cells.
+6. **The renderer** compares the buffer with what the terminal shows and writes the difference, in one write.
+
+| Folder | What it holds |
+| --- | --- |
+| `App.swift` | The `App` protocol and the frame loop: events in, one frame out, the terminal given back on exit |
+| `Terminal/` | The device: raw mode, signals, the probe and its `Capabilities`, tmux, the clipboard, and handing the terminal to another program |
+| `Input/` | Bytes in: `Event`, `Key`, `Mouse`, and the decoder |
+| `Text/` | Character widths, wrapping, Markdown, code highlighting and matching |
+| `Rendering/` | The `Buffer` of cells, `Style`, `Color`, geometry, and the `Renderer` |
+| `Images/` | Pictures through kitty's graphics, iTerm2's inline images or half blocks |
+| `Layout/` | What only arranges: stacks, frames, padding, overlays, drawers and popovers |
+| `Views/` | `View`, the node tree, the environment, focus, and the views that show something |
+| `Motion/` | The clock's views: `TimelineView`, `ProgressView`, the shimmer, fades and counts |
+
+`StarlingTesting` holds the test terminal, the test host and the pseudo-terminal.
+
+## Views
+
+A view is a value: `Text`, an `HStack`, or a struct whose `body` makes others. Starling keeps a **node** for each view it has evaluated, which holds the view, its children, its frame, its cached sizes and a registration with Observation for what its `body` read. Nodes are internal. They're the one concept SwiftUI hides that a framework has to have.
+
+**Only what changed evaluates.** A change to something a `body` read invalidates that node, from whatever thread made it, and wakes the loop. The next frame evaluates the invalid nodes, shallowest first, and reconciles each one's children by identity, by position, branch or `.id`. A child whose view is `Equatable` and equal to the last skips its subtree. Layout can change what a view reads, as a list settles where it's scrolled, so an update takes up to four passes to settle within one frame.
+
+**Layout is SwiftUI's.** A parent proposes a size, a `ProposedViewSize` whose width or height can be open, and the child answers with `sizeThatFits`. Then the parent places it with `placeSubviews`. Everything is in whole cells. A node whose content changed keeps the sizes it had: if every old proposal gives the same size, it's placed again in its own frame, and otherwise its ancestors lay out again. A stack gives spacers what's left last.
+
+**Damage, not frames.** Each node that moved or drew differently damages its rectangle. The tree fills each damaged rectangle blank and draws every node that crosses it, clipped to its parent, then draws floating nodes such as a popover's panel on top. Damage rectangles merge only past 64.
+
+**Focus and keys.** `Focus<Value>` is an observable value, and `.focused(focus, equals:)` marks a view that can take the keyboard. A key goes to the focused view, first down through the views it wraps one inside another, outermost first, so a handler between `.focused` and a `TextEditor` sees a key before the editor does, then up through its ancestors until one handles it. The mouse goes to the topmost view under it, floating ones first, then its ancestors. Each input first brings the views up to date with what the input before it changed, so a key that opens a field and moves focus there sends the keys after it, in the same read, to that field.
+
+**The environment** holds what Starling knows about where the views run: the terminal's colors and light or dark, focus, reduced motion, the size, the capabilities and a cell's pixels, and the actions `quit`, `suspend`, `copy` and `runInTerminal`. `@Environment` reads it in a `body`, tracked like anything else, and a value read later, as an action in a key's handler is, comes from the tree the view was made in.
+
+The views that show something are `Text`, styled runs where a modifier on the whole fills in only what a piece hasn't set, `Markdown`, `TextEditor`, a field over `EditableText` that edits as a terminal person expects, `List`, which builds only the rows in view and springs to where it's scrolled, `Viewport`, which places rows that an app's own model positions, `Canvas` for drawing by hand, `Image`, `ProgressView` and `Count`.
+
+## Frames
+
+**A frame is one write.** The loop wakes for an event, a change or the clock. It first yields to work already queued on the main actor, so a store's change and the model that follows it a hop later share a frame. Then it routes every event that arrived, brings the tree up to date, renders, and writes once.
+
+**Frames are paced.** What the terminal reports, a key above all, draws at once, and so does time's motion. Changes the app made draw from a budget: three frames at once after a quiet moment, refilling at 120 a second. A status that arrives on two streams a few milliseconds apart draws without waiting, a steady stream of events waits 8 ms at most, and a burst of thousands costs at most 120 frames a second.
+
+**One clock.** Every motion reads the tree's time, so every spinner turns in step. A view that moves asks for the next frame, or a `TimelineView` names its next deadline, and the loop keeps one timer, for the soonest. With nothing moving, there's no timer and no frame. Motion pauses while the terminal's window isn't focused and under reduced motion, and a paused motion shows where it ends.
+
+## The renderer
+
+**The buffer** is a flat array of cells, each a glyph and a style as two 32-bit numbers. Styles, and characters of more than one scalar, are interned in tables the buffer keeps, so comparing two cells is comparing two integers, and drawing allocates nothing per cell. Each row the views drew on is marked, and a frame compares only those rows.
+
+**The diff** walks each marked row and writes only the cells that differ from what the terminal shows, which the renderer keeps as a second array:
+
+- A run of blanks is erased with ECH, or EL at a row's end, rather than written.
+- A gap of three unchanged cells or fewer is written again when that's shorter than moving the cursor.
+- Each style's SGR sequence is built once and reused. A color is brought down to what the terminal draws: truecolor, 256 colors, 16 or none.
+- After a character whose width terminals disagree on, such as an emoji, the cursor moves explicitly, so a terminal that draws ❤️ one column wide can't shift the rest of its line.
+- A link is OSC 8, closed at the end of every frame so nothing written later joins it.
+- The cursor is the terminal's own, placed and shaped with DECSCUSR: a blinking bar in a field, steady under reduced motion.
+- Every frame sits inside synchronized output, mode 2026, where the terminal has it, so it never tears. Elsewhere the cursor hides while the frame draws.
+
+**A band that moved scrolls.** When rows moved up or down together, as a transcript following its newest message does, the renderer finds the move by hashing each row's changed columns, takes the longest run of rows that each show what the terminal shows a few rows away, and scrolls the terminal's copy of it, so the frame writes only the rows that came into view. It scrolls with a line feed at the bottom of a DECSTBM region or a reverse index at its top, as every terminal since the VT100 does. Where the terminal answers DECRQM for mode 69, the band is only the changed columns, inside DECSLRM's left and right margins, so a transcript between docked panes scrolls without dragging them along. Elsewhere a band has to span the screen. It scrolls only when that writes fewer cells than drawing the band again. A transcript scrolling a line on a 200-by-60 screen writes about a hundred bytes rather than thirteen thousand.
+
+**Beside the cells**, the renderer writes what the views on screen set: the tab's title with OSC 2, the progress indicator with OSC 9;4, and desktop notifications, each sanitized, since their words come from a server.
+
+## The terminal
+
+`Terminal.open()` opens the terminal device by its path, since macOS can't watch `/dev/tty` itself, enters raw mode and the alternate screen, saves the title, hides the cursor and turns off autowrap, so writing the last cell never scrolls. Then it probes.
+
+**The probe** is one burst of queries that ends in DA1, which every terminal answers, so its answer marks the end of the others. A terminal that answers nothing is given up on after 500 ms. The answers make `Capabilities`, an immutable value:
+
+| Query | What it learns |
+| --- | --- |
+| DECRQM for modes 69, 2026, 2027, 2031 and 2048 | Left and right margins, synchronized output, grapheme clustering, color scheme reports and in-band resizes |
+| `CSI ? u` | The kitty keyboard protocol, which tells Shift+Enter from Enter |
+| kitty's graphics query with a one-pixel PNG, then its feature query for `U=1` | Whether images draw with Unicode placeholders |
+| XTVERSION | The terminal's name and version, or else `TERM_PROGRAM` |
+| OSC 10 and 11, and `CSI ? 996 n` | Its foreground and background, which decide light or dark, and its scheme |
+| `CSI 16 t` | A cell's size in pixels, which a resize reports again |
+
+Then Starling turns on the mouse in SGR's encoding, bracketed paste, focus reports, and the kitty keyboard protocol, color scheme reports and in-band resizes where the terminal has them. It asks for the terminal's colors again whenever the window regains focus or switches schemes.
+
+**What each terminal gets:**
+
+| Terminal | Frames | Keys | Images | Progress and notifications |
+| --- | --- | --- | --- | --- |
+| Ghostty | Synchronized | kitty | kitty placeholders | Progress, OSC 777 |
+| kitty | Synchronized | kitty | kitty placeholders, by the feature query | OSC 99 |
+| iTerm2 3.7.10 and later | Synchronized | kitty | kitty placeholders, by the feature query | Progress, OSC 9 |
+| iTerm2 before 3.7.10 | Synchronized | kitty | Inline images | Progress from 3.7, OSC 9 |
+| WezTerm | Synchronized | kitty where it's configured | Inline images | OSC 777 |
+| Thrush, in Mutation | Synchronized | As it answers | kitty placeholders, once it answers the feature query | Progress, OSC 777 |
+| VS Code | Synchronized | Legacy | Inline images when its image addon is on, otherwise half blocks | None |
+| Terminal.app | The cursor hides while it draws | Legacy | Half blocks | None |
+| tmux 3.8 | Synchronized | Legacy | kitty placeholders when the terminal outside draws them | The terminal outside's, through passthrough |
+
+Every terminal takes the title. A band scrolls within margins in a terminal that answers mode 69, as Ghostty does, and across the full width everywhere else. Without the kitty keyboard protocol, Alt+Enter stands in for Shift+Enter. Without focus reports, nothing is posted as a notification, since Starling can't tell you're away.
+
+**Inside tmux**, tmux answers the probe itself and keeps the outer terminal's answers to queries passed through it, so Starling asks tmux instead: `tmux display-message` gives the client's terminal, its features and the pane's `allow-passthrough`. Images and notifications reach the terminal outside through passthrough when that terminal is Ghostty or kitty, tmux gives it RGB, and passthrough is `all`, since with `on` tmux drops what a hidden pane sends. Starling asks again on each resize, focus-in and resume, since a client on another terminal taking over does one of those, and a change arrives as a `.capabilities` event that draws everything again.
+
+**Leaving** writes one sequence that undoes every mode Starling set, starting with CAN to end any sequence a crash cut short, and puts back the terminal's own settings. A signal handler can reach it, so the terminal comes back however the app exits: a crash, SIGTERM, SIGHUP or ⌃C. ⌃Z puts the terminal back, stops, and takes it over again when the shell continues the app, which then draws whole.
+
+**Handing the terminal over.** `runInTerminal` gives the terminal to another program, such as `$EDITOR`. The reader stops reading, the modes and raw mode go, and ⌃C and ⌃\ reach only the program, as a shell waiting on one does. The program starts with every signal at its default and only the terminal open. A stop inside it stops the app too, and the app takes the terminal back only once the program exits. The clipboard works the same way beside the terminal: `copy` uses `pbcopy` on your own Mac, OSC 52 over SSH, and `tmux load-buffer -w` through tmux over SSH.
+
+## Text
+
+**Widths** come from a table generated to Thrush's rules, Unicode 11 widths with the emoji from U+1F000 to U+1FFFF wide, so `toy` and the terminal it most often runs in agree on every cell. A character of several scalars is one cluster, as terminals with grapheme clustering place it. Wrapping breaks at spaces, keeps a wide character whole, and caches a text's lines by its node's version and width.
+
+**Markdown** draws blocks a terminal can show, from paragraphs, headings, lists, quotes and rules to tables and code blocks with their syntax highlighted, in a `MarkdownStyle` the app gives it.
+
+**Matching** finds a query's letters in a text in order, ignoring case, accents and punctuation, and ranks matches as the Mac ranks its channel choices: the whole text, a prefix, containing, then letters in order. `Text(_:highlighting:)` draws the matched letters bold.
+
+## Images
+
+A `TerminalImage` is PNG bytes made for a box of cells at the terminal's cell size, with its transparency. The `Image` view draws it the best way the terminal has:
+
+- **kitty's Unicode placeholders**, where the terminal draws them. The image goes once, before the first frame that shows it, and its cells are ordinary text, U+10EEEE with a diacritic for the row and the column and the image's 24-bit id in their ink, so an image scrolls, clips and diffs like text. Under a fade or a dim it shows the variant the app makes for that opacity, since a terminal can't mix an image's colors.
+- **iTerm2's inline images**, where those are spoken and placeholders aren't. The view still draws placeholder cells, and the renderer draws the part of the image they show over them, cropped with CoreGraphics when it's clipped.
+- **Half blocks** everywhere else: each cell two pixels, the top in its ink under `▀` and the bottom in its fill, decoded and scaled once with ImageIO.
+
+**A budget.** Terminals keep what they're sent, up to a quota, and then evict images whether a cell shows them or not. Starling counts four bytes for each decoded pixel it has sent, and past 32 MiB it deletes the images no cell shows, those drawn longest ago first, and sends any of them again on the frame that shows it. An id runs from 1 to 16,777,215 and starts again, since a placeholder's ink carries 24 bits.
+
+## Motion
+
+| Moment | View | How it moves |
+| --- | --- | --- |
+| Working | `ProgressView()` | Ten braille frames, 150 ms each, every spinner in step. `⋯` under reduced motion |
+| A status | `.shimmer(_:)` | A highlight five cells wide sweeps along the text, a cell every 50 ms |
+| Scrolling | `List` with a `ScrollPosition` | A critically damped spring in whole rows, which a new input retargets |
+| A drawer | `.drawer(isPresented:edge:width:)` | Slides in over 180 ms and out over 140 ms, dimming what's under it to 45% |
+| An arrival | `.fadesIn(from:)` | Fades in from the background over 240 ms from when it arrived, its images in quarters |
+| A count | `Count(_:label:)` | Ticks through the numbers between, then flashes from ink back to its color |
+| Anything on a schedule | `TimelineView` | Every frame, every interval, or every minute on the wall clock |
+
+Each one shows where it ends under reduced motion and while motion is paused.
+
+## Testing
+
+**`TestTerminal`** reads back everything the renderer writes: text and its widths, cursor moves, erasing, scrolling within margins, SGR, links, the title and its stack, progress, notifications, and the modes. So a test renders a buffer or a view at any size and compares cells, and `svg()` draws what it shows for a person to look at.
+
+**`TestHost`** runs views through the real tree and renderer into a test terminal, with typing, pasting, clicks, resizes, focus and a test clock. `advance(by:)` draws each frame the loop would, paced the same way, and `frames` counts them. It stands in for the clipboard and for a program the terminal is handed to.
+
+**`PseudoTerminal`** runs a real program in a pseudo-terminal of its own, with the terminal as its controlling terminal, answers its probe as the terminal it plays, reads whole frames into a test terminal, and types keys, so workflow tests and benchmarks drive `toy` as a person would.
+
+**A property test** draws random changes, with bands that scroll and image placeholders among them, at random sizes with and without margins, and checks after every frame that the diff applied to a test terminal looks exactly like a full redraw.
+
+## Benchmarks
+
+StarlingBench measures what a frame costs on release builds: widths, wrapping, building and diffing a full 200-by-60 frame, the same frame scrolling a band, a frame drawn whole, a shimmer's frame, an unchanged frame, laying out and drawing a screen of views, scrolling a 5,000-message list by a line, evaluating every view again, and turning a screen of spinners. Each measure judges the 99th percentile of the thread's CPU time against the spec's bar where it sets one, with the wall clock beside it, and reports the bytes a frame writes. [Measuring toy](../Benchmarks/README.md) keeps today's numbers.
