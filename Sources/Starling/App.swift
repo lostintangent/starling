@@ -27,24 +27,33 @@ struct AppRoot<Root: App>: View {
     var body: some View { app.body }
 }
 
-/// When a frame draws. What the terminal reports, a key above all, draws at once, and so does time's motion. A change
-/// the app made draws no sooner than a frame interval after the last frame that drew one. So a burst of changes from
-/// a server costs a frame a sixtieth of a second however many events it brings, while a key, or a lone change after
-/// a quiet moment, draws without waiting.
+/// When a frame draws. What the terminal reports, a key above all, draws at once, and so does time's motion. Changes
+/// the app made draw at once while the frames for them stay within a budget, a few at a time and 60 a second over
+/// time, and otherwise when the budget has room again. So a few events together, as a status change that comes on
+/// two streams is, draw without waiting, while a burst from a server costs a frame a sixtieth of a second however
+/// many events it brings.
 package struct FramePacing {
-    /// When the last frame that drew the app's changes drew, on the host's clock.
-    package private(set) var lastFrame: Duration?
+    /// How many frames of changes may draw at once after a quiet moment.
+    package static let burst = 3.0
+    /// The frames the budget has room for, which refills by one each frame interval up to `burst`.
+    private var room = FramePacing.burst
+    private var refilled = Duration.zero
 
     package init() {}
 
     /// The soonest a frame may draw changes the app made, waiting at `now`.
     package func nextFrame(at now: Duration) -> Duration {
-        guard let lastFrame else { return now }
-        return max(now, lastFrame + ViewTree.frameInterval)
+        let room = room(at: now)
+        return room >= 1 ? now : now + ViewTree.frameInterval * (1 - room)
     }
 
     package mutating func drew(at time: Duration) {
-        lastFrame = time
+        room = room(at: time) - 1
+        refilled = time
+    }
+
+    private func room(at time: Duration) -> Double {
+        min(Self.burst, room + (time - refilled) / ViewTree.frameInterval)
     }
 }
 
