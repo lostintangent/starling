@@ -18,7 +18,7 @@ enum Clipboard {
     static func sequence(for text: String) -> [UInt8] {
         var bytes: [UInt8] = []
         bytes.append("\u{1b}]52;c;")
-        bytes.append(contentsOf: Base64.encode(Array(text.utf8)))
+        bytes.append(base64: text.utf8)
         bytes.append("\u{1b}\\")
         return bytes
     }

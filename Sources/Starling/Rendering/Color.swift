@@ -27,6 +27,27 @@ public enum ColorDepth: Int, Hashable, Sendable, Comparable {
     public static func < (lhs: ColorDepth, rhs: ColorDepth) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
+/// Whether a terminal's colors are light on dark or dark on light.
+public enum ColorScheme: Hashable, Sendable {
+    case dark, light
+
+    /// Light or dark as a background is: light when it's lighter than middle gray.
+    public init(background: Color) {
+        guard case .rgb(let red, let green, let blue) = background else {
+            self = .dark
+            return
+        }
+        // Rec. 709's weights, on the gamma-encoded channels, which is enough to tell light from dark.
+        let lightness = 0.2126 * Double(red) + 0.7152 * Double(green) + 0.0722 * Double(blue)
+        self = lightness > 127.5 ? .light : .dark
+    }
+
+    /// The ink a terminal of this scheme usually draws with, for one that doesn't say its own.
+    package var ink: (UInt8, UInt8, UInt8) { self == .dark ? (0xf2, 0xf2, 0xf2) : (0x1d, 0x1d, 0x1f) }
+    /// The fill a terminal of this scheme usually has, for one that doesn't say its own.
+    package var paper: (UInt8, UInt8, UInt8) { self == .dark ? (0x1e, 0x1e, 0x1e) : (0xff, 0xff, 0xff) }
+}
+
 extension Color {
     /// The nearest color a terminal of `depth` draws, or the terminal's own where it draws none.
     public func reduced(to depth: ColorDepth) -> Color {
@@ -97,7 +118,7 @@ extension Color {
 extension Color {
     /// The red, green and blue this color draws as, where the terminal's own colors are `foreground` or
     /// `background`.
-    func components(default: (UInt8, UInt8, UInt8)) -> (UInt8, UInt8, UInt8) {
+    package func components(default: (UInt8, UInt8, UInt8)) -> (UInt8, UInt8, UInt8) {
         switch self {
         case .default: `default`
         case .palette(let index): Self.rgb(ofPalette: index)

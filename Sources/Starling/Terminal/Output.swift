@@ -1,4 +1,5 @@
 import Darwin
+import Foundation
 
 /// Building the bytes Starling writes to a terminal: text, numbers and control sequences, appended to a buffer that
 /// keeps its capacity from frame to frame.
@@ -46,6 +47,11 @@ extension [UInt8] {
             append(UInt8(truncatingIfNeeded: 0x80 | value >> 6 & 0x3f))
             append(UInt8(truncatingIfNeeded: 0x80 | value & 0x3f))
         }
+    }
+
+    /// Appends bytes in base64, as an image, a notification or a copy travels in a control sequence.
+    mutating func append(base64 bytes: some Sequence<UInt8>) {
+        append(contentsOf: Data(bytes).base64EncodedData())
     }
 
     /// Appends text from elsewhere, such as a title or a link, without its controls, so nothing it holds can end

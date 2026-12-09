@@ -8,15 +8,6 @@ extension View {
         DrawerView(isPresented: isPresented, edge: edge, width: width, onDismiss: onDismiss, base: self,
                    drawer: content())
     }
-
-    /// Mixes everything the view draws toward the terminal's background, keeping `opacity` of its own colors.
-    public func opacity(_ opacity: Double) -> some View {
-        Faded(opacity: opacity, isInert: false, content: self)
-    }
-}
-
-public enum HorizontalEdge: Hashable, Sendable {
-    case leading, trailing
 }
 
 struct DrawerView<Base: View, Drawer: View>: View, Primitive, InputHandler {
@@ -105,19 +96,3 @@ final class DrawerState {
 
     private func pow3(_ value: Double) -> Double { value * value * value }
 }
-
-/// Mixes what its content draws toward the terminal's background.
-struct Faded<Content: View>: View, TransparentModifier {
-    let opacity: Double
-    let isInert: Bool
-    let content: Content
-
-    func inherit(_ inherited: inout Inherited) {
-        inherited.opacity *= opacity
-        inherited.imageOpacity *= opacity
-        if isInert { inherited.isInert = true }
-    }
-}
-
-// A container or modifier is Equatable when what it holds is, so a row that hasn't changed skips its subtree.
-extension Faded: @MainActor Equatable where Content: Equatable {}

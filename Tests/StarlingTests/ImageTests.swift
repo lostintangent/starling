@@ -9,12 +9,6 @@ import StarlingTesting
 @Suite struct ImageTests {
     private let png: [UInt8] = Array("not really a png, but bytes all the same".utf8)
 
-    @Test func base64MatchesTheStandard() {
-        #expect(String(decoding: Base64.encode(Array("Ma".utf8)), as: UTF8.self) == "TWE=")
-        #expect(String(decoding: Base64.encode(Array("Man".utf8)), as: UTF8.self) == "TWFu")
-        #expect(String(decoding: Base64.encode(Array("M".utf8)), as: UTF8.self) == "TQ==")
-    }
-
     @Test func anImageIsSentOnceThenShownByItsPlaceholders() {
         let image = TerminalImage(png: png, size: Size(columns: 3, rows: 2))
         let host = TestHost(size: Size(columns: 6, rows: 2),

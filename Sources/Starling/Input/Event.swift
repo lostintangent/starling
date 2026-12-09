@@ -20,19 +20,3 @@ public enum Event: Hashable, Sendable {
     /// launch and whenever a client on another terminal may have taken over.
     case capabilities(Capabilities)
 }
-
-/// Whether a terminal's colors are light on dark or dark on light.
-public enum ColorScheme: Hashable, Sendable {
-    case dark, light
-
-    /// Light or dark as a background is: light when it's lighter than middle gray.
-    public init(background: Color) {
-        guard case .rgb(let red, let green, let blue) = background else {
-            self = .dark
-            return
-        }
-        // Rec. 709's weights, on the gamma-encoded channels, which is enough to tell light from dark.
-        let lightness = 0.2126 * Double(red) + 0.7152 * Double(green) + 0.0722 * Double(blue)
-        self = lightness > 127.5 ? .light : .dark
-    }
-}

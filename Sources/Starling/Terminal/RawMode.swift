@@ -62,9 +62,3 @@ enum RawMode {
         atexit { RawMode.restore() }
     }
 }
-
-/// Why a terminal can't be opened.
-public enum TerminalError: Error, Hashable, Sendable {
-    /// The process has no terminal, as when its input and output are both redirected.
-    case notATerminal
-}

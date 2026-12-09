@@ -45,4 +45,16 @@ public struct TmuxClient: Hashable, Sendable {
         arguments.append(format)
         return Subprocess.run(arguments).flatMap { TmuxClient(answer: $0) }
     }
+
+    /// A command in tmux's passthrough: with each Esc doubled, which tmux hands to the terminal outside it.
+    static func passthrough(_ command: [UInt8]) -> [UInt8] {
+        var bytes: [UInt8] = []
+        bytes.append("\u{1b}Ptmux;")
+        for byte in command {
+            if byte == 0x1b { bytes.append(0x1b) }
+            bytes.append(byte)
+        }
+        bytes.append("\u{1b}\\")
+        return bytes
+    }
 }

@@ -1,3 +1,4 @@
+import Foundation
 import Starling
 
 /// A terminal that reads back what a renderer writes, so a test can render any buffer at any size and compare the
@@ -408,27 +409,6 @@ public struct TestTerminal {
         }
     }
 
-    private static func base64Decoded(_ text: String) -> String? {
-        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".utf8)
-        var values: [UInt8] = []
-        for byte in text.utf8 where byte != UInt8(ascii: "=") {
-            guard let index = alphabet.firstIndex(of: byte) else { return nil }
-            values.append(UInt8(index))
-        }
-        var bytes: [UInt8] = []
-        var index = 0
-        while index + 1 < values.count {
-            let chunk = values[index..<min(index + 4, values.count)]
-            let padded = Array(chunk) + Array(repeating: 0, count: 4 - chunk.count)
-            let value = UInt32(padded[0]) << 18 | UInt32(padded[1]) << 12 | UInt32(padded[2]) << 6 | UInt32(padded[3])
-            bytes.append(UInt8(truncatingIfNeeded: value >> 16))
-            if chunk.count > 2 { bytes.append(UInt8(truncatingIfNeeded: value >> 8)) }
-            if chunk.count > 3 { bytes.append(UInt8(truncatingIfNeeded: value)) }
-            index += 4
-        }
-        return String(decoding: bytes, as: UTF8.self)
-    }
-
     private mutating func dispatchString() {
         if sequence.starts(with: Array("]2;".utf8)) {
             let text = String(decoding: sequence.dropFirst(3), as: UTF8.self)
@@ -459,7 +439,7 @@ public struct TestTerminal {
                 if parts.count == 2 { keys[String(parts[0])] = String(parts[1]) }
             }
             var payload = String(text[text.index(after: separator)...])
-            if keys["e"] == "1", let data = Self.base64Decoded(payload) { payload = data }
+            if keys["e"] == "1", let data = Data(base64Encoded: payload) { payload = String(decoding: data, as: UTF8.self) }
             let id = keys["i"] ?? ""
             var notification = pendingNotifications[id] ?? ("", "")
             if keys["p"] == "body" { notification.body += payload } else { notification.title += payload }

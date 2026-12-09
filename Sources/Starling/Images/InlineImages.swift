@@ -17,7 +17,7 @@ extension TerminalImage {
         bytes.append(";height=")
         bytes.append(decimal: part.size.rows)
         bytes.append(";preserveAspectRatio=0;doNotMoveCursor=1:")
-        bytes.append(contentsOf: Base64.encode(png))
+        bytes.append(base64: png)
         bytes.append(7)
         return bytes
     }

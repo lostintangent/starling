@@ -103,7 +103,7 @@ public struct TextEditor: View, Primitive, InputHandler {
     func handle(paste pasted: String, node: Node, tree: ViewTree) -> KeyPress.Result {
         // Pasted text keeps its lines and its tabs as spaces, and loses every other control.
         var clean = ""
-        for character in pasted.replacingOccurrences("\r\n", with: "\n") {
+        for character in pasted.replacing("\r\n", with: "\n") {
             switch character {
             case "\n", "\r": clean.append("\n")
             case "\t": clean.append("    ")
@@ -249,11 +249,5 @@ struct EditorLayout {
             count += 1
         }
         return line.start + count
-    }
-}
-
-extension String {
-    fileprivate func replacingOccurrences(_ target: String, with replacement: String) -> String {
-        split(separator: target, omittingEmptySubsequences: false).joined(separator: replacement)
     }
 }

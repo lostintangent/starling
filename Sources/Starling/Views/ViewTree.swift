@@ -364,13 +364,11 @@ package final class ViewTree {
 
     /// The terminal's own ink and fill, as it reported them, or as its light or dark usually are.
     private var ink: (UInt8, UInt8, UInt8) {
-        environment.foreground?.components(default: (0, 0, 0))
-            ?? (environment.colorScheme == .dark ? (0xf2, 0xf2, 0xf2) : (0x1d, 0x1d, 0x1f))
+        (environment.foreground ?? .default).components(default: environment.colorScheme.ink)
     }
 
     private var paper: (UInt8, UInt8, UInt8) {
-        environment.background?.components(default: (0, 0, 0))
-            ?? (environment.colorScheme == .dark ? (0x1e, 0x1e, 0x1e) : (0xff, 0xff, 0xff))
+        (environment.background ?? .default).components(default: environment.colorScheme.paper)
     }
 
     func damage(_ rect: Rect) {
@@ -453,16 +451,5 @@ final class Invalidations: Sendable {
             defer { state.pending.removeAll() }
             return state.pending
         }
-    }
-}
-
-extension Rect {
-    /// The smallest rectangle that covers both.
-    func union(_ other: Rect) -> Rect {
-        if isEmpty { return other }
-        if other.isEmpty { return self }
-        let column = min(minColumn, other.minColumn), row = min(minRow, other.minRow)
-        return Rect(column: column, row: row, columns: max(maxColumn, other.maxColumn) - column,
-                    rows: max(maxRow, other.maxRow) - row)
     }
 }

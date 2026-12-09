@@ -438,14 +438,14 @@ public struct Renderer {
                 command.append("\u{1b}]99;i=")
                 command.append(decimal: notificationCount)
                 command.append(":d=0:e=1;")
-                command.append(contentsOf: Base64.encode(Array(title.utf8)))
+                command.append(base64: title.utf8)
                 command.append("\u{1b}\\\u{1b}]99;i=")
                 command.append(decimal: notificationCount)
                 command.append(":p=body:e=1;")
-                command.append(contentsOf: Base64.encode(Array(body.utf8)))
+                command.append(base64: body.utf8)
                 command.append("\u{1b}\\")
             }
-            output.append(contentsOf: tmuxPassthrough ? TerminalImage.passthrough(command) : command)
+            output.append(contentsOf: tmuxPassthrough ? TmuxClient.passthrough(command) : command)
         }
     }
 

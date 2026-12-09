@@ -57,4 +57,13 @@ public struct Rect: Hashable, Sendable {
                     columns: max(0, min(maxColumn, other.maxColumn) - column),
                     rows: max(0, min(maxRow, other.maxRow) - row))
     }
+
+    /// The smallest rectangle that covers both.
+    func union(_ other: Rect) -> Rect {
+        if isEmpty { return other }
+        if other.isEmpty { return self }
+        let column = min(minColumn, other.minColumn), row = min(minRow, other.minRow)
+        return Rect(column: column, row: row, columns: max(maxColumn, other.maxColumn) - column,
+                    rows: max(maxRow, other.maxRow) - row)
+    }
 }

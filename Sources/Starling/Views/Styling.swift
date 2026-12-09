@@ -27,6 +27,11 @@ extension View {
     public func truncationMode(_ mode: Text.TruncationMode) -> some View {
         TextSettings(lineLimit: nil, truncationMode: mode, content: self)
     }
+
+    /// Mixes everything the view draws toward the terminal's background, keeping `opacity` of its own colors.
+    public func opacity(_ opacity: Double) -> some View {
+        Faded(opacity: opacity, isInert: false, content: self)
+    }
 }
 
 /// A change to the style its content inherits.
@@ -65,6 +70,20 @@ struct TextSettings<Content: View>: View, Primitive {
     func drawsDifferently(from old: any View) -> Bool { false }
 }
 
+/// Mixes what its content draws toward the terminal's background.
+struct Faded<Content: View>: View, TransparentModifier {
+    let opacity: Double
+    let isInert: Bool
+    let content: Content
+
+    func inherit(_ inherited: inout Inherited) {
+        inherited.opacity *= opacity
+        inherited.imageOpacity *= opacity
+        if isInert { inherited.isInert = true }
+    }
+}
+
 // A container or modifier is Equatable when what it holds is, so a row that hasn't changed skips its subtree.
 extension Styled: @MainActor Equatable where Content: Equatable {}
 extension TextSettings: @MainActor Equatable where Content: Equatable {}
+extension Faded: @MainActor Equatable where Content: Equatable {}

@@ -5,18 +5,19 @@ extension TestTerminal {
     /// xterm's palette for the 256 colors. Each character sits at its cell, so widths show as a terminal draws them.
     public func svg(foreground: Color? = nil, background: Color? = nil, colorScheme: ColorScheme = .dark) -> String {
         let cellWidth = 9, cellHeight = 18
-        let ink = Self.rgb(foreground) ?? (colorScheme == .dark ? (0xf2, 0xf2, 0xf2) : (0x1d, 0x1d, 0x1f))
-        let paper = Self.rgb(background) ?? (colorScheme == .dark ? (0x1e, 0x1e, 0x1e) : (0xff, 0xff, 0xff))
-        func resolve(_ style: Style) -> (ink: (Int, Int, Int), fill: (Int, Int, Int)) {
-            var front = Self.rgb(style.foreground) ?? ink
-            var back = Self.rgb(style.background) ?? paper
+        let ink = (foreground ?? .default).components(default: colorScheme.ink)
+        let paper = (background ?? .default).components(default: colorScheme.paper)
+        func resolve(_ style: Style) -> (ink: (UInt8, UInt8, UInt8), fill: (UInt8, UInt8, UInt8)) {
+            var front = style.foreground.components(default: ink)
+            var back = style.background.components(default: paper)
             if style.attributes.contains(.inverse) { swap(&front, &back) }
             if style.attributes.contains(.dim) {
-                front = ((front.0 + back.0) / 2, (front.1 + back.1) / 2, (front.2 + back.2) / 2)
+                func half(_ a: UInt8, _ b: UInt8) -> UInt8 { UInt8((Int(a) + Int(b)) / 2) }
+                front = (half(front.0, back.0), half(front.1, back.1), half(front.2, back.2))
             }
             return (front, back)
         }
-        func hex(_ color: (Int, Int, Int)) -> String {
+        func hex(_ color: (UInt8, UInt8, UInt8)) -> String {
             "#" + [color.0, color.1, color.2].map { String($0, radix: 16).leftPadded(to: 2) }.joined()
         }
         let width = size.columns * cellWidth, height = size.rows * cellHeight
@@ -127,27 +128,6 @@ extension TestTerminal {
         return "<path d=\"\(path)\" stroke=\"\(color)\" stroke-width=\"1\" fill=\"none\"/>\n"
     }
 
-    private static func rgb(_ color: Color?) -> (Int, Int, Int)? {
-        switch color {
-        case .rgb(let red, let green, let blue): (Int(red), Int(green), Int(blue))
-        case .palette(let index): palette(index)
-        case .default, nil: nil
-        }
-    }
-
-    /// xterm's palette: the 16 ANSI colors, the 6×6×6 cube and the grays.
-    private static func palette(_ index: UInt8) -> (Int, Int, Int) {
-        let ansi: [(Int, Int, Int)] = [
-            (0, 0, 0), (205, 0, 0), (0, 205, 0), (205, 205, 0), (0, 0, 238), (205, 0, 205), (0, 205, 205),
-            (229, 229, 229), (127, 127, 127), (255, 0, 0), (0, 255, 0), (255, 255, 0), (92, 92, 255), (255, 0, 255),
-            (0, 255, 255), (255, 255, 255),
-        ]
-        let index = Int(index)
-        if index < 16 { return ansi[index] }
-        if index >= 232 { return (8 + (index - 232) * 10, 8 + (index - 232) * 10, 8 + (index - 232) * 10) }
-        let levels = [0, 95, 135, 175, 215, 255], cube = index - 16
-        return (levels[cube / 36], levels[cube / 6 % 6], levels[cube % 6])
-    }
 }
 
 extension String {

@@ -1,5 +1,6 @@
 import Darwin
 import Dispatch
+import Foundation
 import Synchronization
 
 /// The terminal Starling draws into and reads from: the process's controlling terminal, taken over in raw mode on
@@ -137,18 +138,7 @@ public final class Terminal: Sendable {
     }
 
     /// The process's environment.
-    public static var environment: [String: String] {
-        var values: [String: String] = [:]
-        var entry = environ
-        while let pointer = entry.pointee {
-            let text = String(cString: pointer)
-            if let separator = text.firstIndex(of: "=") {
-                values[String(text[..<separator])] = String(text[text.index(after: separator)...])
-            }
-            entry += 1
-        }
-        return values
-    }
+    public static var environment: [String: String] { ProcessInfo.processInfo.environment }
 
     // MARK: Modes
 
@@ -191,6 +181,12 @@ public final class Terminal: Sendable {
         defer { Darwin.close(descriptor) }
         return ttyname(descriptor).map { String(cString: $0) }
     }
+}
+
+/// Why a terminal can't be opened.
+public enum TerminalError: Error, Hashable, Sendable {
+    /// The process has no terminal, as when its input and output are both redirected.
+    case notATerminal
 }
 
 /// Reads the terminal's input on a queue of its own: its bytes, the resizes SIGWINCH announces, and SIGCONT after a
