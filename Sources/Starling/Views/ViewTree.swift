@@ -388,6 +388,7 @@ package final class ViewTree {
         guard !visible.isEmpty else { return }
         node.primitive?.draw(node, in: Region(buffer: buffer, bounds: node.frame, clip: visible,
                                               style: node.inherited.style, opacity: node.inherited.opacity,
+                                              flash: node.inherited.flash,
                                               ink: ink, paper: paper, node: node.id,
                                               reducesMotion: environment.reduceMotion))
         for child in node.children where !child.isFloating { draw(child, clip: visible) }

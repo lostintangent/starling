@@ -27,7 +27,7 @@ public struct Image: View, Primitive {
             if let pixels = image.halfBlocks { HalfBlocks.draw(pixels, size: image.size, in: region) }
             return
         }
-        let opacity = node.inherited.opacity
+        let opacity = node.inherited.imageOpacity
         let shown = opacity < 1 ? faded?(opacity) ?? image : image
         region.buffer.images.insert(shown)
         // A placeholder's ink is the image's id, so it's drawn exactly, never faded or brought down to fewer colors.

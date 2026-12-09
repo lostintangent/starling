@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import Testing
 import Starling
@@ -7,6 +8,7 @@ import StarlingTesting
 @Observable
 private final class Panel {
     var isOpen = false
+    var needsYou = 2
 }
 
 @MainActor
@@ -61,6 +63,73 @@ private final class Panel {
         host.advance(by: .milliseconds(200))
         #expect(host.terminal.style(at: Point(column: 1, row: 0)).foreground == ink)
         #expect(host.terminal.style(at: Point(column: 5, row: 0)).foreground == highlight)
+    }
+
+    @Test func anArrivalFadesInFromTheBackgroundWithItsImagesInQuarters() {
+        let image = TerminalImage(png: [], size: Size(columns: 1, rows: 1))
+        var variants: [Double] = []
+        let arrived = Date(timeIntervalSince1970: 1000)
+        let host = TestHost(size: Size(columns: 4, rows: 1),
+                            capabilities: Capabilities(kittyGraphics: true, colorDepth: .truecolor),
+                            wallClock: 1000) {
+            HStack {
+                Image(image) { opacity in
+                    variants.append(opacity)
+                    return image
+                }
+                Text("new").foregroundStyle(.rgb(255, 255, 255))
+            }
+            .fadesIn(from: arrived)
+        }
+        func ink() -> Color { host.terminal.style(at: Point(column: 1, row: 0)).foreground }
+        // It starts at the terminal's background, eases out and ends in its own colors.
+        let start = ink()
+        host.advance(by: .milliseconds(60))
+        let early = ink()
+        host.advance(by: .milliseconds(180))
+        #expect(start != early && early != .rgb(255, 255, 255) && ink() == .rgb(255, 255, 255))
+        #expect(host.nextDeadline == nil)
+        #expect(Set(variants).isSubset(of: [0.25, 0.5, 0.75]) && variants.contains(0.25))
+        // Something that arrived long ago appears whole, and so does everything under reduced motion.
+        let old = TestHost(size: Size(columns: 4, rows: 1), wallClock: 2000) {
+            Text("old").foregroundStyle(.rgb(255, 255, 255)).fadesIn(from: arrived)
+        }
+        let reduced = TestHost(size: Size(columns: 4, rows: 1), reduceMotion: true, wallClock: 1000) {
+            Text("new").foregroundStyle(.rgb(255, 255, 255)).fadesIn(from: arrived)
+        }
+        for host in [old, reduced] {
+            #expect(host.terminal.style(at: .zero).foreground == .rgb(255, 255, 255) && host.nextDeadline == nil)
+        }
+    }
+
+    @Test func aCountTicksThroughTheNumbersBetweenThenFlashesFromInkToItsColor() {
+        let panel = Panel()
+        let amber = Color.rgb(250, 160, 0)
+        func counting(reduceMotion: Bool) -> TestHost {
+            TestHost(size: Size(columns: 4, rows: 1), reduceMotion: reduceMotion) {
+                Count(panel.needsYou) { Text("? \($0)").foregroundStyle(amber) }
+            }
+        }
+        let host = counting(reduceMotion: false)
+        func shown() -> (String, Color) { (host.screen, host.terminal.style(at: Point(column: 2, row: 0)).foreground) }
+        #expect(shown() == ("? 2", amber))
+        panel.needsYou = 5
+        host.advance(by: .zero)
+        #expect(shown().0 == "? 3")
+        host.advance(by: .milliseconds(40))
+        #expect(shown().0 == "? 4")
+        host.advance(by: .milliseconds(40))
+        // It lands on the new count in the terminal's ink, then fades back to its own color.
+        #expect(shown() == ("? 5", .rgb(242, 242, 242)))
+        host.advance(by: .milliseconds(200))
+        #expect(shown().1 != amber && shown().1 != .rgb(242, 242, 242))
+        host.advance(by: .milliseconds(200))
+        #expect(shown() == ("? 5", amber) && host.nextDeadline == nil)
+        // With reduced motion it simply changes.
+        panel.needsYou = 2
+        let reduced = counting(reduceMotion: true)
+        panel.needsYou = 9
+        #expect(reduced.screen == "? 9" && reduced.terminal.style(at: Point(column: 2, row: 0)).foreground == amber)
     }
 
     @Test func aDrawerSlidesInDimmingWhatsUnderIt() {

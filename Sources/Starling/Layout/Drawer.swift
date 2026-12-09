@@ -113,6 +113,7 @@ struct Faded<Content: View>: View, TransparentModifier {
 
     func inherit(_ inherited: inout Inherited) {
         inherited.opacity *= opacity
+        inherited.imageOpacity *= opacity
         if isInert { inherited.isInert = true }
     }
 }
