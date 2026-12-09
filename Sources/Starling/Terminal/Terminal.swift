@@ -6,8 +6,8 @@ import Synchronization
 /// the alternate screen with the best modes it has, and put back exactly as it was however the app exits, crashes
 /// included.
 final class Terminal: Sendable {
-    /// What the terminal can do, from the probe at launch.
-    let capabilities: Capabilities
+    /// What the probe at launch found: what the terminal can do, and its colors, which seed the environment.
+    let probe: Probe
     /// Keys, the mouse, paste, focus, resizes and the rest, in the order they happen. It finishes when the terminal
     /// goes away or closes.
     let events: AsyncStream<Event>
@@ -24,7 +24,7 @@ final class Terminal: Sendable {
     /// A cell's size in pixels, as the terminal last reported it with its size, or as the probe found it. The size
     /// the terminal reports with its window comes first, since it's in device pixels everywhere, while iTerm2
     /// answers `CSI 16 t` in points.
-    var cellPixels: Size? { reader.cellPixels ?? capabilities.cellPixels }
+    var cellPixels: Size? { reader.cellPixels ?? probe.cellPixels }
 
     /// Takes over the terminal the process runs in. It enters raw mode and the alternate screen, probes what the
     /// terminal can do, and turns on the mouse, bracketed paste and focus reports, and the kitty keyboard protocol,
@@ -44,21 +44,18 @@ final class Terminal: Sendable {
         }
         let output = TerminalOutput(descriptor)
         let reader = Reader(input: input, output: output)
-        output.write(enterScreen + Capabilities.probe)
-        let probe = await reader.probe(timeoutMilliseconds: 500)
-        let capabilities = Capabilities(replies: probe.replies, colorScheme: probe.colorScheme,
-                                        environment: environment)
-        RawMode.setLeave(leaveSequence(for: capabilities))
-        let modes = enterModes(for: capabilities)
+        output.write(enterScreen + Probe.query)
+        let replies = await reader.probe(timeoutMilliseconds: 500)
+        let probe = Probe(replies: replies.replies, colorScheme: replies.colorScheme, environment: environment)
+        RawMode.setLeave(leaveSequence(for: probe.capabilities))
+        let modes = enterModes(for: probe.capabilities)
         output.write(modes)
-        reader.start(reentering: enterScreen + modes, capabilities: capabilities, environment: environment)
-        return Terminal(capabilities: capabilities, reader: reader, output: output, path: path,
-                        environment: environment)
+        reader.start(reentering: enterScreen + modes, capabilities: probe.capabilities, environment: environment)
+        return Terminal(probe: probe, reader: reader, output: output, path: path, environment: environment)
     }
 
-    private init(capabilities: Capabilities, reader: Reader, output: TerminalOutput, path: String,
-                 environment: [String: String]) {
-        self.capabilities = capabilities
+    private init(probe: Probe, reader: Reader, output: TerminalOutput, path: String, environment: [String: String]) {
+        self.probe = probe
         self.reader = reader
         self.output = output
         self.path = path

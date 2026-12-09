@@ -134,8 +134,7 @@ private final class Panel {
 
     @Test func aDrawerSlidesInDimmingWhatsUnderIt() {
         let panel = Panel()
-        let host = TestHost(size: Size(columns: 12, rows: 2), capabilities: Capabilities(
-            colorDepth: .truecolor, foreground: .rgb(200, 200, 200), background: .rgb(0, 0, 0))) {
+        let host = TestHost(size: Size(columns: 12, rows: 2), foreground: .rgb(200, 200, 200), background: .rgb(0, 0, 0)) {
             Text("transcript").frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .drawer(isPresented: panel.isOpen, width: 6, onDismiss: { panel.isOpen = false }) {
                     Text("list").frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

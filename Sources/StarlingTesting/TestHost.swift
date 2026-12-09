@@ -26,8 +26,10 @@ public final class TestHost {
     /// How long the host has run, on its test clock, which moves only when a test advances it.
     public private(set) var time = Duration.zero
 
-    /// A host whose test clock starts at `wallClock`, in seconds since 1970, for views that follow the wall clock.
-    public init<Content: View>(size: Size, colorScheme: ColorScheme = .dark, reduceMotion: Bool = false,
+    /// A host for a terminal that's `colorScheme`, with its own `foreground` and `background` where it says them, and
+    /// whose test clock starts at `wallClock`, in seconds since 1970, for views that follow the wall clock.
+    public init<Content: View>(size: Size, colorScheme: ColorScheme = .dark, foreground: Color? = nil,
+                               background: Color? = nil, reduceMotion: Bool = false,
                                capabilities: Capabilities = Capabilities(colorDepth: .truecolor),
                                wallClock: Double = 0,
                                @ViewBuilder content: @escaping @MainActor () -> Content) {
@@ -35,8 +37,8 @@ public final class TestHost {
         environment.colorScheme = colorScheme
         environment.reduceMotion = reduceMotion
         environment.capabilities = capabilities
-        environment.foreground = capabilities.foreground
-        environment.background = capabilities.background
+        environment.foreground = foreground
+        environment.background = background
         tree = ViewTree(size: size, environment: environment, content: Root(content: content))
         tree.wallClockAtZero = wallClock
         terminal = TestTerminal(size: size)

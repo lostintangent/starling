@@ -101,6 +101,19 @@ private struct StatusLine: View {
         #expect(host.terminal.bytesRead - before < 40)
     }
 
+    @Test func aChangeHandlerRunsWithTheOldAndNewValuesOnceTheFrameIsDone() {
+        let roster = Roster()
+        var seen: [String] = []
+        let host = TestHost(size: Size(columns: 20, rows: 1)) {
+            StatusLine(roster: roster).onChange(of: roster.status, initial: true) { seen.append("\($0) → \($1)") }
+        }
+        #expect(seen == ["idle → idle"])
+        roster.status = "working"
+        host.update()
+        host.update()
+        #expect(seen == ["idle → idle", "idle → working"])
+    }
+
     @Test func nothingChangedWritesNothing() {
         let roster = Roster()
         let host = TestHost(size: Size(columns: 30, rows: 5)) { StatusLine(roster: roster) }

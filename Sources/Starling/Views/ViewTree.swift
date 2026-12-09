@@ -86,8 +86,16 @@ package final class ViewTree {
         }
         buffer.title = titles.current
         buffer.showsProgress = progress.current ?? false
-        return drawDamage() || didWork
+        let drew = drawDamage() || didWork
+        // Change handlers run once the frame is up to date, and what they change draws next.
+        let actions = afterUpdate
+        afterUpdate.removeAll()
+        for action in actions { action() }
+        return drew
     }
+
+    /// What change handlers run once the update that saw their changes is done.
+    var afterUpdate: [@MainActor () -> Void] = []
 
     /// Marks a node invalid, for what it read changing or for a reason Observation doesn't see, such as time passing
     /// or a list finding it built too few rows for its height.

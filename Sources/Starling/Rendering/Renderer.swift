@@ -374,7 +374,7 @@ package struct Renderer {
             title = buffer.title
             if let title {
                 output.append("\u{1b}]2;")
-                output.append(sanitized: title)
+                output.append(contentsOf: title.sanitized.utf8)
                 output.append("\u{1b}\\")
             } else {
                 output.append("\u{1b}[23;0t\u{1b}[22;0t")
@@ -386,14 +386,12 @@ package struct Renderer {
         }
     }
 
-    /// Posts the notifications the frame brought, in the terminal's protocol, sanitized, since their words come from
-    /// a server.
+    /// Posts the notifications the frame brought, in the terminal's protocol, sanitized and at most 1,000 characters
+    /// each, since their words come from a server.
     private mutating func postNotifications(of buffer: Buffer, into output: inout [UInt8]) {
         defer { buffer.notifications.removeAll() }
         guard let notifications = capabilities.notifications else { return }
-        func clean(_ text: String) -> String {
-            String(String.UnicodeScalarView(text.unicodeScalars.filter { !ColumnWidth.isControl($0.value) }).prefix(1000))
-        }
+        func clean(_ text: String) -> String { String(text.sanitized.prefix(1000)) }
         for notification in buffer.notifications {
             let title = clean(notification.title), body = clean(notification.body)
             var command: [UInt8] = []

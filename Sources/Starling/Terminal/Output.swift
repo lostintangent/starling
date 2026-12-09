@@ -55,14 +55,39 @@ extension [UInt8] {
         append(contentsOf: Data(bytes).base64EncodedData())
     }
 
-    /// Appends text from elsewhere, such as a title or a link, without its controls, so nothing it holds can end
-    /// the sequence it's in or start one of its own.
+    /// Appends text from elsewhere, such as a link, without its controls, so nothing it holds can end the sequence
+    /// it's in or start one of its own.
     mutating func append(sanitized text: some StringProtocol) {
         for scalar in text.unicodeScalars where !ColumnWidth.isControl(scalar.value) {
             append(scalar: scalar.value)
         }
     }
 }
+
+extension StringProtocol {
+    /// The text on one line, as a title or a notification from elsewhere goes to the terminal: each run of
+    /// spaces, line breaks and controls is one space, and the marks that reorder text are gone, so nothing in it can
+    /// end the sequence it's in, start one of its own, or make it read as something it doesn't say.
+    var sanitized: String {
+        var sanitized = String.UnicodeScalarView()
+        var isSpaced = true
+        for scalar in unicodeScalars where !reorderingMarks.contains(scalar.value) {
+            if scalar.properties.isWhitespace || ColumnWidth.isControl(scalar.value) {
+                if !isSpaced { sanitized.append(" ") }
+                isSpaced = true
+            } else {
+                sanitized.append(scalar)
+                isSpaced = false
+            }
+        }
+        if sanitized.last == " " { sanitized.removeLast() }
+        return String(sanitized)
+    }
+}
+
+/// The marks that change the direction text reads in.
+private let reorderingMarks: Set<UInt32> = [0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066,
+                                            0x2067, 0x2068, 0x2069]
 
 /// Writes all of `bytes` to a file descriptor, through interruptions and partial writes. Returns false if the
 /// descriptor fails, as it does once the terminal has gone.

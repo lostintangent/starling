@@ -1,6 +1,5 @@
-/// What a terminal can do, asked once at launch with one burst of queries that ends in DA1. Every terminal answers
-/// DA1, so its answer marks the end of the others, and a terminal that answers nothing is given up on after a
-/// moment. The answers, read with what the environment says, make an immutable value.
+/// What a terminal can do, as the probe at launch found it with what the environment says, which changes only as tmux
+/// changes the terminal it draws for.
 public struct Capabilities: Hashable, Sendable {
     /// Mode 2026: the terminal shows a frame only once it's whole.
     public let synchronizedOutput: Bool
@@ -28,13 +27,6 @@ public struct Capabilities: Hashable, Sendable {
     public let colorDepth: ColorDepth
     /// The terminal's name and version, such as "ghostty 1.2.3", from XTVERSION or else `TERM_PROGRAM`.
     public let name: String?
-    /// The terminal's own foreground and background, from OSC 10 and 11.
-    public let foreground: Color?
-    public let background: Color?
-    /// Light or dark, as the terminal's background is, or else as the terminal reports it.
-    public let colorScheme: ColorScheme?
-    /// A cell's size in pixels, the width and the height, for images made to fit cells.
-    public let cellPixels: Size?
     /// Inside tmux, the terminal tmux draws for, once tmux has said which. Kitty graphics go to it through tmux's
     /// passthrough when it draws placeholders.
     public let tmux: TmuxClient?
@@ -43,9 +35,7 @@ public struct Capabilities: Hashable, Sendable {
                 inBandResize: Bool = false, leftRightMargins: Bool = false, kittyKeyboard: Bool = false,
                 kittyGraphics: Bool = false, inlineImages: Bool = false, progressReports: Bool = false,
                 notifications: NotificationProtocol? = nil,
-                colorDepth: ColorDepth = .ansi, name: String? = nil,
-                foreground: Color? = nil, background: Color? = nil, colorScheme: ColorScheme? = nil,
-                cellPixels: Size? = nil, tmux: TmuxClient? = nil) {
+                colorDepth: ColorDepth = .ansi, name: String? = nil, tmux: TmuxClient? = nil) {
         self.synchronizedOutput = synchronizedOutput
         self.colorSchemeReports = colorSchemeReports
         self.inBandResize = inBandResize
@@ -57,10 +47,6 @@ public struct Capabilities: Hashable, Sendable {
         self.notifications = notifications
         self.colorDepth = colorDepth
         self.name = name
-        self.foreground = foreground
-        self.background = background
-        self.colorScheme = colorScheme
-        self.cellPixels = cellPixels
         self.tmux = tmux
     }
 
@@ -71,14 +57,28 @@ public struct Capabilities: Hashable, Sendable {
                      inBandResize: inBandResize, leftRightMargins: leftRightMargins, kittyKeyboard: kittyKeyboard,
                      kittyGraphics: client?.drawsPlaceholders ?? false, inlineImages: false, progressReports: false,
                      notifications: client.flatMap { $0.passesThrough ? NotificationProtocol(terminal: $0.terminal) : nil },
-                     colorDepth: colorDepth, name: name, foreground: foreground, background: background,
-                     colorScheme: colorScheme, cellPixels: cellPixels, tmux: client)
+                     colorDepth: colorDepth, name: name, tmux: client)
     }
+}
 
-    /// The probe: DECRQM for modes 69, 2026, 2031 and 2048, the kitty keyboard flags, a kitty graphics query
+/// The probe: one burst of queries at launch that ends in DA1. Every terminal answers DA1, so its answer marks the end of
+/// the others, and a terminal that answers nothing is given up on after a moment. It finds what the terminal can do,
+/// and its readings, its colors, light or dark and a cell's pixels, which seed the environment once and change there
+/// as the terminal reports them.
+struct Probe {
+    let capabilities: Capabilities
+    /// The terminal's own foreground and background, from OSC 10 and 11.
+    let foreground: Color?
+    let background: Color?
+    /// Light or dark, as the terminal's background is, or else as the terminal reports it.
+    let colorScheme: ColorScheme?
+    /// A cell's size in pixels, the width and the height, for images made to fit cells.
+    let cellPixels: Size?
+
+    /// The queries: DECRQM for modes 69, 2026, 2031 and 2048, the kitty keyboard flags, a kitty graphics query
     /// with a one-pixel PNG, as images are sent, and a feature query for Unicode placeholders, XTVERSION, OSC 10
     /// and 11, the color scheme, a cell's size in pixels, and DA1 last.
-    static let probe: [UInt8] = Array((
+    static let query: [UInt8] = Array((
         "\u{1b}[?69$p\u{1b}[?2026$p\u{1b}[?2031$p\u{1b}[?2048$p"
             + "\u{1b}[?u"
             + "\u{1b}_Gi=31,a=q,t=d,f=100;iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR42mNgAAAAAgAB5Sfe/AAAAABJRU5ErkJggg==\u{1b}\\\u{1b}_Ga=q,i=32,e=T,U=1\u{1b}\\"
@@ -147,16 +147,15 @@ public struct Capabilities: Hashable, Sendable {
 
         // The background is what a person sees, so it decides light or dark when it's known. Ghostty answers the
         // scheme query with the Mac's appearance, which needn't match its own theme.
-        let scheme = background.map(ColorScheme.init(background:)) ?? reported
-
-        self.init(synchronizedOutput: has(2026), colorSchemeReports: has(2031),
-                  inBandResize: has(2048), leftRightMargins: has(69), kittyKeyboard: keyboard,
-                  kittyGraphics: placeholders ?? (graphics && isOne(of: "ghostty", "kitty")),
-                  inlineImages: isOne(of: "iterm", "wezterm") || isOne(of: "vscode") && attributes.dropFirst().contains(4),
-                  progressReports: isOne(of: "ghostty", "thrush") || Self.isITerm2(from: (3, 7), name: name),
-                  notifications: NotificationProtocol(terminal: identity),
-                  colorDepth: depth, name: name, foreground: foreground, background: background, colorScheme: scheme,
-                  cellPixels: cellPixels)
+        colorScheme = background.map(ColorScheme.init(background:)) ?? reported
+        (self.foreground, self.background, self.cellPixels) = (foreground, background, cellPixels)
+        capabilities = Capabilities(
+            synchronizedOutput: has(2026), colorSchemeReports: has(2031), inBandResize: has(2048),
+            leftRightMargins: has(69), kittyKeyboard: keyboard,
+            kittyGraphics: placeholders ?? (graphics && isOne(of: "ghostty", "kitty")),
+            inlineImages: isOne(of: "iterm", "wezterm") || isOne(of: "vscode") && attributes.dropFirst().contains(4),
+            progressReports: isOne(of: "ghostty", "thrush") || Self.isITerm2(from: (3, 7), name: name),
+            notifications: NotificationProtocol(terminal: identity), colorDepth: depth, name: name)
     }
 }
 

@@ -35,13 +35,17 @@ private final class Channel {
         // A name from a server can't end the title early or write anything else.
         channel.name = "Evil\u{1b}\\\u{7}\u{1b}[2J"
         host.update()
-        #expect(host.terminal.title == "? 2 · Evil\\[2J")
+        #expect(host.terminal.title == "? 2 · Evil \\ [2J")
         channel.showsReader = true
         host.update()
         #expect(host.terminal.title == "Launch copy")
         channel.showsReader = false
         host.update()
-        #expect(host.terminal.title == "? 2 · Evil\\[2J")
+        #expect(host.terminal.title == "? 2 · Evil \\ [2J")
+        // Nor can it break the title's line, or turn its words around.
+        channel.name = "Trip to\nLisbon\u{202e}"
+        host.update()
+        #expect(host.terminal.title == "? 2 · Trip to Lisbon")
         channel.isWorking = false
         host.update()
         #expect(!host.terminal.showsProgress)
@@ -70,8 +74,8 @@ private final class Channel {
             #expect(host.terminal.notifications.count == 1)
             let posted = host.terminal.notifications.first
             switch notifications {
-            case .osc9: #expect(posted?.body == "Launch site: Lead needs your reply;]2;pwned")
-            case .osc99, .osc777: #expect(posted?.title == "Launch site" && posted?.body == "Lead needs your reply;]2;pwned")
+            case .osc9: #expect(posted?.body == "Launch site: Lead needs your reply; ]2;pwned")
+            case .osc99, .osc777: #expect(posted?.title == "Launch site" && posted?.body == "Lead needs your reply; ]2;pwned")
             }
         }
     }

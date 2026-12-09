@@ -94,15 +94,15 @@ final class FrameLoop {
     init(terminal: Terminal, content: some View, reduceMotion: Bool) {
         self.terminal = terminal
         let environment = EnvironmentValues()
-        let capabilities = terminal.capabilities
-        environment.capabilities = capabilities
-        environment.colorScheme = capabilities.colorScheme ?? .dark
-        environment.foreground = capabilities.foreground
-        environment.background = capabilities.background
+        let probe = terminal.probe
+        environment.capabilities = probe.capabilities
+        environment.colorScheme = probe.colorScheme ?? .dark
+        environment.foreground = probe.foreground
+        environment.background = probe.background
         environment.reduceMotion = reduceMotion
         environment.cellPixels = terminal.cellPixels
         tree = ViewTree(size: terminal.size, environment: environment, content: content)
-        renderer = Renderer(capabilities: capabilities)
+        renderer = Renderer(capabilities: probe.capabilities)
         output.reserveCapacity(1 << 16)
         start = clock.now
         var now = timespec()
