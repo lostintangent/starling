@@ -92,7 +92,7 @@ extension Text {
         var current = "", isMatched = false
         func flush() {
             guard !current.isEmpty else { return }
-            runs.append(contentsOf: isMatched ? emphasis(Text(verbatim: current)).runs : [Run(string: current)])
+            runs.append(contentsOf: isMatched ? emphasis(Text(current)).runs : [Run(string: current)])
             current = ""
         }
         for (offset, character) in string.enumerated() {
@@ -103,7 +103,7 @@ extension Text {
             current.append(character)
         }
         flush()
-        self.init(verbatim: "")
+        self.init("")
         self.runs = runs.isEmpty ? [Run(string: "")] : runs
     }
 }

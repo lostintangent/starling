@@ -1,16 +1,16 @@
 /// The cells a frame draws, row after row. A cell holds a character and a style, which the buffer interns, so the
 /// renderer compares cells as integers and drawing allocates nothing per cell. A buffer keeps its cells from frame
 /// to frame, so a view that hasn't changed needn't draw again.
-public final class Buffer {
-    public private(set) var size: Size
+package final class Buffer {
+    package private(set) var size: Size
     /// Where the terminal shows its cursor once the frame is drawn, or nil to hide it.
-    public var cursor: Cursor?
+    package var cursor: Cursor?
     /// The node that placed the cursor, which hides it when it goes.
     var cursorOwner: Int?
     /// The terminal's title, as its tab or window shows it, or nil for the terminal's own.
-    public var title: String?
+    package var title: String?
     /// Whether the terminal's progress indicator shows, one that never ends.
-    public var showsProgress = false
+    package var showsProgress = false
     /// The notifications to post with the next frame.
     var notifications: [TerminalNotification] = []
     /// The images the frame's placeholders show, which the renderer sends the terminal before any of their cells.
@@ -24,16 +24,16 @@ public final class Buffer {
     private(set) var graphemes: [String] = []
     private var graphemeIndices: [String: UInt32] = [:]
 
-    public init(size: Size) {
+    package init(size: Size) {
         self.size = size
         cells = Array(repeating: .blank, count: max(0, size.columns * size.rows))
         dirtyRows = Array(repeating: true, count: max(0, size.rows))
     }
 
-    public var bounds: Rect { Rect(origin: .zero, size: size) }
+    package var bounds: Rect { Rect(origin: .zero, size: size) }
 
     /// Changes the buffer's size and clears it.
-    public func resize(to size: Size) {
+    package func resize(to size: Size) {
         self.size = size
         cells = Array(repeating: .blank, count: max(0, size.columns * size.rows))
         dirtyRows = Array(repeating: true, count: max(0, size.rows))
@@ -67,13 +67,13 @@ public final class Buffer {
     }
 
     /// Makes every cell blank in the terminal's own colors.
-    public func clear() {
+    package func clear() {
         cells.withUnsafeMutableBufferPointer { $0.update(repeating: .blank) }
         dirtyRows.withUnsafeMutableBufferPointer { $0.update(repeating: true) }
     }
 
     /// Makes the cells of `rect` blank in `style`, splitting any wide character across its edges.
-    public func fill(_ rect: Rect, style: Style = .plain) {
+    package func fill(_ rect: Rect, style: Style = .plain) {
         let rect = rect.intersection(bounds)
         guard !rect.isEmpty else { return }
         let cell = Cell(glyph: .space, style: intern(style))
@@ -89,7 +89,7 @@ public final class Buffer {
     /// has no line breaks: a control draws nothing, and so does a character that would join the one before it.
     /// A wide character that would cross the clip's edge draws as a blank.
     @discardableResult
-    public func draw(_ text: some StringProtocol, at point: Point, style: Style = .plain, clip: Rect? = nil) -> Int {
+    package func draw(_ text: some StringProtocol, at point: Point, style: Style = .plain, clip: Rect? = nil) -> Int {
         let clip = (clip ?? bounds).intersection(bounds)
         guard point.row >= clip.minRow, point.row < clip.maxRow else {
             return point.column + ColumnWidth.of(text)
@@ -144,21 +144,21 @@ public final class Buffer {
     }
 
     /// The character in a cell, which is nil for the right half of a wide one.
-    public func character(at point: Point) -> Character? {
+    package func character(at point: Point) -> Character? {
         let glyph = cells[point.row * size.columns + point.column].glyph
         return character(for: glyph)
     }
 
     /// The style of the cell at `point`, as a terminal shows it, without the marks Starling keeps for itself, such as an
     /// image's placeholder.
-    public func style(at point: Point) -> Style {
+    package func style(at point: Point) -> Style {
         var style = styles[Int(cells[point.row * size.columns + point.column].style)]
         style.attributes.remove(.placeholder)
         return style
     }
 
     /// The characters of a row, with each wide one once, for tests and snapshots.
-    public func text(ofRow row: Int) -> String {
+    package func text(ofRow row: Int) -> String {
         var text = ""
         for column in 0..<size.columns {
             if let character = character(at: Point(column: column, row: row)) { text.append(character) }
@@ -251,19 +251,19 @@ public final class Buffer {
 }
 
 /// Where the terminal shows its cursor, and its shape.
-public struct Cursor: Hashable, Sendable {
-    public var position: Point
-    public var shape: Shape
+package struct Cursor: Hashable, Sendable {
+    package var position: Point
+    package var shape: Shape
     /// Whether the terminal blinks it, which costs the app no frames.
-    public var blinks: Bool
+    package var blinks: Bool
 
-    public init(position: Point, shape: Shape = .bar, blinks: Bool = false) {
+    package init(position: Point, shape: Shape = .bar, blinks: Bool = false) {
         self.position = position
         self.shape = shape
         self.blinks = blinks
     }
 
-    public enum Shape: Hashable, Sendable {
+    package enum Shape: Hashable, Sendable {
         case block, underline, bar
     }
 }

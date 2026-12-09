@@ -1,10 +1,10 @@
 /// Turns a buffer into the bytes that make a terminal show it. It keeps the cells the terminal shows, and each frame
 /// writes only the cells that changed, in as few bytes as it can, inside synchronized output where the terminal
 /// has it.
-public struct Renderer {
+package struct Renderer {
     /// What the terminal does, which decides how each frame is written: its colors, synchronized output, margins,
     /// images, progress and notifications.
-    public let capabilities: Capabilities
+    package let capabilities: Capabilities
     /// Whether images draw with iTerm2's inline images, over their placeholders' cells, rather than with the
     /// placeholder characters kitty's graphics protocol draws.
     private var inlineImages: Bool { capabilities.inlineImages && !capabilities.kittyGraphics }
@@ -43,14 +43,14 @@ public struct Renderer {
     private var title: String?
     private var showsProgress = false
 
-    public init(capabilities: Capabilities) {
+    package init(capabilities: Capabilities) {
         self.capabilities = capabilities
     }
 
     /// Forgets what the terminal shows, so the next frame clears the screen and draws every cell, and sends again
     /// each image the frame draws. Call it, and draw every view again, after anything else may have written to the
     /// screen, such as a resume from the shell, which takes the alternate screen's images with it.
-    public mutating func invalidate() {
+    package mutating func invalidate() {
         frontSize = nil
         // Leaving puts back the terminal's own title and clears its progress.
         title = nil
@@ -59,7 +59,7 @@ public struct Renderer {
     }
 
     /// Appends the bytes that change what the terminal shows into `buffer`, or nothing if it already shows it.
-    public mutating func render(_ buffer: Buffer, into output: inout [UInt8]) {
+    package mutating func render(_ buffer: Buffer, into output: inout [UInt8]) {
         let start = output.count
         let size = buffer.size
         let isWhole = frontSize != size || self.buffer != ObjectIdentifier(buffer)

@@ -1,5 +1,5 @@
 /// What a terminal tells its app.
-public enum Event: Hashable, Sendable {
+enum Event: Hashable, Sendable {
     case key(Key)
     case mouse(Mouse)
     /// Text pasted all at once, which bracketed paste sets apart from typing. It's exactly what the terminal sent,

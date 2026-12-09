@@ -17,10 +17,6 @@ public struct Text: View, Primitive, Equatable {
         runs = [Run(string: String(content))]
     }
 
-    public init(verbatim content: String) {
-        runs = [Run(string: content)]
-    }
-
     /// Text with other text interpolated into it, each piece keeping its style.
     public init(_ content: Content) {
         runs = content.runs

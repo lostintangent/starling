@@ -162,7 +162,7 @@ package final class ViewTree {
             if let primitive = node.primitive {
                 primitive.children(of: node, into: &views)
             } else if node.view is any ViewList {
-                // A view that stands for several, such as a list row's `if` or an AnyView, holds them as children.
+                // A view that stands for several, such as a list row's `if`, holds them as children.
                 Starling.collect(node.view, at: [], into: &views)
             } else {
                 Starling.collect(node.view.body, at: [], into: &views)

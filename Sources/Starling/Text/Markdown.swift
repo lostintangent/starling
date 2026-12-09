@@ -128,7 +128,7 @@ struct MarkdownTable: View, Primitive, @MainActor Equatable {
             for column in 0..<columnCount {
                 let text = column < cells.count ? cells[column] : Text("")
                 children.append(ChildView(identity: [.index(row), .index(column)],
-                                          view: row == 0 ? AnyView(text.bold()) : AnyView(text)))
+                                          view: row == 0 ? text.bold() : text))
             }
         }
     }

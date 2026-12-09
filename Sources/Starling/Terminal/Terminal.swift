@@ -1,17 +1,16 @@
 import Darwin
 import Dispatch
-import Foundation
 import Synchronization
 
 /// The terminal Starling draws into and reads from: the process's controlling terminal, taken over in raw mode on
 /// the alternate screen with the best modes it has, and put back exactly as it was however the app exits, crashes
 /// included.
-public final class Terminal: Sendable {
+final class Terminal: Sendable {
     /// What the terminal can do, from the probe at launch.
-    public let capabilities: Capabilities
+    let capabilities: Capabilities
     /// Keys, the mouse, paste, focus, resizes and the rest, in the order they happen. It finishes when the terminal
     /// goes away or closes.
-    public let events: AsyncStream<Event>
+    let events: AsyncStream<Event>
 
     private let reader: Reader
     private let output: TerminalOutput
@@ -20,17 +19,17 @@ public final class Terminal: Sendable {
     private let environment: [String: String]
 
     /// The terminal's size in cells.
-    public var size: Size { reader.size }
+    var size: Size { reader.size }
 
     /// A cell's size in pixels, as the terminal last reported it with its size, or as the probe found it. The size
     /// the terminal reports with its window comes first, since it's in device pixels everywhere, while iTerm2
     /// answers `CSI 16 t` in points.
-    public var cellPixels: Size? { reader.cellPixels ?? capabilities.cellPixels }
+    var cellPixels: Size? { reader.cellPixels ?? capabilities.cellPixels }
 
     /// Takes over the terminal the process runs in. It enters raw mode and the alternate screen, probes what the
     /// terminal can do, and turns on the mouse, bracketed paste and focus reports, and the kitty keyboard protocol,
     /// in-band resizes and color scheme reports where the terminal has them.
-    public static func open(environment: [String: String] = Terminal.environment) async throws(TerminalError)
+    static func open(environment: [String: String]) async throws(TerminalError)
         -> Terminal {
         guard let path = devicePath() else { throw .notATerminal }
         let input = Darwin.open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY)
@@ -71,7 +70,7 @@ public final class Terminal: Sendable {
     /// app's modes and raw mode are gone, the program has the keys, and ⌃C and ⌃\ reach only the program, as a shell
     /// does it. Then `events` delivers `.resume`, so every view draws again. It returns the program's exit status, or
     /// nil when the program couldn't start.
-    public func run(_ arguments: [String]) async -> Int32? {
+    func run(_ arguments: [String]) async -> Int32? {
         guard !arguments.isEmpty else { return nil }
         reader.pause()
         RawMode.restore()
@@ -119,7 +118,7 @@ public final class Terminal: Sendable {
     }
 
     /// Copies `text` to the clipboard of the person at the terminal, on their own Mac or over SSH, without waiting.
-    public func copy(_ text: String) {
+    func copy(_ text: String) {
         let (environment, output) = (environment, output)
         DispatchQueue.global(qos: .userInitiated).async {
             Clipboard.copy(text, environment: environment) { output.write($0) }
@@ -127,25 +126,22 @@ public final class Terminal: Sendable {
     }
 
     /// Writes bytes to the terminal in one go, such as a frame from a renderer.
-    public func write(_ bytes: [UInt8]) {
+    func write(_ bytes: [UInt8]) {
         output.write(bytes)
     }
 
     /// Hands the terminal back to the shell and stops the app, as ⌃Z does elsewhere. When the shell continues the
     /// app, the terminal is taken over again and `events` delivers `.resume`.
-    public func suspend() {
+    func suspend() {
         kill(0, SIGTSTP)
     }
 
     /// Puts the terminal back as it was, finishes `events`, and closes the terminal's files.
-    public func close() {
+    func close() {
         reader.stop()
         RawMode.restore()
         output.close()
     }
-
-    /// The process's environment.
-    public static var environment: [String: String] { ProcessInfo.processInfo.environment }
 
     // MARK: Modes
 

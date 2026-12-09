@@ -1,19 +1,19 @@
 /// What a parent offers a child: a number of columns and rows, where nil asks for the size the child would like.
-public struct ProposedViewSize: Hashable, Sendable {
-    public var columns: Int?
-    public var rows: Int?
+struct ProposedViewSize: Hashable, Sendable {
+    var columns: Int?
+    var rows: Int?
 
-    public init(columns: Int?, rows: Int?) {
+    init(columns: Int?, rows: Int?) {
         self.columns = columns
         self.rows = rows
     }
 
-    public init(_ size: Size) {
+    init(_ size: Size) {
         self.init(columns: size.columns, rows: size.rows)
     }
 
     /// The size a child would like.
-    public static let ideal = ProposedViewSize(columns: nil, rows: nil)
+    static let ideal = ProposedViewSize(columns: nil, rows: nil)
 
     subscript(axis: Axis) -> Int? {
         get { axis == .horizontal ? columns : rows }
@@ -22,7 +22,7 @@ public struct ProposedViewSize: Hashable, Sendable {
 }
 
 /// A direction of layout: across in columns, or down in rows.
-public enum Axis: Hashable, Sendable {
+enum Axis: Hashable, Sendable {
     case horizontal, vertical
 }
 

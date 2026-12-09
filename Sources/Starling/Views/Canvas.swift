@@ -56,7 +56,7 @@ public struct Region {
 
     /// Places the terminal's cursor in the region, as a text field does, blinking unless motion is reduced. It stays
     /// until the view hides it or goes.
-    public func showCursor(at point: Point, shape: Cursor.Shape = .bar) {
+    func showCursor(at point: Point, shape: Cursor.Shape = .bar) {
         let position = Point(column: bounds.minColumn + point.column, row: bounds.minRow + point.row)
         guard Rect(origin: bounds.origin, size: bounds.size).contains(position) else { return hideCursor() }
         buffer.cursor = Cursor(position: position, shape: shape, blinks: !reducesMotion)
@@ -64,7 +64,7 @@ public struct Region {
     }
 
     /// Hides the terminal's cursor if this view placed it.
-    public func hideCursor() {
+    func hideCursor() {
         guard buffer.cursorOwner == node else { return }
         buffer.cursor = nil
         buffer.cursorOwner = nil
@@ -72,7 +72,7 @@ public struct Region {
 
     /// `color` mixed toward `other` by `amount`, where 0 keeps it and 1 is the other, with the terminal's own colors
     /// standing in for `.default`.
-    public func mix(_ color: Color, with other: Color, by amount: Double, isBackground: Bool = false) -> Color {
+    func mix(_ color: Color, with other: Color, by amount: Double, isBackground: Bool = false) -> Color {
         let fallback = isBackground ? paper : ink
         return Color.mix(color.components(default: fallback), other.components(default: fallback), by: amount)
     }

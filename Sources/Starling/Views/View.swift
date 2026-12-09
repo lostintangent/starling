@@ -32,7 +32,7 @@ public enum ViewBuilder {
         ConditionalView(.second(second))
     }
 
-    public static func buildLimitedAvailability<Content: View>(_ content: Content) -> AnyView { AnyView(content) }
+    public static func buildLimitedAvailability<Content: View>(_ content: Content) -> Content { content }
 }
 
 /// Nothing at all.
@@ -86,17 +86,6 @@ extension ConditionalView: @MainActor Equatable where First: Equatable, Second: 
 }
 
 extension Optional: View where Wrapped: View {
-    public var body: Never { fatalError() }
-}
-
-/// Any view, for where its type can't be named.
-public struct AnyView: View {
-    let view: any View
-
-    public init(_ view: some View) {
-        self.view = (view as? AnyView)?.view ?? view
-    }
-
     public var body: Never { fatalError() }
 }
 

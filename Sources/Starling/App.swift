@@ -1,4 +1,5 @@
 import Darwin
+import Foundation
 
 /// An app that runs in the terminal: its state, and the views its `body` makes of it. Starling runs the loop that
 /// turns the terminal's events into frames: it drains every event, routes each, and draws once, it draws nothing
@@ -10,23 +11,26 @@ public protocol App {
 }
 
 extension App {
-    /// Takes over the terminal, runs the app until it quits or the terminal goes, and gives the terminal back.
-    public func run(environment: [String: String] = Terminal.environment, reduceMotion: Bool = false)
-        async throws(TerminalError) {
-        await run(on: try await Terminal.open(environment: environment), reduceMotion: reduceMotion)
-    }
-
-    /// Runs the app on a terminal already taken over until it quits or the terminal goes, and gives the terminal
-    /// back. Opening the terminal while the app is still being made, off the main actor, hides the probe's round
-    /// trip behind that work:
+    /// Makes the app with `make`, takes over the terminal, runs the app until it quits or the terminal goes, and
+    /// gives the terminal back, however it ends. An app that can't be made throws, with the terminal as it was, so
+    /// the shell shows why.
     ///
-    ///     let opening = Task.detached { try await Terminal.open() }
-    ///     let app = MyApp()
-    ///     await app.run(on: try await opening.value)
-    public func run(on terminal: Terminal, reduceMotion: Bool = false) async {
+    /// With `opensEarly`, the terminal opens while `make` runs, off the main actor, which hides the probe's round
+    /// trip to the terminal behind making the app. Then `make` mustn't print, since the terminal is already taken.
+    public static func run(environment: [String: String] = ProcessInfo.processInfo.environment,
+                           reduceMotion: Bool = false, opensEarly: Bool = false,
+                           make: @MainActor () async throws -> Self) async throws {
+        let opening = opensEarly ? Task.detached { try await Terminal.open(environment: environment) } : nil
+        let app: Self
+        do {
+            app = try await make()
+        } catch {
+            try? await opening?.value.close()
+            throw error
+        }
+        let terminal = if let opening { try await opening.value } else { try await Terminal.open(environment: environment) }
         defer { terminal.close() }
-        let loop = FrameLoop(terminal: terminal, content: AppRoot(app: self), reduceMotion: reduceMotion)
-        await loop.run()
+        await FrameLoop(terminal: terminal, content: AppRoot(app: app), reduceMotion: reduceMotion).run()
     }
 }
 
@@ -109,14 +113,13 @@ final class FrameLoop {
     func run() async {
         let (wakes, wake) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         tree.onInvalidate { wake.yield() }
-        tree.environment.quit = EnvironmentValues.Action { [unowned self] in
+        tree.environment.quit = { [unowned self] in
             isRunning = false
             wake.yield()
         }
         let terminal = terminal
-        tree.environment.suspend = EnvironmentValues.Action { terminal.suspend() }
-        tree.environment.copy = CopyAction { terminal.copy($0) }
-        tree.environment.runInTerminal = RunInTerminalAction { await terminal.run($0) }
+        tree.environment.copy = { terminal.copy($0) }
+        tree.environment.runInTerminal = { await terminal.run($0) }
         let reading = Task { [unowned self] in
             for await event in terminal.events {
                 events.append(event)

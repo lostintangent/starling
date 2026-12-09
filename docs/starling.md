@@ -33,7 +33,7 @@ Every frame is one trip around this loop, and nothing runs between trips.
 | `Views/` | `View`, the node tree, the environment, focus, and the views that show something |
 | `Motion/` | The clock's views: `TimelineView`, `ProgressView`, the shimmer, fades and counts |
 
-`StarlingTesting` holds the test terminal, the test host and the pseudo-terminal.
+`StarlingTesting` holds the test terminal, the test host and the pseudo-terminal. An app sees `App`, views and their modifiers, the environment and the values they take, while the buffer, the renderer and the terminal are Starling's own, shared only with its test kit and benchmarks.
 
 ## Views
 
@@ -47,7 +47,7 @@ A view is a value: `Text`, an `HStack`, or a struct whose `body` makes others. S
 
 **Focus and keys.** `Focus<Value>` is an observable value, and `.focused(focus, equals:)` marks a view that can take the keyboard. A key goes to the focused view, first down through the views it wraps one inside another, outermost first, so a handler between `.focused` and a `TextEditor` sees a key before the editor does, then up through its ancestors until one handles it. The mouse goes to the topmost view under it that draws something or takes the mouse over its frame, as a list does, floating ones first, then to its ancestors. Empty space in a stack, around a spacer or in padding lets it through to what's beneath, as in SwiftUI. Each input first brings the views up to date with what the input before it changed, so a key that opens a field and moves focus there sends the keys after it, in the same read, to that field.
 
-**The environment** holds what Starling knows about where the views run: the terminal's colors and light or dark, focus, reduced motion, the size, the capabilities and a cell's pixels, and the actions `quit`, `suspend`, `copy` and `runInTerminal`. `@Environment` reads it in a `body`, tracked like anything else, and a value read later, as an action in a key's handler is, comes from the tree the view was made in.
+**The environment** holds what Starling knows about where the views run: the terminal's colors and light or dark, focus, reduced motion, the size, the capabilities and a cell's pixels, and the actions `quit`, `copy` and `runInTerminal`, each a closure the view calls. `@Environment` reads it in a `body`, tracked like anything else, and a value read later, as an action in a key's handler is, comes from the tree the view was made in.
 
 The views that show something are `Text`, styled runs where a modifier on the whole fills in only what a piece hasn't set, `Markdown`, `TextEditor`, a field that edits the app's own text through a `Binding`, as a terminal person expects, `List`, which builds only the rows in view and springs to where it's scrolled, `Viewport`, which places rows that an app's own model positions, `Canvas` for drawing by hand, `Image`, `ProgressView` and `Count`.
 
@@ -79,7 +79,7 @@ The views that show something are `Text`, styled runs where a modifier on the wh
 
 ## The terminal
 
-`Terminal.open()`, which an app can call off the main actor while it makes itself and then hand to `run(on:)`, opens the terminal device by its path, since macOS can't watch `/dev/tty` itself, enters raw mode and the alternate screen, saves the title, hides the cursor and turns off autowrap, so writing the last cell never scrolls. Then it probes.
+`App.run(make:)` makes the app, takes over the terminal, and gives it back however the app ends. With `opensEarly`, the terminal opens off the main actor while the app is made, which hides the probe's round trip behind that work, and an app that can't be made throws with the terminal as it was, so the shell shows why. Opening the terminal finds the device by its path, since macOS can't watch `/dev/tty` itself, enters raw mode and the alternate screen, saves the title, hides the cursor and turns off autowrap, so writing the last cell never scrolls. Then it probes.
 
 **The probe** is one burst of queries that ends in DA1, which every terminal answers, so its answer marks the end of the others. A terminal that answers nothing is given up on after 500 ms. The answers make `Capabilities`, an immutable value:
 

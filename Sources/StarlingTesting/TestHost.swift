@@ -42,9 +42,9 @@ public final class TestHost {
         terminal = TestTerminal(size: size)
         terminal.read(Array("\u{1b}[?7l".utf8))
         renderer = Renderer(capabilities: capabilities)
-        environment.quit = EnvironmentValues.Action { [unowned self] in didQuit = true }
-        environment.copy = CopyAction { [unowned self] in copied.append($0) }
-        environment.runInTerminal = RunInTerminalAction { [weak self] arguments in
+        environment.quit = { [unowned self] in didQuit = true }
+        environment.copy = { [unowned self] in copied.append($0) }
+        environment.runInTerminal = { [weak self] arguments in
             guard let self else { return nil }
             programs.append(arguments)
             let status = await runProgram(arguments)

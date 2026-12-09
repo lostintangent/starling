@@ -10,7 +10,7 @@ public struct TestTerminal {
     /// Where the cursor is, and whether it shows.
     public private(set) var cursorPosition = Point.zero
     public private(set) var isCursorVisible = true
-    public private(set) var cursorShape: Cursor.Shape?
+    package private(set) var cursorShape: Cursor.Shape?
     public private(set) var cursorBlinks = false
     /// Whether writing past the last column wraps to the next row, which Starling turns off.
     public private(set) var autowrap = true
@@ -115,7 +115,7 @@ public struct TestTerminal {
 
     /// The first cell where this terminal shows something other than `buffer`, or nil when they look the same. A
     /// blank's style counts only for what shows on a blank.
-    public func firstDifference(from buffer: Buffer) -> Point? {
+    package func firstDifference(from buffer: Buffer) -> Point? {
         guard buffer.size == size else { return .zero }
         for row in 0..<size.rows {
             for column in 0..<size.columns {

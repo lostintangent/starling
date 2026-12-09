@@ -214,12 +214,6 @@ extension Optional: ViewList where Wrapped: View {
     }
 }
 
-extension AnyView: ViewList {
-    func elements(at path: [IdentityPart]) -> [ChildView] {
-        [ChildView(identity: path + [.id(AnyHashable(ObjectIdentifier(type(of: view))))], view: view)]
-    }
-}
-
 extension ForEach: ViewList {
     func elements(at path: [IdentityPart]) -> [ChildView] {
         data.map { ChildView(identity: path + [.id(AnyHashable($0[keyPath: id]))], view: content($0)) }
