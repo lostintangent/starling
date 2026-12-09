@@ -18,6 +18,7 @@ public final class Terminal: Sendable {
 
     private let reader: Reader
     private let output: Int32
+    private let environment: [String: String]
 
     /// The terminal's size in cells.
     public var size: Size { reader.size }
@@ -47,14 +48,23 @@ public final class Terminal: Sendable {
         let modes = enterModes(for: capabilities)
         writeAll(modes, to: output)
         reader.start(reentering: enterScreen + modes, capabilities: capabilities, environment: environment)
-        return Terminal(capabilities: capabilities, reader: reader, output: output)
+        return Terminal(capabilities: capabilities, reader: reader, output: output, environment: environment)
     }
 
-    private init(capabilities: Capabilities, reader: Reader, output: Int32) {
+    private init(capabilities: Capabilities, reader: Reader, output: Int32, environment: [String: String]) {
         self.capabilities = capabilities
         self.reader = reader
         self.output = output
+        self.environment = environment
         events = reader.events
+    }
+
+    /// Copies `text` to the clipboard of the person at the terminal, on their own Mac or over SSH, without waiting.
+    public func copy(_ text: String) {
+        let (environment, output) = (environment, output)
+        DispatchQueue.global(qos: .userInitiated).async {
+            Clipboard.copy(text, environment: environment) { writeAll($0, to: output) }
+        }
     }
 
     /// Writes bytes to the terminal in one go, such as a frame from a renderer.
@@ -112,7 +122,9 @@ public final class Terminal: Sendable {
         if capabilities?.colorSchemeReports ?? true { text += "\u{1b}[?2031l" }
         if capabilities?.kittyKeyboard ?? false { text += "\u{1b}[<u" }
         text += "\u{1b}[?1004l\u{1b}[?2004l\u{1b}[?1006l\u{1b}[?1002l\u{1b}[?1000l"
-        text += "\u{1b}]8;;\u{1b}\\\u{1b}[0m\u{1b}[0 q\u{1b}[?7h\u{1b}[?25h\u{1b}[?1049l\u{1b}[23;0t"
+        if capabilities?.progressReports ?? false { text += "\u{1b}]9;4;0\u{1b}\\" }
+        // An empty title before the saved one comes back leaves the terminal's own where it keeps no saved title.
+        text += "\u{1b}]8;;\u{1b}\\\u{1b}[0m\u{1b}[0 q\u{1b}[?7h\u{1b}[?25h\u{1b}[?1049l\u{1b}]2;\u{1b}\\\u{1b}[23;0t"
         return Array(text.utf8)
     }
 

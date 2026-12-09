@@ -63,7 +63,8 @@ import Testing
             ["TERM": "xterm-ghostty", "TERM_PROGRAM": "ghostty", "TERM_PROGRAM_VERSION": "1.4.0", "COLORTERM": "truecolor"])
         #expect(found == Capabilities(
             synchronizedOutput: true, graphemeClustering: true, colorSchemeReports: true, inBandResize: true,
-            leftRightMargins: true, kittyKeyboard: true, kittyGraphics: true, colorDepth: .truecolor, name: "ghostty 1.4.0",
+            leftRightMargins: true, kittyKeyboard: true, kittyGraphics: true, progressReports: true, colorDepth: .truecolor,
+            name: "ghostty 1.4.0",
             foreground: .rgb(255, 255, 255), background: .rgb(40, 44, 52), colorScheme: .dark,
             cellPixels: Size(columns: 16, rows: 34)))
     }
@@ -91,7 +92,7 @@ import Testing
              "COLORTERM": "truecolor"])
         #expect(found == Capabilities(
             synchronizedOutput: true, colorSchemeReports: true, inBandResize: true, kittyKeyboard: true,
-            inlineImages: true, sixel: true, colorDepth: .truecolor, name: "iTerm2 3.7.9",
+            inlineImages: true, sixel: true, progressReports: true, colorDepth: .truecolor, name: "iTerm2 3.7.9",
             foreground: .rgb(220, 220, 220), background: .rgb(21, 25, 30), colorScheme: .dark,
             cellPixels: Size(columns: 7, rows: 17)))
     }

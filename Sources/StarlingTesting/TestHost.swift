@@ -15,6 +15,8 @@ public final class TestHost {
     private var pacing = FramePacing()
     /// How many frames have drawn, each an update that had something to do.
     public private(set) var frames = 0
+    /// What the app copied to the clipboard, in order.
+    public private(set) var copied: [String] = []
 
     /// How long the host has run, on its test clock, which moves only when a test advances it.
     public private(set) var time = Duration.zero
@@ -37,6 +39,7 @@ public final class TestHost {
         renderer = Renderer(capabilities: capabilities)
         renderer.synchronizedOutput = true
         environment.quit = EnvironmentValues.Action { [unowned self] in didQuit = true }
+        environment.copy = CopyAction { [unowned self] in copied.append($0) }
         update()
     }
 

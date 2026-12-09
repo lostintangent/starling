@@ -21,6 +21,8 @@ public final class EnvironmentValues {
     public package(set) var quit = Action {}
     /// Hands the terminal to the shell until the app is continued, as ⌃Z does.
     public package(set) var suspend = Action {}
+    /// Copies text to the clipboard of the person at the terminal, on their own Mac or over SSH.
+    public package(set) var copy = CopyAction { _ in }
 
     package init() {}
 
@@ -38,6 +40,18 @@ public final class EnvironmentValues {
         @MainActor
         public func callAsFunction() { perform() }
     }
+}
+
+/// Copies text to the clipboard: `copy(message.text)`.
+public struct CopyAction {
+    let perform: @MainActor (String) -> Void
+
+    package init(_ perform: @escaping @MainActor (String) -> Void) {
+        self.perform = perform
+    }
+
+    @MainActor
+    public func callAsFunction(_ text: String) { perform(text) }
 }
 
 /// A value from the environment, read while a view's `body` runs.

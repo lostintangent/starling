@@ -12,6 +12,9 @@ package final class ViewTree {
     private(set) var nodes: [Int: Node] = [:]
     /// The nodes that may take the keyboard.
     var focusTargets: Set<Int> = []
+    /// The terminal's title and whether its progress indicator shows, as the views on screen set them.
+    var titles = TerminalClaims<String>()
+    var progress = TerminalClaims<Bool>()
     private var nextID = 0
     private var damage: [Rect] = []
 
@@ -77,6 +80,8 @@ package final class ViewTree {
             layOutChanges()
             if !invalidations.isPending, !needsAnotherPass { break }
         }
+        buffer.title = titles.current
+        buffer.showsProgress = progress.current ?? false
         return drawDamage() || didWork
     }
 

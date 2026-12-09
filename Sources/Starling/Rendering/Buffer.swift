@@ -7,6 +7,10 @@ public final class Buffer {
     public var cursor: Cursor?
     /// The node that placed the cursor, which hides it when it goes.
     var cursorOwner: Int?
+    /// The terminal's title, as its tab or window shows it, or nil for the terminal's own.
+    public var title: String?
+    /// Whether the terminal's progress indicator shows, one that never ends.
+    public var showsProgress = false
     /// The images the frame's placeholders show, which the renderer sends the terminal before any of their cells.
     var images: Set<TerminalImage> = []
 

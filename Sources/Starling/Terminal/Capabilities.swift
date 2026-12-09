@@ -24,6 +24,9 @@ public struct Capabilities: Hashable, Sendable {
     public let inlineImages: Bool
     /// Sixel graphics, which DA1's attribute 4 announces.
     public let sixel: Bool
+    /// OSC 9;4: the terminal shows a progress indicator, as Ghostty and iTerm2 from 3.7 do. Elsewhere OSC 9 can post
+    /// a notification, so it goes only to terminals known to show progress.
+    public let progressReports: Bool
     public let colorDepth: ColorDepth
     /// The terminal's name and version, such as "ghostty 1.2.3", from XTVERSION or else `TERM_PROGRAM`.
     public let name: String?
@@ -41,7 +44,8 @@ public struct Capabilities: Hashable, Sendable {
     public init(synchronizedOutput: Bool = false, graphemeClustering: Bool = false, colorSchemeReports: Bool = false,
                 inBandResize: Bool = false, leftRightMargins: Bool = false, kittyKeyboard: Bool = false,
                 kittyGraphics: Bool = false,
-                inlineImages: Bool = false, sixel: Bool = false, colorDepth: ColorDepth = .ansi, name: String? = nil,
+                inlineImages: Bool = false, sixel: Bool = false, progressReports: Bool = false,
+                colorDepth: ColorDepth = .ansi, name: String? = nil,
                 foreground: Color? = nil, background: Color? = nil, colorScheme: ColorScheme? = nil,
                 cellPixels: Size? = nil, tmux: TmuxClient? = nil) {
         self.synchronizedOutput = synchronizedOutput
@@ -53,6 +57,7 @@ public struct Capabilities: Hashable, Sendable {
         self.kittyGraphics = kittyGraphics
         self.inlineImages = inlineImages
         self.sixel = sixel
+        self.progressReports = progressReports
         self.colorDepth = colorDepth
         self.name = name
         self.foreground = foreground
@@ -69,6 +74,7 @@ public struct Capabilities: Hashable, Sendable {
                      colorSchemeReports: colorSchemeReports, inBandResize: inBandResize,
                      leftRightMargins: leftRightMargins, kittyKeyboard: kittyKeyboard,
                      kittyGraphics: client?.drawsPlaceholders ?? false, inlineImages: false, sixel: sixel,
+                     progressReports: false,
                      colorDepth: colorDepth, name: name, foreground: foreground, background: background,
                      colorScheme: colorScheme, cellPixels: cellPixels, tmux: client)
     }
@@ -86,6 +92,15 @@ public struct Capabilities: Hashable, Sendable {
             + "\u{1b}[16t"
             + "\u{1b}[c"
     ).utf8)
+
+    /// Whether `name` is iTerm2 at `version` or later, as "iTerm2 3.7.9" or "iTerm.app 3.7.9" names it.
+    private static func isITerm2(from version: (Int, Int), name: String?) -> Bool {
+        guard let name, name.lowercased().hasPrefix("iterm"), let number = name.split(separator: " ").last else {
+            return false
+        }
+        let parts = number.split(separator: ".").compactMap { Int($0) }
+        return parts.count >= 2 && (parts[0], parts[1]) >= version
+    }
 
     /// Reads the probe's replies, and the color scheme if the terminal reported one, with the environment's
     /// `TERM`, `TERM_PROGRAM`, `COLORTERM` and `NO_COLOR`.
@@ -143,6 +158,7 @@ public struct Capabilities: Hashable, Sendable {
                   kittyGraphics: placeholders ?? (graphics && isOne(of: "ghostty", "kitty")),
                   inlineImages: isOne(of: "iterm", "wezterm") || isOne(of: "vscode") && attributes.dropFirst().contains(4),
                   sixel: attributes.dropFirst().contains(4),
+                  progressReports: isOne(of: "ghostty") || Self.isITerm2(from: (3, 7), name: name),
                   colorDepth: depth, name: name, foreground: foreground, background: background, colorScheme: scheme,
                   cellPixels: cellPixels)
     }

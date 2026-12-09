@@ -16,6 +16,11 @@ public struct TestTerminal {
     public private(set) var isSynchronizing = false
     /// Every byte the terminal has read, for a test that measures what a frame costs.
     public private(set) var bytesRead = 0
+    /// The title its tab shows, which OSC 2 sets, or nil for its own, and the titles `CSI 22 t` saved.
+    public private(set) var title: String?
+    private var savedTitles: [String?] = []
+    /// Whether its progress indicator shows, as OSC 9;4 sets it.
+    public private(set) var showsProgress = false
 
     private var cells: [TestCell]
     private var pen = Style.plain
@@ -308,6 +313,13 @@ public struct TestTerminal {
             scroll(by: parameter(0, default: 1))
         case UInt8(ascii: "T") where !isPrivate && intermediate == nil:
             scroll(by: -parameter(0, default: 1))
+        case UInt8(ascii: "t") where !isPrivate && intermediate == nil:
+            // XTWINOPS 22 saves the title and 23 puts it back.
+            switch parameter(0, default: 0) {
+            case 22: savedTitles.append(title)
+            case 23: if let saved = savedTitles.popLast() { title = saved }
+            default: break
+            }
         case UInt8(ascii: "q") where intermediate == UInt8(ascii: " "):
             cursorShape = switch parameter(0, default: 0) {
             case 1, 2: .block
@@ -390,6 +402,15 @@ public struct TestTerminal {
     }
 
     private mutating func dispatchString() {
+        if sequence.starts(with: Array("]2;".utf8)) {
+            let text = String(decoding: sequence.dropFirst(3), as: UTF8.self)
+            title = text.isEmpty ? nil : text
+            return
+        }
+        if sequence.starts(with: Array("]9;4;".utf8)) {
+            showsProgress = sequence.dropFirst(5).first.map { $0 != UInt8(ascii: "0") } ?? false
+            return
+        }
         // OSC 8: "]8;parameters;URL", where an empty URL ends the link.
         guard sequence.starts(with: Array("]8;".utf8)) else { return }
         let body = sequence.dropFirst(3)

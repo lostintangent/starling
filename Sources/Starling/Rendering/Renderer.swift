@@ -15,6 +15,8 @@ public struct Renderer {
     public var tmuxPassthrough: Bool
     /// Whether the terminal takes left and right margins, so a band narrower than the screen can scroll.
     public var leftRightMargins: Bool
+    /// Whether the terminal shows a progress indicator for OSC 9;4.
+    public var progressReports: Bool
 
     /// The cells the terminal shows, as the buffer numbers them.
     private var front: [Cell] = []
@@ -41,21 +43,25 @@ public struct Renderer {
     private var frames = 0
     /// The shape the terminal last drew its cursor in.
     private var shape: Cursor.Shape?
+    /// The title the terminal shows, or nil for its own, and whether it shows progress.
+    private var title: String?
+    private var showsProgress = false
 
     public init(colorDepth: ColorDepth = .truecolor, synchronizedOutput: Bool = true, inlineImages: Bool = false,
-                tmuxPassthrough: Bool = false, leftRightMargins: Bool = false) {
+                tmuxPassthrough: Bool = false, leftRightMargins: Bool = false, progressReports: Bool = false) {
         self.colorDepth = colorDepth
         self.synchronizedOutput = synchronizedOutput
         self.inlineImages = inlineImages
         self.tmuxPassthrough = tmuxPassthrough
         self.leftRightMargins = leftRightMargins
+        self.progressReports = progressReports
     }
 
     public init(capabilities: Capabilities) {
         self.init(colorDepth: capabilities.colorDepth, synchronizedOutput: capabilities.synchronizedOutput,
                   inlineImages: capabilities.inlineImages && !capabilities.kittyGraphics,
                   tmuxPassthrough: capabilities.tmux != nil && capabilities.kittyGraphics,
-                  leftRightMargins: capabilities.leftRightMargins)
+                  leftRightMargins: capabilities.leftRightMargins, progressReports: capabilities.progressReports)
     }
 
     /// Forgets what the terminal shows, so the next frame clears the screen and draws every cell, and sends again
@@ -63,6 +69,9 @@ public struct Renderer {
     /// screen, such as a resume from the shell, which takes the alternate screen's images with it.
     public mutating func invalidate() {
         frontSize = nil
+        // Leaving puts back the terminal's own title and clears its progress.
+        title = nil
+        showsProgress = false
         for id in storedImages.keys { storedImages[id]!.isSent = false }
     }
 
@@ -122,6 +131,7 @@ public struct Renderer {
         }
         placeCursor(buffer.cursor, size: size, start: start, into: &output)
         if output.count > start, synchronizedOutput { output.append("\u{1b}[?2026l") }
+        writeTitleAndProgress(of: buffer, into: &output)
         if buffer.compact(alongside: &front) {
             sequences = []
             pen = nil
@@ -367,6 +377,25 @@ public struct Renderer {
         position = nil
         front = scrolled
         for row in rows { buffer.dirtyRows[row] = true }
+    }
+
+    /// Tells the terminal the buffer's title and progress, when they changed. A title that goes puts back the
+    /// terminal's own, which taking the terminal over saved.
+    private mutating func writeTitleAndProgress(of buffer: Buffer, into output: inout [UInt8]) {
+        if buffer.title != title {
+            title = buffer.title
+            if let title {
+                output.append("\u{1b}]2;")
+                output.append(sanitized: title)
+                output.append("\u{1b}\\")
+            } else {
+                output.append("\u{1b}[23;0t\u{1b}[22;0t")
+            }
+        }
+        if progressReports, buffer.showsProgress != showsProgress {
+            showsProgress = buffer.showsProgress
+            output.append(showsProgress ? "\u{1b}]9;4;3\u{1b}\\" : "\u{1b}]9;4;0\u{1b}\\")
+        }
     }
 
     private mutating func beginFrame(_ output: inout [UInt8]) {

@@ -47,42 +47,6 @@ public struct TmuxClient: Hashable, Sendable {
         var arguments = ["tmux", "display-message", "-p"]
         if let pane = environment["TMUX_PANE"] { arguments += ["-t", pane] }
         arguments.append(format)
-        return run(arguments).flatMap { TmuxClient(answer: $0) }
-    }
-
-    /// Runs a command found on the path, and returns the first line it writes within half a second.
-    private static func run(_ arguments: [String]) -> String? {
-        var pipe: [Int32] = [0, 0]
-        guard Darwin.pipe(&pipe) == 0 else { return nil }
-        defer { close(pipe[0]) }
-        var actions = posix_spawn_file_actions_t(bitPattern: 0)
-        posix_spawn_file_actions_init(&actions)
-        defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
-        posix_spawn_file_actions_adddup2(&actions, pipe[1], STDOUT_FILENO)
-        posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0)
-        posix_spawn_file_actions_addclose(&actions, pipe[0])
-        posix_spawn_file_actions_addclose(&actions, pipe[1])
-        let argv = arguments.map { strdup($0) } + [nil]
-        defer { for pointer in argv { free(pointer) } }
-        var process: pid_t = 0
-        let status = posix_spawnp(&process, arguments[0], &actions, nil, argv, environ)
-        close(pipe[1])
-        guard status == 0 else { return nil }
-        var output: [UInt8] = []
-        var buffer = [UInt8](repeating: 0, count: 1024)
-        let deadline = ContinuousClock.now.advanced(by: .milliseconds(500))
-        while !output.contains(10), ContinuousClock.now < deadline {
-            var poll = pollfd(fd: pipe[0], events: Int16(POLLIN), revents: 0)
-            guard Darwin.poll(&poll, 1, 50) >= 0 else { break }
-            guard poll.revents != 0 else { continue }
-            let count = read(pipe[0], &buffer, buffer.count)
-            guard count > 0 else { break }
-            output += buffer[..<count]
-        }
-        if !output.contains(10) { kill(process, SIGKILL) }
-        waitpid(process, nil, 0)
-        guard let end = output.firstIndex(of: 10) else { return nil }
-        return String(decoding: output[..<end], as: UTF8.self)
+        return Subprocess.run(arguments).flatMap { TmuxClient(answer: $0) }
     }
 }

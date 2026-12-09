@@ -106,6 +106,7 @@ final class FrameLoop {
         }
         let terminal = terminal
         tree.environment.suspend = EnvironmentValues.Action { terminal.suspend() }
+        tree.environment.copy = CopyAction { terminal.copy($0) }
         let reading = Task { [unowned self] in
             for await event in terminal.events {
                 events.append(event)
