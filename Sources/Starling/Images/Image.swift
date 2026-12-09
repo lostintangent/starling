@@ -34,7 +34,9 @@ public struct Image: View, Primitive {
         let shown = opacity < 1 ? faded?(opacity) ?? image : image
         region.buffer.images.insert(shown)
         // A placeholder's ink is the image's id, so it's drawn exactly, never faded or brought down to fewer colors.
-        let style = Style(foreground: shown.color, attributes: .placeholder)
+        // Its fill is the one it's drawn on, which shows wherever the image is transparent.
+        let style = Style(foreground: shown.color, background: region.faded(region.style).background,
+                          attributes: .placeholder)
         for row in 0..<min(shown.size.rows, region.size.rows) {
             for column in 0..<min(shown.size.columns, region.size.columns) {
                 region.buffer.draw(shown.placeholder(row: row, column: column),

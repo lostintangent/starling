@@ -77,7 +77,7 @@ public struct Region {
         return Color.mix(color.components(default: fallback), other.components(default: fallback), by: amount)
     }
 
-    private func faded(_ style: Style) -> Style {
+    func faded(_ style: Style) -> Style {
         var style = style
         if flash > 0 { style.foreground = Color.mix(style.foreground.components(default: ink), ink, by: flash) }
         guard opacity < 1 else { return style }

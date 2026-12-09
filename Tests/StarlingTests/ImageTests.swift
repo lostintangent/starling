@@ -23,6 +23,24 @@ import StarlingTesting
         #expect(host.screen.contains("ok"))
     }
 
+    @Test func placeholdersKeepTheFillTheyreDrawnOnAndDimItWithTheirRow() {
+        let image = TerminalImage(png: png, size: Size(columns: 1, rows: 1))
+        let fill = Color.rgb(40, 60, 200)
+        func row(opacity: Double) -> TestHost {
+            TestHost(size: Size(columns: 3, rows: 1), capabilities: Capabilities(kittyGraphics: true, colorDepth: .truecolor)) {
+                HStack(spacing: 0) { Image(image); Text("ok") }.background(fill).opacity(opacity)
+            }
+        }
+        // Where the image is transparent, its cell's fill shows, so it's the row's.
+        let lit = row(opacity: 1)
+        #expect(lit.terminal.style(at: .zero).background == fill)
+        // Dimmed, it mixes like the text's beside it, while the ink still names the image exactly.
+        let dimmed = row(opacity: 0.5).terminal
+        #expect(dimmed.style(at: .zero).background == dimmed.style(at: Point(column: 1, row: 0)).background)
+        #expect(dimmed.style(at: .zero).background != fill)
+        #expect(dimmed.style(at: .zero).foreground == image.color)
+    }
+
     @Test func theTransmissionPlacesTheImageForPlaceholdersAndChunksIt() {
         let big = TerminalImage(png: [UInt8](repeating: 7, count: 6000), size: Size(columns: 3, rows: 2))
         let text = String(decoding: big.transmission(), as: UTF8.self)
