@@ -84,8 +84,8 @@ public final class Terminal: Sendable {
         return status
     }
 
-    /// Runs a program with the terminal at `path` as its input and output, with every signal as it would be from a
-    /// shell, and waits for it to exit.
+    /// Runs a program with the terminal at `path` as its input and output and nothing else of the app's open, with
+    /// every signal as it would be from a shell, and waits for it to exit.
     private static func spawn(_ arguments: [String], on path: String) -> Int32? {
         var actions = posix_spawn_file_actions_t(bitPattern: 0)
         posix_spawn_file_actions_init(&actions)
@@ -101,7 +101,8 @@ public final class Terminal: Sendable {
         sigfillset(&all)
         posix_spawnattr_setsigmask(&attributes, &none)
         posix_spawnattr_setsigdefault(&attributes, &all)
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF))
+        posix_spawnattr_setflags(&attributes,
+                                 Int16(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_CLOEXEC_DEFAULT))
         let argv = arguments.map { strdup($0) } + [nil]
         defer { for pointer in argv { free(pointer) } }
         var process: pid_t = 0
