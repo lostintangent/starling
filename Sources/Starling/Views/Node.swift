@@ -157,9 +157,7 @@ extension Primitive {
 /// Gathers the views a view holds, flattening tuples, conditions, optionals and `ForEach` into a list.
 @MainActor
 func collect(_ view: any View, at path: [IdentityPart], into children: inout [ChildView]) {
-    if let identified = view as? any IdentifiedView {
-        children.append(ChildView(identity: path + [.id(identified.id)], view: view))
-    } else if let list = view as? any ViewList {
+    if let list = view as? any ViewList {
         for element in list.elements(at: path) { collect(element.view, at: element.identity, into: &children) }
     } else {
         children.append(ChildView(identity: path, view: view))
@@ -171,12 +169,6 @@ func collect(_ view: any View, at path: [IdentityPart], into children: inout [Ch
 protocol ViewList {
     /// The views it holds, one level down, each with its identity.
     func elements(at path: [IdentityPart]) -> [ChildView]
-}
-
-/// A view with an identity of its own, from `.id`.
-@MainActor
-protocol IdentifiedView {
-    var id: AnyHashable { get }
 }
 
 extension EmptyView: ViewList {

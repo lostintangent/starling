@@ -1,8 +1,4 @@
-#if canImport(Darwin)
 import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#endif
 
 /// The terminal outside tmux, as tmux knows the client it draws for. Inside tmux, Starling asks tmux about that
 /// terminal rather than probing it, since tmux answers the probe itself and keeps to itself the terminal's answers

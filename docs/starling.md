@@ -39,7 +39,7 @@ Every frame is one trip around this loop, and nothing runs between trips.
 
 A view is a value: `Text`, an `HStack`, or a struct whose `body` makes others. Starling keeps a **node** for each view it has evaluated, which holds the view, its children, its frame, its cached sizes and a registration with Observation for what its `body` read. Nodes are internal. They're the one concept SwiftUI hides that a framework has to have.
 
-**Only what changed evaluates.** A change to something a `body` read invalidates that node, from whatever thread made it, and wakes the loop. The next frame evaluates the invalid nodes, shallowest first, and reconciles each one's children by identity, by position, branch or `.id`. A child whose view is `Equatable` and equal to the last skips its subtree. Layout can change what a view reads, as a list settles where it's scrolled, so an update takes up to four passes to settle within one frame.
+**Only what changed evaluates.** A change to something a `body` read invalidates that node, from whatever thread made it, and wakes the loop. The next frame evaluates the invalid nodes, shallowest first, and reconciles each one's children by identity, by position, branch or a `ForEach`'s id. A child whose view is `Equatable` and equal to the last skips its subtree. Layout can change what a view reads, as a list settles where it's scrolled, so an update takes up to four passes to settle within one frame.
 
 **Layout is SwiftUI's.** A parent proposes a size, a `ProposedViewSize` whose width or height can be open, and the child answers with `sizeThatFits`. Then the parent places it with `placeSubviews`. Everything is in whole cells. A node whose content changed keeps the sizes it had: if every old proposal gives the same size, it's placed again in its own frame, and otherwise its ancestors lay out again. A stack gives spacers what's left last.
 
@@ -85,7 +85,7 @@ The views that show something are `Text`, styled runs where a modifier on the wh
 
 | Query | What it learns |
 | --- | --- |
-| DECRQM for modes 69, 2026, 2027, 2031 and 2048 | Left and right margins, synchronized output, grapheme clustering, color scheme reports and in-band resizes |
+| DECRQM for modes 69, 2026, 2031 and 2048 | Left and right margins, synchronized output, color scheme reports and in-band resizes |
 | `CSI ? u` | The kitty keyboard protocol, which tells Shift+Enter from Enter |
 | kitty's graphics query with a one-pixel PNG, then its feature query for `U=1` | Whether images draw with Unicode placeholders |
 | XTVERSION | The terminal's name and version, or else `TERM_PROGRAM` |

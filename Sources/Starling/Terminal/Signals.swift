@@ -1,8 +1,4 @@
-#if canImport(Darwin)
 import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#endif
 
 /// The signals that would leave the terminal in raw mode on the alternate screen. Each handler puts the terminal back
 /// first: a crash then goes on to the handler before it, termination and stopping go on as they would have, and a

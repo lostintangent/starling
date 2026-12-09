@@ -1,8 +1,4 @@
-#if canImport(Darwin)
 import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#endif
 
 /// A short-lived command Starling runs beside the terminal, such as `tmux` or `pbcopy`, away from the terminal itself.
 /// It has only its own input and output open, and its pipes are closed in any other program the app starts, so a

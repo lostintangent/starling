@@ -1,8 +1,4 @@
-#if canImport(Darwin)
 import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#endif
 
 /// Building the bytes Starling writes to a terminal: text, numbers and control sequences, appended to a buffer that
 /// keeps its capacity from frame to frame.

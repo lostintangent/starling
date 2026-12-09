@@ -50,9 +50,6 @@ public struct TimelineSchedule: Hashable, Sendable {
         TimelineSchedule(kind: .periodic(interval))
     }
 
-    /// Every frame, for motion that moves each one.
-    public static let animation = periodic(by: ViewTree.frameInterval)
-
     /// At the start of each minute on the wall clock, for times. It isn't motion, so it runs unfocused too.
     public static let everyMinute = TimelineSchedule(kind: .everyMinute)
 

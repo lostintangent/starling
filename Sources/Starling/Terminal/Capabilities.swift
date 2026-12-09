@@ -4,8 +4,6 @@
 public struct Capabilities: Hashable, Sendable {
     /// Mode 2026: the terminal shows a frame only once it's whole.
     public let synchronizedOutput: Bool
-    /// Mode 2027: the terminal gives a character of several scalars the cells its grapheme cluster takes.
-    public let graphemeClustering: Bool
     /// Mode 2031: the terminal reports switching between light and dark.
     public let colorSchemeReports: Bool
     /// Mode 2048: the terminal reports resizes in band.
@@ -22,8 +20,6 @@ public struct Capabilities: Hashable, Sendable {
     /// iTerm2's inline images, which iTerm2 and WezTerm draw, and VS Code does with its images turned on, which
     /// adds sixel to its DA1.
     public let inlineImages: Bool
-    /// Sixel graphics, which DA1's attribute 4 announces.
-    public let sixel: Bool
     /// OSC 9;4: the terminal shows a progress indicator, as Ghostty, Thrush and iTerm2 from 3.7 do. Elsewhere OSC 9 can post
     /// a notification, so it goes only to terminals known to show progress.
     public let progressReports: Bool
@@ -43,23 +39,20 @@ public struct Capabilities: Hashable, Sendable {
     /// passthrough when it draws placeholders.
     public let tmux: TmuxClient?
 
-    public init(synchronizedOutput: Bool = false, graphemeClustering: Bool = false, colorSchemeReports: Bool = false,
+    public init(synchronizedOutput: Bool = false, colorSchemeReports: Bool = false,
                 inBandResize: Bool = false, leftRightMargins: Bool = false, kittyKeyboard: Bool = false,
-                kittyGraphics: Bool = false,
-                inlineImages: Bool = false, sixel: Bool = false, progressReports: Bool = false,
+                kittyGraphics: Bool = false, inlineImages: Bool = false, progressReports: Bool = false,
                 notifications: NotificationProtocol? = nil,
                 colorDepth: ColorDepth = .ansi, name: String? = nil,
                 foreground: Color? = nil, background: Color? = nil, colorScheme: ColorScheme? = nil,
                 cellPixels: Size? = nil, tmux: TmuxClient? = nil) {
         self.synchronizedOutput = synchronizedOutput
-        self.graphemeClustering = graphemeClustering
         self.colorSchemeReports = colorSchemeReports
         self.inBandResize = inBandResize
         self.leftRightMargins = leftRightMargins
         self.kittyKeyboard = kittyKeyboard
         self.kittyGraphics = kittyGraphics
         self.inlineImages = inlineImages
-        self.sixel = sixel
         self.progressReports = progressReports
         self.notifications = notifications
         self.colorDepth = colorDepth
@@ -74,21 +67,19 @@ public struct Capabilities: Hashable, Sendable {
     /// The same terminal inside tmux, as tmux draws for `client`: it draws images only if that terminal draws kitty's
     /// placeholders through tmux.
     public func attached(to client: TmuxClient?) -> Capabilities {
-        Capabilities(synchronizedOutput: synchronizedOutput, graphemeClustering: graphemeClustering,
-                     colorSchemeReports: colorSchemeReports, inBandResize: inBandResize,
-                     leftRightMargins: leftRightMargins, kittyKeyboard: kittyKeyboard,
-                     kittyGraphics: client?.drawsPlaceholders ?? false, inlineImages: false, sixel: sixel,
-                     progressReports: false,
+        Capabilities(synchronizedOutput: synchronizedOutput, colorSchemeReports: colorSchemeReports,
+                     inBandResize: inBandResize, leftRightMargins: leftRightMargins, kittyKeyboard: kittyKeyboard,
+                     kittyGraphics: client?.drawsPlaceholders ?? false, inlineImages: false, progressReports: false,
                      notifications: client.flatMap { $0.passesThrough ? NotificationProtocol(terminal: $0.terminal) : nil },
                      colorDepth: colorDepth, name: name, foreground: foreground, background: background,
                      colorScheme: colorScheme, cellPixels: cellPixels, tmux: client)
     }
 
-    /// The probe: DECRQM for modes 69, 2026, 2027, 2031 and 2048, the kitty keyboard flags, a kitty graphics query
+    /// The probe: DECRQM for modes 69, 2026, 2031 and 2048, the kitty keyboard flags, a kitty graphics query
     /// with a one-pixel PNG, as images are sent, and a feature query for Unicode placeholders, XTVERSION, OSC 10
     /// and 11, the color scheme, a cell's size in pixels, and DA1 last.
     static let probe: [UInt8] = Array((
-        "\u{1b}[?69$p\u{1b}[?2026$p\u{1b}[?2027$p\u{1b}[?2031$p\u{1b}[?2048$p"
+        "\u{1b}[?69$p\u{1b}[?2026$p\u{1b}[?2031$p\u{1b}[?2048$p"
             + "\u{1b}[?u"
             + "\u{1b}_Gi=31,a=q,t=d,f=100;iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR42mNgAAAAAgAB5Sfe/AAAAABJRU5ErkJggg==\u{1b}\\\u{1b}_Ga=q,i=32,e=T,U=1\u{1b}\\"
             + "\u{1b}[>0q"
@@ -158,11 +149,10 @@ public struct Capabilities: Hashable, Sendable {
         // scheme query with the Mac's appearance, which needn't match its own theme.
         let scheme = background.map(ColorScheme.init(background:)) ?? reported
 
-        self.init(synchronizedOutput: has(2026), graphemeClustering: has(2027), colorSchemeReports: has(2031),
+        self.init(synchronizedOutput: has(2026), colorSchemeReports: has(2031),
                   inBandResize: has(2048), leftRightMargins: has(69), kittyKeyboard: keyboard,
                   kittyGraphics: placeholders ?? (graphics && isOne(of: "ghostty", "kitty")),
                   inlineImages: isOne(of: "iterm", "wezterm") || isOne(of: "vscode") && attributes.dropFirst().contains(4),
-                  sixel: attributes.dropFirst().contains(4),
                   progressReports: isOne(of: "ghostty", "thrush") || Self.isITerm2(from: (3, 7), name: name),
                   notifications: NotificationProtocol(terminal: identity),
                   colorDepth: depth, name: name, foreground: foreground, background: background, colorScheme: scheme,

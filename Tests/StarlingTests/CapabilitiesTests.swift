@@ -35,18 +35,18 @@ import Testing
 
     @Test func tmux() {
         let found = capabilities(
-            "\u{1b}[?2026;2$y\u{1b}[?2027;0$y\u{1b}[?2031;2$y\u{1b}[?2048;0$y\u{1b}P>|tmux 3.8\u{1b}\\"
+            "\u{1b}[?2026;2$y\u{1b}[?2031;2$y\u{1b}[?2048;0$y\u{1b}P>|tmux 3.8\u{1b}\\"
                 + "\u{1b}]10;rgb:ffff/ffff/ffff\u{1b}\\\u{1b}]11;rgb:1e1e/1e1e/1e1e\u{1b}\\\u{1b}[?997;1n\u{1b}[?1;2;4c",
             ["TERM": "screen-256color", "TERM_PROGRAM": "tmux", "TERM_PROGRAM_VERSION": "3.8", "COLORTERM": "truecolor",
              "TMUX": "/private/tmp/tmux-501/default,42560,0"])
         #expect(found == Capabilities(
-            synchronizedOutput: true, colorSchemeReports: true, sixel: true, colorDepth: .truecolor, name: "tmux 3.8",
+            synchronizedOutput: true, colorSchemeReports: true, colorDepth: .truecolor, name: "tmux 3.8",
             foreground: .rgb(255, 255, 255), background: .rgb(30, 30, 30), colorScheme: .dark))
     }
 
     @Test func vsCode() {
         let found = capabilities(
-            "\u{1b}[?2026;2$y\u{1b}[?2027;0$y\u{1b}[?2031;0$y\u{1b}[?2048;0$y\u{1b}[?1;2c",
+            "\u{1b}[?2026;2$y\u{1b}[?2031;0$y\u{1b}[?2048;0$y\u{1b}[?1;2c",
             ["TERM": "xterm-256color", "TERM_PROGRAM": "vscode", "TERM_PROGRAM_VERSION": "1.107.0",
              "COLORTERM": "truecolor"])
         // Its images are off, which leaves sixel out of its DA1.
@@ -57,12 +57,12 @@ import Testing
         // Ghostty reports the Mac's light appearance while its own theme is dark, and its background decides. It
         // doesn't know the feature query, and draws placeholders.
         let found = capabilities(
-            "\u{1b}[?69;2$y\u{1b}[?2026;2$y\u{1b}[?2027;1$y\u{1b}[?2031;2$y\u{1b}[?2048;2$y\u{1b}[?0u\u{1b}_Gi=31;OK\u{1b}\\"
+            "\u{1b}[?69;2$y\u{1b}[?2026;2$y\u{1b}[?2031;2$y\u{1b}[?2048;2$y\u{1b}[?0u\u{1b}_Gi=31;OK\u{1b}\\"
                 + "\u{1b}_Gi=32;EINVAL: dimensions required\u{1b}\\\u{1b}P>|ghostty 1.4.0\u{1b}\\\u{1b}]10;rgb:ffff/ffff/ffff\u{1b}\\\u{1b}]11;rgb:2828/2c2c/3434\u{1b}\\"
                 + "\u{1b}[?997;2n\u{1b}[6;34;16t\u{1b}[?62;22;52c",
             ["TERM": "xterm-ghostty", "TERM_PROGRAM": "ghostty", "TERM_PROGRAM_VERSION": "1.4.0", "COLORTERM": "truecolor"])
         #expect(found == Capabilities(
-            synchronizedOutput: true, graphemeClustering: true, colorSchemeReports: true, inBandResize: true,
+            synchronizedOutput: true, colorSchemeReports: true, inBandResize: true,
             leftRightMargins: true, kittyKeyboard: true, kittyGraphics: true, progressReports: true,
             notifications: .osc777, colorDepth: .truecolor, name: "ghostty 1.4.0",
             foreground: .rgb(255, 255, 255), background: .rgb(40, 44, 52), colorScheme: .dark,
@@ -71,7 +71,7 @@ import Testing
 
     @Test func kitty() {
         let found = capabilities(
-            "\u{1b}[?2026;2$y\u{1b}[?2027;0$y\u{1b}[?2031;2$y\u{1b}[?2048;2$y\u{1b}[?0u\u{1b}_Gi=31;OK\u{1b}\\"
+            "\u{1b}[?2026;2$y\u{1b}[?2031;2$y\u{1b}[?2048;2$y\u{1b}[?0u\u{1b}_Gi=31;OK\u{1b}\\"
                 + "\u{1b}_Gi=32,e=T,U=1;OK\u{1b}\\\u{1b}P>|kitty(0.51.1)\u{1b}\\\u{1b}]10;rgb:dddd/dddd/dddd\u{1b}\\\u{1b}]11;rgb:0000/0000/0000\u{1b}\\"
                 + "\u{1b}[?997;1n\u{1b}[?62;52;c",
             ["TERM": "xterm-kitty", "COLORTERM": "truecolor"])
@@ -85,14 +85,14 @@ import Testing
         // iTerm2 calls modes it doesn't know permanently reset. Before 3.7.10 it accepts a placeholder's image
         // without drawing it, and doesn't know the feature query that would say so.
         let found = capabilities(
-            "\u{1b}[?2026;2$y\u{1b}[?2027;4$y\u{1b}[?2031;2$y\u{1b}[?2048;2$y\u{1b}[?0u\u{1b}_Gi=31;OK\u{1b}\\"
+            "\u{1b}[?2026;2$y\u{1b}[?2031;2$y\u{1b}[?2048;2$y\u{1b}[?0u\u{1b}_Gi=31;OK\u{1b}\\"
                 + "\u{1b}_Gi=32;invalid payload\u{1b}\\\u{1b}P>|iTerm2 3.7.9\u{1b}\\\u{1b}]10;rgb:dcaa/dcab/dcaa\u{1b}\\\u{1b}]11;rgb:158e/193a/1e75\u{1b}\\"
                 + "\u{1b}[?997;1n\u{1b}[6;17;7t\u{1b}[?64;1;2;4;6;17;18;21;22;52c",
             ["TERM": "xterm-256color", "TERM_PROGRAM": "iTerm.app", "TERM_PROGRAM_VERSION": "3.7.9",
              "COLORTERM": "truecolor"])
         #expect(found == Capabilities(
             synchronizedOutput: true, colorSchemeReports: true, inBandResize: true, kittyKeyboard: true,
-            inlineImages: true, sixel: true, progressReports: true, notifications: .osc9, colorDepth: .truecolor,
+            inlineImages: true, progressReports: true, notifications: .osc9, colorDepth: .truecolor,
             name: "iTerm2 3.7.9",
             foreground: .rgb(220, 220, 220), background: .rgb(21, 25, 30), colorScheme: .dark,
             cellPixels: Size(columns: 7, rows: 17)))
@@ -102,12 +102,12 @@ import Testing
         // WezTerm answers the kitty keyboard query only when its config turns the protocol on. It takes the feature
         // query for a plain one, and has no placeholders.
         let found = capabilities(
-            "\u{1b}[?2026;2$y\u{1b}[?2027;3$y\u{1b}[?2031;0$y\u{1b}[?2048;0$y\u{1b}_Gi=31;OK\u{1b}\\"
+            "\u{1b}[?2026;2$y\u{1b}[?2031;0$y\u{1b}[?2048;0$y\u{1b}_Gi=31;OK\u{1b}\\"
                 + "\u{1b}_Gi=32;OK\u{1b}\\\u{1b}P>|WezTerm 20240203-110809-5046fc22\u{1b}\\\u{1b}]10;rgb:b2b2/b2b2/b2b2\u{1b}\\"
                 + "\u{1b}]11;rgb:0000/0000/0000\u{1b}\\\u{1b}[?65;4;6;18;22;52c",
             ["TERM": "xterm-256color", "TERM_PROGRAM": "WezTerm", "TERM_PROGRAM_VERSION": "20240203-110809-5046fc22"])
         #expect(found == Capabilities(
-            synchronizedOutput: true, graphemeClustering: true, inlineImages: true, sixel: true, notifications: .osc777,
+            synchronizedOutput: true, inlineImages: true, notifications: .osc777,
             colorDepth: .truecolor, name: "WezTerm 20240203-110809-5046fc22", foreground: .rgb(178, 178, 178),
             background: .rgb(0, 0, 0), colorScheme: .dark))
     }

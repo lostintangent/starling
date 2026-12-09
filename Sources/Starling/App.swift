@@ -1,6 +1,4 @@
-#if canImport(Darwin)
 import Darwin
-#endif
 
 /// An app that runs in the terminal: its state, and the views its `body` makes of it. Starling runs the loop that
 /// turns the terminal's events into frames: it drains every event, routes each, and draws once, it draws nothing

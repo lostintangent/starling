@@ -1,8 +1,4 @@
-#if canImport(Darwin)
 import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#endif
 
 /// The terminal's own settings, which raw mode replaces, and the bytes that undo every mode Starling sets, kept where
 /// a signal handler can reach them, so the terminal goes back exactly as it was however the app exits.

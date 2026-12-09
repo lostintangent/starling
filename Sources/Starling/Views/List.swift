@@ -1,6 +1,4 @@
-#if canImport(Darwin)
 import Darwin
-#endif
 import Observation
 
 /// Rows down the page that scroll. A list builds and lays out only the rows around where it shows, so a list of
@@ -266,9 +264,6 @@ struct Rows {
         if let rows = view as? any LazyRows {
             segments.append(.lazy(rows))
             count += rows.count
-        } else if let identified = view as? any IdentifiedView {
-            segments.append(.view(identified.id, view))
-            count += 1
         } else if let list = view as? any ViewList {
             for element in list.elements(at: path) { gather(element.view, at: element.identity) }
         } else {
@@ -329,7 +324,6 @@ protocol LazyRows {
     var count: Int { get }
     func id(at index: Int) -> AnyHashable
     func view(at index: Int) -> any View
-    func index(of id: AnyHashable) -> Int?
 }
 
 extension ForEach: LazyRows {
@@ -341,9 +335,4 @@ extension ForEach: LazyRows {
 
     func id(at index: Int) -> AnyHashable { AnyHashable(element(at: index)[keyPath: id]) }
     func view(at index: Int) -> any View { content(element(at: index)) }
-
-    func index(of target: AnyHashable) -> Int? {
-        guard let target = target.base as? ID else { return nil }
-        return data.firstIndex { $0[keyPath: id] == target }.map { data.distance(from: data.startIndex, to: $0) }
-    }
 }
