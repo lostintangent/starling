@@ -13,6 +13,8 @@ public struct Renderer {
     public var inlineImages: Bool
     /// Whether kitty graphics commands go to the terminal outside tmux through tmux's passthrough.
     public var tmuxPassthrough: Bool
+    /// Whether the terminal takes left and right margins, so a band narrower than the screen can scroll.
+    public var leftRightMargins: Bool
 
     /// The cells the terminal shows, as the buffer numbers them.
     private var front: [Cell] = []
@@ -41,17 +43,19 @@ public struct Renderer {
     private var shape: Cursor.Shape?
 
     public init(colorDepth: ColorDepth = .truecolor, synchronizedOutput: Bool = true, inlineImages: Bool = false,
-                tmuxPassthrough: Bool = false) {
+                tmuxPassthrough: Bool = false, leftRightMargins: Bool = false) {
         self.colorDepth = colorDepth
         self.synchronizedOutput = synchronizedOutput
         self.inlineImages = inlineImages
         self.tmuxPassthrough = tmuxPassthrough
+        self.leftRightMargins = leftRightMargins
     }
 
     public init(capabilities: Capabilities) {
         self.init(colorDepth: capabilities.colorDepth, synchronizedOutput: capabilities.synchronizedOutput,
                   inlineImages: capabilities.inlineImages && !capabilities.kittyGraphics,
-                  tmuxPassthrough: capabilities.tmux != nil && capabilities.kittyGraphics)
+                  tmuxPassthrough: capabilities.tmux != nil && capabilities.kittyGraphics,
+                  leftRightMargins: capabilities.leftRightMargins)
     }
 
     /// Forgets what the terminal shows, so the next frame clears the screen and draws every cell, and sends again
@@ -66,7 +70,8 @@ public struct Renderer {
     public mutating func render(_ buffer: Buffer, into output: inout [UInt8]) {
         let start = output.count
         let size = buffer.size
-        if frontSize != size || self.buffer != ObjectIdentifier(buffer) {
+        let isWhole = frontSize != size || self.buffer != ObjectIdentifier(buffer)
+        if isWhole {
             beginFrame(&output)
             // Erasing the screen leaves blank cells in the terminal's colors, so only the rest need drawing.
             output.append("\u{1b}[0m\u{1b}[2J\u{1b}[?25l")
@@ -91,6 +96,7 @@ public struct Renderer {
                 sendImages(of: buffer, start: start, into: &output)
             }
         }
+        if !isWhole, !inlineImages { scrollMovedRows(of: buffer, start: start, into: &output) }
         buffer.cells.withUnsafeBufferPointer { cells in
             for row in 0..<size.rows where buffer.dirtyRows[row] {
                 buffer.dirtyRows[row] = false
@@ -230,6 +236,137 @@ public struct Renderer {
             }
             for index in changed { front[index] = cells[index] }
         }
+    }
+
+    /// Finds a band of rows that moved up or down together since the last frame, as a transcript following its newest
+    /// message does, and scrolls the terminal's copy of it, so the frame writes only the rows that came into view. The
+    /// band spans the screen's width, or the columns that changed where the terminal takes left and right margins,
+    /// and it scrolls only when that writes fewer cells than drawing it again. Inline images might not move with
+    /// their cells, so they never scroll.
+    private mutating func scrollMovedRows(of buffer: Buffer, start: Int, into output: inout [UInt8]) {
+        let size = buffer.size, columns = size.columns
+        guard size.rows >= 3, columns > 0 else { return }
+        var top = -1, bottom = -1, left = columns, right = -1, changed = 0
+        buffer.cells.withUnsafeBufferPointer { cells in
+            for row in 0..<size.rows where buffer.dirtyRows[row] {
+                let base = row * columns
+                var first = 0
+                while first < columns, cells[base + first] == front[base + first] { first += 1 }
+                guard first < columns else { continue }
+                var last = columns - 1
+                while cells[base + last] == front[base + last] { last -= 1 }
+                if top < 0 { top = row }
+                bottom = row
+                left = min(left, first)
+                right = max(right, last)
+                changed += 1
+            }
+        }
+        guard changed >= 3 else { return }
+        if !leftRightMargins { (left, right) = (0, columns - 1) }
+        let shift: Int, band: ClosedRange<Int>
+        let found: (shift: Int, band: ClosedRange<Int>)? = buffer.cells.withUnsafeBufferPointer { cells in
+            front.withUnsafeBufferPointer { front in
+                // FNV-1a over each cell as one number, which is quick, and a collision only costs a check.
+                func hash(_ cells: UnsafeBufferPointer<Cell>, _ row: Int) -> UInt64 {
+                    var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+                    for index in (row * columns + left)...(row * columns + right) {
+                        let cell = cells[index]
+                        hash = (hash ^ (UInt64(cell.glyph.rawValue) << 32 | UInt64(cell.style))) &* 0x100_0000_01b3
+                    }
+                    return hash
+                }
+                func matches(_ row: Int, _ source: Int) -> Bool {
+                    (left...right).allSatisfy { cells[row * columns + $0] == front[source * columns + $0] }
+                }
+                // Each row the terminal shows, by what it shows, where only one row shows that, as a line moved
+                // from one place to another is.
+                var shown: [UInt64: Int?] = [:]
+                for row in 0..<size.rows {
+                    let key = hash(front, row)
+                    shown[key] = shown[key] == nil ? .some(row) : .some(nil)
+                }
+                var votes: [Int: Int] = [:]
+                for row in top...bottom {
+                    if let source = shown[hash(cells, row)] ?? nil, source != row { votes[source - row, default: 0] += 1 }
+                }
+                guard let shift = votes.max(by: { ($0.value, -abs($0.key)) < ($1.value, -abs($1.key)) })?.key
+                else { return nil }
+                // The longest run of rows that each show what the terminal shows `shift` rows away.
+                var best: ClosedRange<Int>?, run: Int?
+                for row in max(0, -shift)..<min(size.rows, size.rows - shift) {
+                    if matches(row, row + shift) {
+                        let first = run ?? row
+                        run = first
+                        if row - first + 1 > best.map({ $0.count }) ?? 0 { best = first...row }
+                    } else {
+                        run = nil
+                    }
+                }
+                guard let best, best.count >= 2 else { return nil }
+                return (shift, best)
+            }
+        }
+        guard let found else { return }
+        (shift, band) = found
+        // What scrolls: the band and the rows the band moves through, which the scroll leaves blank.
+        let rows = shift > 0 ? band.lowerBound...(band.upperBound + shift) : (band.lowerBound + shift)...band.upperBound
+        var scrolled = front
+        for row in shift > 0 ? Array(rows) : rows.reversed() {
+            for column in left...right {
+                scrolled[row * columns + column] = rows.contains(row + shift) ? front[(row + shift) * columns + column] : .blank
+            }
+        }
+        let isNarrow = left > 0 || right < columns - 1
+        let cost: (before: Int, after: Int) = buffer.cells.withUnsafeBufferPointer { cells in
+            var (before, after) = (0, 0)
+            for row in rows {
+                for column in left...right {
+                    let index = row * columns + column
+                    if cells[index] != front[index] { before += 1 }
+                    if cells[index] != scrolled[index] { after += 1 }
+                }
+                // A wide character across a margin would be split by the scroll.
+                let base = row * columns
+                let edges = [left > 0 ? base + left : nil, right + 1 < columns ? base + right + 1 : nil].compactMap(\.self)
+                if edges.contains(where: { cells[$0].glyph == .continuation || front[$0].glyph == .continuation }) {
+                    return (before, .max)
+                }
+            }
+            return (before, after)
+        }
+        // Setting the margins and scrolling costs about as much as writing a dozen cells.
+        guard cost.after < cost.before - 12 else { return }
+        if output.count == start { beginFrame(&output) }
+        // The rows a scroll leaves are blank in the pen's background, so the pen goes back to the terminal's own.
+        output.append("\u{1b}[0m")
+        pen = 0
+        if isNarrow {
+            output.append("\u{1b}[?69h\u{1b}[")
+            output.append(decimal: left + 1)
+            output.append(";")
+            output.append(decimal: right + 1)
+            output.append("s")
+        }
+        output.append("\u{1b}[")
+        output.append(decimal: rows.lowerBound + 1)
+        output.append(";")
+        output.append(decimal: rows.upperBound + 1)
+        output.append("r")
+        // A line feed at the bottom margin scrolls up, and a reverse index at the top margin scrolls down, as every
+        // terminal since the VT100 does.
+        output.append("\u{1b}[")
+        output.append(decimal: (shift > 0 ? rows.upperBound : rows.lowerBound) + 1)
+        output.append(";")
+        output.append(decimal: left + 1)
+        output.append("H")
+        for _ in 0..<abs(shift) { output.append(shift > 0 ? "\n" : "\u{1b}M") }
+        output.append("\u{1b}[r")
+        if isNarrow { output.append("\u{1b}[s\u{1b}[?69l") }
+        // Setting margins puts the cursor at the top left.
+        position = nil
+        front = scrolled
+        for row in rows { buffer.dirtyRows[row] = true }
     }
 
     private mutating func beginFrame(_ output: inout [UInt8]) {

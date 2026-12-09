@@ -143,8 +143,12 @@ public final class Buffer {
         return character(for: glyph)
     }
 
+    /// The style of the cell at `point`, as a terminal shows it, without the marks Starling keeps for itself, such as an
+    /// image's placeholder.
     public func style(at point: Point) -> Style {
-        styles[Int(cells[point.row * size.columns + point.column].style)]
+        var style = styles[Int(cells[point.row * size.columns + point.column].style)]
+        style.attributes.remove(.placeholder)
+        return style
     }
 
     /// The characters of a row, with each wide one once, for tests and snapshots.

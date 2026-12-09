@@ -90,6 +90,19 @@ measurements.append(measure("Build and diff a 200×60 frame", bar: 4, bytes: fra
     renderer.render(buffer, into: &output)
 })
 
+// The same scroll where the terminal takes left and right margins, as Ghostty does, so the transcript's columns
+// scroll as a band and only the line that comes into view is written.
+var scrollingRenderer = Renderer(leftRightMargins: true)
+_ = Frame.bytes(of: {}, on: buffer, renderer: &scrollingRenderer)
+let scrollBytes = Frame.bytes(of: { offset += 1; Frame.draw(on: buffer, scrolledTo: offset) }, on: buffer,
+                              renderer: &scrollingRenderer)
+measurements.append(measure("Build and diff a 200×60 frame that scrolls a band", bar: 4, bytes: scrollBytes) {
+    offset += 1
+    Frame.draw(on: buffer, scrolledTo: offset)
+    output.removeAll(keepingCapacity: true)
+    scrollingRenderer.render(buffer, into: &output)
+})
+
 renderer.invalidate()
 let wholeBytes = Frame.bytes(of: {}, on: buffer, renderer: &renderer)
 measurements.append(measure("Draw a 200×60 frame whole, as after a resize", bytes: wholeBytes) {

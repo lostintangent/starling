@@ -10,6 +10,8 @@ public struct Capabilities: Hashable, Sendable {
     public let colorSchemeReports: Bool
     /// Mode 2048: the terminal reports resizes in band.
     public let inBandResize: Bool
+    /// Mode 69: the terminal takes left and right margins, so it can scroll a band of columns.
+    public let leftRightMargins: Bool
     /// The kitty keyboard protocol, which tells apart keys the legacy encodings can't, such as Shift+Enter.
     public let kittyKeyboard: Bool
     /// The kitty graphics protocol with Unicode placeholders, which is how Starling draws images. A terminal that
@@ -37,7 +39,8 @@ public struct Capabilities: Hashable, Sendable {
     public let tmux: TmuxClient?
 
     public init(synchronizedOutput: Bool = false, graphemeClustering: Bool = false, colorSchemeReports: Bool = false,
-                inBandResize: Bool = false, kittyKeyboard: Bool = false, kittyGraphics: Bool = false,
+                inBandResize: Bool = false, leftRightMargins: Bool = false, kittyKeyboard: Bool = false,
+                kittyGraphics: Bool = false,
                 inlineImages: Bool = false, sixel: Bool = false, colorDepth: ColorDepth = .ansi, name: String? = nil,
                 foreground: Color? = nil, background: Color? = nil, colorScheme: ColorScheme? = nil,
                 cellPixels: Size? = nil, tmux: TmuxClient? = nil) {
@@ -45,6 +48,7 @@ public struct Capabilities: Hashable, Sendable {
         self.graphemeClustering = graphemeClustering
         self.colorSchemeReports = colorSchemeReports
         self.inBandResize = inBandResize
+        self.leftRightMargins = leftRightMargins
         self.kittyKeyboard = kittyKeyboard
         self.kittyGraphics = kittyGraphics
         self.inlineImages = inlineImages
@@ -62,17 +66,18 @@ public struct Capabilities: Hashable, Sendable {
     /// placeholders through tmux.
     public func attached(to client: TmuxClient?) -> Capabilities {
         Capabilities(synchronizedOutput: synchronizedOutput, graphemeClustering: graphemeClustering,
-                     colorSchemeReports: colorSchemeReports, inBandResize: inBandResize, kittyKeyboard: kittyKeyboard,
+                     colorSchemeReports: colorSchemeReports, inBandResize: inBandResize,
+                     leftRightMargins: leftRightMargins, kittyKeyboard: kittyKeyboard,
                      kittyGraphics: client?.drawsPlaceholders ?? false, inlineImages: false, sixel: sixel,
                      colorDepth: colorDepth, name: name, foreground: foreground, background: background,
                      colorScheme: colorScheme, cellPixels: cellPixels, tmux: client)
     }
 
-    /// The probe: DECRQM for modes 2026, 2027, 2031 and 2048, the kitty keyboard flags, a kitty graphics query
+    /// The probe: DECRQM for modes 69, 2026, 2027, 2031 and 2048, the kitty keyboard flags, a kitty graphics query
     /// with a one-pixel PNG, as images are sent, and a feature query for Unicode placeholders, XTVERSION, OSC 10
     /// and 11, the color scheme, a cell's size in pixels, and DA1 last.
     static let probe: [UInt8] = Array((
-        "\u{1b}[?2026$p\u{1b}[?2027$p\u{1b}[?2031$p\u{1b}[?2048$p"
+        "\u{1b}[?69$p\u{1b}[?2026$p\u{1b}[?2027$p\u{1b}[?2031$p\u{1b}[?2048$p"
             + "\u{1b}[?u"
             + "\u{1b}_Gi=31,a=q,t=d,f=100;iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR42mNgAAAAAgAB5Sfe/AAAAABJRU5ErkJggg==\u{1b}\\\u{1b}_Ga=q,i=32,e=T,U=1\u{1b}\\"
             + "\u{1b}[>0q"
@@ -134,7 +139,7 @@ public struct Capabilities: Hashable, Sendable {
         let scheme = background.map(ColorScheme.init(background:)) ?? reported
 
         self.init(synchronizedOutput: has(2026), graphemeClustering: has(2027), colorSchemeReports: has(2031),
-                  inBandResize: has(2048), kittyKeyboard: keyboard,
+                  inBandResize: has(2048), leftRightMargins: has(69), kittyKeyboard: keyboard,
                   kittyGraphics: placeholders ?? (graphics && isOne(of: "ghostty", "kitty")),
                   inlineImages: isOne(of: "iterm", "wezterm") || isOne(of: "vscode") && attributes.dropFirst().contains(4),
                   sixel: attributes.dropFirst().contains(4),

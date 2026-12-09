@@ -1,9 +1,9 @@
 import Starling
 
 /// A terminal that reads back what a renderer writes, so a test can render any buffer at any size and compare the
-/// cells a terminal would show. It understands what Starling writes: text, cursor moves, erasing, SGR, OSC 8 links
-/// and the modes, and it places each character in the cells its column width says, as a terminal with grapheme
-/// clustering does.
+/// cells a terminal would show. It understands what Starling writes: text, cursor moves, erasing, scrolling within
+/// margins, SGR, OSC 8 links and the modes, and it places each character in the cells its column width says, as a
+/// terminal with grapheme clustering does.
 public struct TestTerminal {
     public private(set) var size: Size
     /// Where the cursor is, and whether it shows.
@@ -19,6 +19,11 @@ public struct TestTerminal {
 
     private var cells: [TestCell]
     private var pen = Style.plain
+    /// The rows and columns scrolling moves, which DECSTBM and DECSLRM set, or nil for the whole screen.
+    private var scrollRows: ClosedRange<Int>?
+    private var scrollColumns: ClosedRange<Int>?
+    /// Mode 69, under which `CSI s` sets the left and right margins.
+    private var hasLeftRightMargins = false
     private var state = State.ground
     private var sequence: [UInt8] = []
     private var text: [UInt8] = []
@@ -43,6 +48,8 @@ public struct TestTerminal {
         }
         cells = resized
         size = newSize
+        scrollRows = nil
+        scrollColumns = nil
         cursorPosition = Point(column: min(cursorPosition.column, max(0, newSize.columns - 1)),
                                row: min(cursorPosition.row, max(0, newSize.rows - 1)))
     }
@@ -131,6 +138,9 @@ public struct TestTerminal {
             case UInt8(ascii: "]"), UInt8(ascii: "P"), UInt8(ascii: "_"), UInt8(ascii: "^"), UInt8(ascii: "X"):
                 sequence.append(byte)
                 state = .string
+            case UInt8(ascii: "M"):
+                state = .ground
+                reverseIndex()
             default: state = .ground
             }
         case .csi:
@@ -207,12 +217,36 @@ public struct TestTerminal {
     }
 
     private mutating func lineFeed() {
-        if cursorPosition.row + 1 < size.rows {
+        if cursorPosition.row == (scrollRows?.upperBound ?? size.rows - 1) {
+            scroll(by: 1)
+        } else if cursorPosition.row + 1 < size.rows {
             cursorPosition.row += 1
-            return
         }
-        cells.removeFirst(size.columns)
-        cells.append(contentsOf: repeatElement(TestCell.blank, count: size.columns))
+    }
+
+    /// RI: up a row, or at the top margin, everything within the margins down a row.
+    private mutating func reverseIndex() {
+        if cursorPosition.row == (scrollRows?.lowerBound ?? 0) {
+            scroll(by: -1)
+        } else if cursorPosition.row > 0 {
+            cursorPosition.row -= 1
+        }
+    }
+
+    /// Moves what's within the margins up `lines`, or down for a negative count, and fills the rows it leaves with
+    /// blanks in the pen's background.
+    private mutating func scroll(by lines: Int) {
+        guard size.rows > 0, size.columns > 0 else { return }
+        let rows = scrollRows ?? 0...(size.rows - 1), columns = scrollColumns ?? 0...(size.columns - 1)
+        for row in rows { prepare(row: row, from: columns.lowerBound, to: columns.upperBound + 1) }
+        let blank = TestCell(character: " ", width: 1, style: Style(background: pen.background))
+        let order = lines > 0 ? Array(rows) : rows.reversed()
+        for row in order {
+            let source = row + lines
+            for column in columns {
+                cells[row * size.columns + column] = rows.contains(source) ? cells[source * size.columns + column] : blank
+            }
+        }
     }
 
     private mutating func dispatchCSI(final: UInt8) {
@@ -260,6 +294,20 @@ public struct TestTerminal {
             erase(row: cursorPosition.row, columns: start..<min(size.columns, start + parameter(0, default: 1)))
         case UInt8(ascii: "m"):
             applySGR(numbers.isEmpty ? [0] : numbers)
+        case UInt8(ascii: "r") where !isPrivate && intermediate == nil:
+            let top = parameter(0, default: 1) - 1, bottom = min(parameter(1, default: size.rows), size.rows) - 1
+            guard top < bottom else { return }
+            scrollRows = top == 0 && bottom == size.rows - 1 ? nil : top...bottom
+            cursorPosition = .zero
+        case UInt8(ascii: "s") where !isPrivate && intermediate == nil && hasLeftRightMargins:
+            let left = parameter(0, default: 1) - 1, right = min(parameter(1, default: size.columns), size.columns) - 1
+            guard left < right else { return }
+            scrollColumns = left == 0 && right == size.columns - 1 ? nil : left...right
+            cursorPosition = .zero
+        case UInt8(ascii: "S") where !isPrivate && intermediate == nil:
+            scroll(by: parameter(0, default: 1))
+        case UInt8(ascii: "T") where !isPrivate && intermediate == nil:
+            scroll(by: -parameter(0, default: 1))
         case UInt8(ascii: "q") where intermediate == UInt8(ascii: " "):
             cursorShape = switch parameter(0, default: 0) {
             case 1, 2: .block
@@ -275,6 +323,9 @@ public struct TestTerminal {
                 case 7: autowrap = on
                 case 25: isCursorVisible = on
                 case 2026: isSynchronizing = on
+                case 69:
+                    hasLeftRightMargins = on
+                    if !on { scrollColumns = nil }
                 default: break
                 }
             }

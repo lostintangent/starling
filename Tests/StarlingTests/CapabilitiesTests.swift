@@ -57,13 +57,13 @@ import Testing
         // Ghostty reports the Mac's light appearance while its own theme is dark, and its background decides. It
         // doesn't know the feature query, and draws placeholders.
         let found = capabilities(
-            "\u{1b}[?2026;2$y\u{1b}[?2027;1$y\u{1b}[?2031;2$y\u{1b}[?2048;2$y\u{1b}[?0u\u{1b}_Gi=31;OK\u{1b}\\"
+            "\u{1b}[?69;2$y\u{1b}[?2026;2$y\u{1b}[?2027;1$y\u{1b}[?2031;2$y\u{1b}[?2048;2$y\u{1b}[?0u\u{1b}_Gi=31;OK\u{1b}\\"
                 + "\u{1b}_Gi=32;EINVAL: dimensions required\u{1b}\\\u{1b}P>|ghostty 1.4.0\u{1b}\\\u{1b}]10;rgb:ffff/ffff/ffff\u{1b}\\\u{1b}]11;rgb:2828/2c2c/3434\u{1b}\\"
                 + "\u{1b}[?997;2n\u{1b}[6;34;16t\u{1b}[?62;22;52c",
             ["TERM": "xterm-ghostty", "TERM_PROGRAM": "ghostty", "TERM_PROGRAM_VERSION": "1.4.0", "COLORTERM": "truecolor"])
         #expect(found == Capabilities(
             synchronizedOutput: true, graphemeClustering: true, colorSchemeReports: true, inBandResize: true,
-            kittyKeyboard: true, kittyGraphics: true, colorDepth: .truecolor, name: "ghostty 1.4.0",
+            leftRightMargins: true, kittyKeyboard: true, kittyGraphics: true, colorDepth: .truecolor, name: "ghostty 1.4.0",
             foreground: .rgb(255, 255, 255), background: .rgb(40, 44, 52), colorScheme: .dark,
             cellPixels: Size(columns: 16, rows: 34)))
     }
