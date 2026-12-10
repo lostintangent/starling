@@ -295,7 +295,7 @@ package final class Buffer {
     }
 }
 
-/// Where the terminal shows its cursor, and its shape.
+/// Where the terminal shows its cursor.
 package struct Cursor: Hashable, Sendable {
     package var position: Point
     /// Whether the terminal blinks it, which costs the app no frames.

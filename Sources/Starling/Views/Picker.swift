@@ -143,14 +143,20 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
         var views: [ChildView] = []
         collect(content, at: [], into: &views)
         return views.compactMap { child in
-            guard let tag = Starling.tag(of: child.view), let label = text(in: child.view) else { return nil }
+            // The tag and the text it marks, found in one walk.
+            var tag: AnyHashable?
+            let label = unwrap(child.view) { view -> Text? in
+                if tag == nil { tag = (view as? any TaggedView)?.tag }
+                return view as? Text
+            }
+            guard let tag, let label else { return nil }
             return PickerOption(tag: tag, label: label)
         }
     }
 }
 
 extension View {
-    /// The value this view stands for among a picker's options.
+    /// The value this view stands for among a picker's options or a list's rows.
     public func tag<Value: Hashable>(_ tag: Value) -> some View {
         Tagged(tag: AnyHashable(tag), content: self)
     }
@@ -165,27 +171,9 @@ extension Tagged: @MainActor Equatable where Content: Equatable {}
 
 @MainActor protocol TaggedView { var tag: AnyHashable { get } }
 
-/// The tag a view stands for, through the modifiers around it.
+/// The tag a view stands for, through the views around it.
 @MainActor
-func tag(of view: any View) -> AnyHashable? {
-    var view = view
-    while true {
-        if let tagged = view as? any TaggedView { return tagged.tag }
-        guard let modifier = view as? any Modifier else { return nil }
-        view = modifier.content
-    }
-}
-
-/// The text a view is, through the modifiers around it.
-@MainActor
-private func text(in view: any View) -> Text? {
-    var view = view
-    while true {
-        if let text = view as? Text { return text }
-        guard let modifier = view as? any Modifier else { return nil }
-        view = modifier.content
-    }
-}
+func tag(of view: any View) -> AnyHashable? { unwrap(view) { ($0 as? any TaggedView)?.tag } }
 
 struct PickerOption {
     let tag: AnyHashable

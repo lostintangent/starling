@@ -128,7 +128,7 @@ Every terminal takes the title. A band scrolls within margins in a terminal that
 
 A `TerminalImage` is PNG bytes made for a box of cells at the terminal's cell size, with its transparency. The `Image` view draws it the best way the terminal has:
 
-- **kitty's Unicode placeholders**, where the terminal draws them. The image goes once, before the first frame that shows it, and its cells are ordinary text, U+10EEEE with a diacritic for the row and the column and the image's 24-bit id in their ink, so an image scrolls, clips and diffs like text. Under a fade or a dim it shows the variant the app makes for that opacity, since a terminal can't mix an image's colors.
+- **kitty's Unicode placeholders**, where the terminal draws them. The image goes once, before the first frame that shows it, and its cells are ordinary text, U+10EEEE with a diacritic for the row and the column and the image's 24-bit id in their ink, so an image scrolls, clips and diffs like text. Under `.opacity` or a dim it shows the variant the app makes for that opacity, since a terminal can't mix an image's colors.
 - **iTerm2's inline images**, where those are spoken and placeholders aren't. The view still draws placeholder cells, and the renderer draws the part of the image they show over them, cropped with CoreGraphics when it's clipped.
 - **Half blocks** everywhere else: each cell two pixels, the top in its ink under `▀` and the bottom in its fill, decoded and scaled once with ImageIO.
 

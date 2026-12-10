@@ -176,7 +176,7 @@ extension Text {
         var text = Text(""), current = "", isMatched = false
         func flush() {
             guard !current.isEmpty else { return }
-            text = text + (isMatched ? emphasis(Text(current)) : Text(current))
+            text += isMatched ? emphasis(Text(current)) : Text(current)
             current = ""
         }
         for (offset, character) in string.enumerated() {

@@ -77,7 +77,7 @@ struct Inherit<Content: View>: View, Modifier, Stateless {
         /// What the controls inside draw with, each where it's given.
         case controls(tint: Color? = nil, secondary: Color? = nil, menu: MenuColors? = nil)
         case hover(amount: Double? = nil, isDisabled: Bool? = nil)
-        case scrollPosition(ScrollPosition)
+        case scrollPosition(Reference<ScrollPosition>)
         case shimmer(Shimmer)
 
         /// How much of its color what's under a drawer or a panel keeps.

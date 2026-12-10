@@ -22,7 +22,7 @@ Under the hood, Starling turns your state into the cells a terminal draws, and t
 - **Keyboard and mouse, both first class:** Your app feels at home whether people type or point. Focus moves between views as in SwiftUI, clicks land on the view under the pointer, list rows and anything tappable light up on hover, drags follow the pointer, and the wheel scrolls with a spring.
 - **Real pictures:** Avatars and attachments show up as real images. Starling draws them with kitty's graphics protocol or iTerm2's inline images, and falls back to half blocks everywhere else, so they look right in Mutation, Ghostty, iTerm2, kitty, WezTerm and Terminal.app alike.
 - **Everything a terminal can do:** Starling finds out what your terminal supports and quietly uses the best of it: links, the clipboard (even over SSH and tmux), the tab's title and progress, desktop notifications, light and dark detection, and handing the terminal to `$EDITOR` and back.
-- **Motion that costs nothing at rest:** Spinners, shimmers, drawers, fades and springs give an app life, and they all run off one clock that ticks only while something moves. Every one of them respects reduced motion.
+- **Motion that costs nothing at rest:** Spinners, shimmers, drawers and springs give an app life, and they all run off one clock that ticks only while something moves. Every one of them respects reduced motion.
 - **Testable:** You can test what people actually see. StarlingTesting renders your views into a test terminal you can read cell by cell, with a test clock, and runs whole apps in a pseudo-terminal.
 
 ## Build your first app

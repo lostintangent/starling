@@ -191,8 +191,9 @@ struct DragHandler<Content: View>: View, Modifier, InputHandler, Stateless {
     }
 }
 
-struct TapHandler<Content: View>: View, Modifier, InputHandler, TapHandling, Stateless {
+struct TapHandler<Content: View>: View, Modifier, InputHandler, Stateless {
     var isHitTestable: Bool { true }
+    var lightsUnderPointer: Bool { true }
     let action: @MainActor () -> Void
     let content: Content
 

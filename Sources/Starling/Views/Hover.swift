@@ -29,24 +29,13 @@ extension Text {
     }
 }
 
-struct HoverHandler<Content: View>: View, Modifier, HoverTarget, Stateless {
+struct HoverHandler<Content: View>: View, Modifier, Stateless {
     var isHitTestable: Bool { true }
+    var followsPointer: Bool { true }
     let action: @MainActor (Bool) -> Void
     let content: Content
 
-    func hover(_ isHovering: Bool) { action(isHovering) }
-}
-
-/// A view the pointer lights, and tells when it comes and goes.
-@MainActor
-protocol HoverTarget {
-    func hover(_ isHovering: Bool)
-}
-
-/// A view whose rows each light under the pointer, as a list's do.
-@MainActor
-protocol HoverRows {
-    func isLit(_ row: Node) -> Bool
+    func pointer(isOver: Bool) { action(isOver) }
 }
 
 extension ViewTree {
@@ -76,11 +65,11 @@ extension ViewTree {
         var current = node
         while let next = current {
             if next.inherited.isInert { return nil }
-            if next.view is any HoverTarget { return next }
-            if next.primitive is TapHandling, !next.inherited.isHoverDisabled { return next }
-            if let rows = next.parent?.primitive as? any HoverRows, !next.inherited.isHoverDisabled, rows.isLit(next) {
-                return next
+            if let primitive = next.primitive {
+                if primitive.followsPointer { return next }
+                if primitive.lightsUnderPointer, !next.inherited.isHoverDisabled { return next }
             }
+            if !next.inherited.isHoverDisabled, next.parent?.primitive?.lightsRow(next) ?? false { return next }
             current = next.parent
         }
         return nil
@@ -88,7 +77,7 @@ extension ViewTree {
 
     private func light(_ node: Node, _ isLit: Bool) {
         node.isHovered = isLit
-        (node.view as? any HoverTarget)?.hover(isLit)
+        node.primitive?.pointer(isOver: isLit)
         guard nodes[node.id] === node, let parent = node.parent else { return }
         var inherited = parent.inherited
         parent.primitive?.inherit(&inherited, from: parent)
@@ -108,5 +97,3 @@ extension ViewTree {
     }
 }
 
-/// A view that `.onTapGesture` makes tappable, which lights under the pointer.
-protocol TapHandling {}

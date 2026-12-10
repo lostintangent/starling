@@ -91,10 +91,10 @@ struct Inherited: Equatable {
     var truncationMode = Text.TruncationMode.tail
     /// The axis of the stack a node is in, which a spacer and a divider follow.
     var axis: Axis?
-    var scrollPosition: ScrollPosition?
-    /// How much of its own colors a node shows, the rest the terminal's background, as it fades in or dims.
+    var scrollPosition: Reference<ScrollPosition>?
+    /// How much of its own colors a node shows, the rest the terminal's background, under `.opacity` or a dim.
     var opacity = 1.0
-    /// The opacity an image shows, which a fade steps in quarters, since each is an image of its own to send.
+    /// The opacity an image shows, which a dim holds at its dimmed end, since each step is an image of its own to send.
     var imageOpacity = 1.0
     /// Where a shimmer's highlight is, for the text inside it.
     var shimmer: Shimmer?
@@ -153,6 +153,13 @@ protocol Primitive: View where Body == Never {
     var readsNothing: Bool { get }
     /// The priority a stack offers this view space in, or nil to take its one child's, as a modifier does.
     var layoutPriority: Double? { get }
+    /// Whether the pointer lights it, as what `.onTapGesture` makes tappable, and whether it hears the pointer come
+    /// and go, as `.onHover` does, which `pointer(isOver:)` tells it.
+    var lightsUnderPointer: Bool { get }
+    var followsPointer: Bool { get }
+    func pointer(isOver: Bool)
+    /// Whether the pointer lights `row`, one of its children, as a list's selectable rows.
+    func lightsRow(_ row: Node) -> Bool
 }
 
 extension Primitive {
@@ -174,6 +181,10 @@ extension Primitive {
     var isHitTestable: Bool { false }
     var readsNothing: Bool { false }
     var layoutPriority: Double? { nil }
+    var lightsUnderPointer: Bool { false }
+    var followsPointer: Bool { false }
+    func pointer(isOver: Bool) {}
+    func lightsRow(_ row: Node) -> Bool { false }
 }
 
 /// A primitive that wraps one view, its content, such as padding, a frame or a style.
@@ -216,6 +227,23 @@ func collect(_ view: any View, at path: [IdentityPart], into children: inout [Ch
         for element in list.elements(at: path) { collect(element.view, at: element.identity, into: &children) }
     } else {
         children.append(ChildView(identity: path, view: view))
+    }
+}
+
+/// What `match` finds first in `view` or the views it wraps: through modifiers, and through an `if`, an optional or
+/// anything else that stands for one view, so a row's `.tag` or `.selectionDisabled` counts wherever it's put.
+@MainActor
+func unwrap<Found>(_ view: any View, _ match: (any View) -> Found?) -> Found? {
+    var view = view
+    while true {
+        if let found = match(view) { return found }
+        if let modifier = view as? any Modifier {
+            view = modifier.content
+        } else if let list = view as? any ViewList, case let elements = list.elements(at: []), elements.count == 1 {
+            view = elements[0].view
+        } else {
+            return nil
+        }
     }
 }
 

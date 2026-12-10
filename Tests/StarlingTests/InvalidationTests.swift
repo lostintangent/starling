@@ -177,6 +177,22 @@ private struct Status: View {
         #expect(await next.next() == "cancelled")
     }
 
+    @Test(.timeLimit(.minutes(1))) func aTaskIsCancelledWhenItsWholeTreeGoes() async {
+        let (events, record) = AsyncStream.makeStream(of: String.self)
+        var host: TestHost? = TestHost(size: Size(columns: 20, rows: 1)) {
+            Text("waiting").task {
+                record.yield("started")
+                try? await Task.sleep(for: .seconds(3600))
+                record.yield(Task.isCancelled ? "cancelled" : "finished")
+            }
+        }
+        var next = events.makeAsyncIterator()
+        #expect(await next.next() == "started")
+        #expect(host?.screen == "waiting")
+        host = nil
+        #expect(await next.next() == "cancelled")
+    }
+
     @Test(.timeLimit(.minutes(1))) func aNewIDGivesAViewAFreshNodeAndTheOldOneGoes() async {
         let roster = Roster()
         let (events, record) = AsyncStream.makeStream(of: String.self)

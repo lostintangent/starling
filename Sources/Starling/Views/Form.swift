@@ -62,16 +62,9 @@ public struct Form<Content: View>: View, Primitive, InputHandler, Stateless {
 @MainActor protocol FormRow { var title: String { get } }
 @MainActor protocol FormChoice {}
 
-/// The title of the row a view is, through the modifiers around it.
+/// The title of the row a view is, through the views around it.
 @MainActor
-func formTitle(of view: any View) -> String? {
-    var view = view
-    while true {
-        if let row = view as? any FormRow { return row.title }
-        guard let modifier = view as? any Modifier else { return nil }
-        view = modifier.content
-    }
-}
+func formTitle(of view: any View) -> String? { unwrap(view) { ($0 as? any FormRow)?.title } }
 
 /// A row with a label: the label in the form's labels' column, or as wide as it needs outside a form, and beside it
 /// its content, one view under another, so a note on a field sits under the field.

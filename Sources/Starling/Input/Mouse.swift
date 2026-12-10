@@ -1,6 +1,5 @@
-/// What the mouse did, where, and with which modifiers. An app hears it through views, and a test names its wheel's
-/// `Direction`.
-public struct Mouse: Hashable, Sendable {
+/// What the mouse did, where, and with which modifiers.
+package struct Mouse: Hashable, Sendable {
     package var action: Action
     package var position: Point
     package var modifiers: Key.Modifiers
@@ -27,7 +26,7 @@ public struct Mouse: Hashable, Sendable {
         case other(Int)
     }
 
-    public enum Direction: Hashable, Sendable {
+    package enum Direction: Hashable, Sendable {
         case up, down, left, right
     }
 }

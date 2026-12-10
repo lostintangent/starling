@@ -86,8 +86,14 @@ public struct Text: View, Primitive, Equatable {
     /// The text followed by `other`, each keeping its own styles, as SwiftUI joins texts.
     public static func + (text: Text, other: Text) -> Text {
         var joined = text
-        joined.runs += other.runs
+        joined += other
         return joined
+    }
+
+    /// Adds `other` to the end of the text, each keeping its own styles, for a text built a piece at a time, as
+    /// highlighted code is, which `text = text + piece` would copy whole for every piece.
+    public static func += (text: inout Text, other: Text) {
+        text.runs += other.runs
     }
 
     /// Makes the text a link the terminal opens, with OSC 8.

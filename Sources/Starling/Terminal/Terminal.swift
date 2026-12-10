@@ -3,13 +3,13 @@ import Dispatch
 import Foundation
 import Synchronization
 
-/// The terminal Starling draws into and reads from: the process's controlling terminal, taken over in raw mode on
-/// the alternate screen with the best modes it has, and put back exactly as it was however the app exits, crashes
-/// included.
 /// How long a signal gives the app to end before the terminal goes back and the process ends anyway: a second, which
 /// a test's app shortens.
 package nonisolated(unsafe) var endingGrace = Duration.seconds(1)
 
+/// The terminal Starling draws into and reads from: the process's controlling terminal, taken over in raw mode on
+/// the alternate screen with the best modes it has, and put back exactly as it was however the app exits, crashes
+/// included.
 final class Terminal: Sendable {
     /// What the probe at launch found: what the terminal can do, and its colors, which seed the environment.
     let probe: Probe

@@ -1,5 +1,5 @@
 /// A picture in a box of cells. Where the terminal draws kitty graphics or iTerm2's inline images, it's drawn with
-/// Unicode placeholders, so it's ordinary cells that scroll, clip and diff like text, and under a fade or a dim it
+/// Unicode placeholders, so it's ordinary cells that scroll, clip and diff like text, and under `.opacity` or a dim it
 /// shows the variant `faded` makes for its opacity, since a terminal can't mix an image's colors itself. With inline
 /// images, the renderer draws the part of the image its placeholders show over them. Everywhere else it's a
 /// half-block thumbnail.

@@ -11,8 +11,9 @@ import Observation
 /// that doesn't take the click itself. The list scrolls the least that shows the selection whenever it changes, and
 /// each row draws whether it's the one selected, as the app knows.
 ///
-/// A row's selection value is its id: a `ForEach` row's by its `id`, and any other row's by its `.tag`, as in SwiftUI.
-public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
+/// A row's selection value is its `.tag`, through an `if` or `else` around it too, and a `ForEach` row's is always its
+/// `id`, so a list of data needs no tags, and finding the selected row among thousands builds none of them.
+public struct List<Content: View>: View, Primitive, InputHandler {
     var isHitTestable: Bool { true }
     let content: Content
     var selection: ListSelection?
@@ -57,10 +58,10 @@ public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
         let rows = Rows(content)
         state.count = rows.count
         // Until the list is laid out it doesn't know its height, so it builds as many rows as the screen could show.
-        let viewport = state.viewport ?? EnvironmentValues.current.size.rows
+        let viewport = state.viewport ?? tree.environment.size.rows
         state.builtFor = viewport
         guard rows.count > 0 else { return }
-        let position = node.inherited.scrollPosition ?? state.position
+        let position = node.inherited.scrollPosition?.object ?? state.position
         if let selection {
             let selected = selection.id()
             if selected != state.selected, let selected { position.scrollTo(id: selected) }
@@ -101,7 +102,7 @@ public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
         var starts = [0]
         for height in heights { starts.append(starts.last! + height) }
         let total = starts.last!, viewport = bounds.size.rows
-        let position = node.inherited.scrollPosition ?? state.position
+        let position = node.inherited.scrollPosition?.object ?? state.position
         func index(of id: AnyHashable?) -> Int? {
             id.flatMap { id in rows.firstIndex { $0.identity == [.id(id)] } }
         }
@@ -155,7 +156,7 @@ public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
         guard let state = node.cache as? ListState else { return .ignored }
         switch mouse.action {
         case .scroll(let direction) where direction == .up || direction == .down:
-            (node.inherited.scrollPosition ?? state.position).scroll(by: direction == .up ? -3 : 3)
+            (node.inherited.scrollPosition?.object ?? state.position).scroll(by: direction == .up ? -3 : 3)
         case .press(.left):
             guard let selection, let row = node.children.first(where: { $0.frame.contains(mouse.position) }),
                   case .id(let id)? = row.identity.last, Self.isSelectable(row.view) else { return .ignored }
@@ -173,7 +174,7 @@ public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
         let isPageKey = key == Key(.pageDown) || key == Key(.pageUp) || key == Key(" ")
         if isPageKey, !state.overflows { return .ignored }
         guard let selection else {
-            let position = node.inherited.scrollPosition ?? state.position
+            let position = node.inherited.scrollPosition?.object ?? state.position
             switch key {
             case Key(.pageDown), Key(" "): position.scroll(by: page)
             case Key(.pageUp): position.scroll(by: -page)
@@ -224,21 +225,11 @@ public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
     }
 
     /// A row lights under the pointer unless the list may not select it.
-    func isLit(_ row: Node) -> Bool { Self.isSelectable(row.view) }
+    func lightsRow(_ row: Node) -> Bool { Self.isSelectable(row.view) }
 
     /// Whether a list may select a row, which `.selectionDisabled` says, through the modifiers and the `if` around it.
     static func isSelectable(_ view: any View) -> Bool {
-        var view = view
-        while true {
-            if let row = view as? any SelectionDisabling { return !row.isSelectionDisabled }
-            if let modifier = view as? any Modifier {
-                view = modifier.content
-            } else if let list = view as? any ViewList, case let elements = list.elements(at: []), elements.count == 1 {
-                view = elements[0].view
-            } else {
-                return true
-            }
-        }
+        !(unwrap(view) { ($0 as? any SelectionDisabling)?.isSelectionDisabled } ?? false)
     }
 
     func mount(_ node: Node, in tree: ViewTree) { tree.controls.insert(node.id) }
@@ -332,7 +323,7 @@ struct ScrollSpring {
 /// it stays as rows arrive. The app moves it with `scrollTo` and `scroll(by:)`, and the list settles it as it lays out.
 @Observable
 @MainActor
-public final class ScrollPosition: Equatable {
+public final class ScrollPosition {
     /// The id of the row at the top of the list.
     public private(set) var id: AnyHashable?
     /// How many of that row's lines are above the top.
@@ -375,15 +366,16 @@ public final class ScrollPosition: Equatable {
     }
 }
 
-extension ScrollPosition {
-    /// A position is only ever equal to itself.
-    public nonisolated static func == (lhs: ScrollPosition, rhs: ScrollPosition) -> Bool { lhs === rhs }
+/// An object compared by identity, for a value that holds one and is equal only where they're the same object.
+struct Reference<Object: AnyObject>: Equatable {
+    let object: Object
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.object === rhs.object }
 }
 
 extension View {
     /// Lets the app read and move where a list inside is scrolled.
     public func scrollPosition(_ position: ScrollPosition) -> some View {
-        Inherit(.scrollPosition(position), content: self)
+        Inherit(.scrollPosition(Reference(object: position)), content: self)
     }
 }
 

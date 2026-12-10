@@ -137,7 +137,18 @@ public final class TestHost {
         update()
     }
 
-    public func scroll(_ direction: Mouse.Direction, at point: Point) {
+    /// Which way a notch of the wheel scrolls.
+    public enum ScrollDirection: Sendable {
+        case up, down, left, right
+    }
+
+    public func scroll(_ direction: ScrollDirection, at point: Point) {
+        let direction: Mouse.Direction = switch direction {
+        case .up: .up
+        case .down: .down
+        case .left: .left
+        case .right: .right
+        }
         _ = tree.handle(Mouse(.scroll(direction), at: point))
         update()
     }

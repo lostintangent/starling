@@ -62,6 +62,7 @@ private final class Picking {
                 Text("Home").tag("home")
                 Text("Channels").selectionDisabled()
                 ForEach(["design", "build"], id: \.self) { Text($0) }
+                if model.focus.current == "list" { Text("Archive").tag("archive") }
             }
             .focused(model.focus, equals: "list")
         }
@@ -69,6 +70,10 @@ private final class Picking {
         #expect(model.selected == "home")
         host.press(Key(.down))
         #expect(model.selected == "design")
+        // A tag inside an `if` counts too.
+        host.press(Key(.down))
+        host.press(Key(.down))
+        #expect(model.selected == "archive")
         host.click(at: Point(column: 1, row: 0))
         #expect(model.selected == "home")
     }

@@ -31,7 +31,7 @@ extension View {
 
     /// Which views in a stack are offered space first, where higher goes first and the default is 0.
     public func layoutPriority(_ priority: Double) -> some View {
-        LayoutPriority(layoutPriority: priority, content: self)
+        LayoutPriority(priority: priority, content: self)
     }
 
     /// A color filling the view's frame, beneath it, which text in it draws on.
@@ -114,8 +114,10 @@ struct Frame<Content: View>: View, Modifier, Stateless {
 }
 
 struct LayoutPriority<Content: View>: View, Modifier, Stateless {
-    let layoutPriority: Double?
+    let priority: Double
     let content: Content
+
+    var layoutPriority: Double? { priority }
 }
 
 struct BackgroundColor<Content: View>: View, Modifier, Stateless {

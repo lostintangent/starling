@@ -14,6 +14,13 @@ struct TaskHandler<Content: View>: View, Modifier, Stateless {
     let content: Content
 
     // The node keeps the task, to cancel it.
-    func mount(_ node: Node, in tree: ViewTree) { node.cache = Task(priority: priority) { await action() } }
-    func unmount(_ node: Node, from tree: ViewTree) { (node.cache as? Task<Void, Never>)?.cancel() }
+    func mount(_ node: Node, in tree: ViewTree) { node.cache = RunningTask(Task(priority: priority) { await action() }) }
+    func unmount(_ node: Node, from tree: ViewTree) { (node.cache as? RunningTask)?.task.cancel() }
+}
+
+/// A task cancelled when the node holding it goes, so one still running when its whole tree goes is cancelled too.
+private final class RunningTask {
+    let task: Task<Void, Never>
+    init(_ task: Task<Void, Never>) { self.task = task }
+    deinit { task.cancel() }
 }
