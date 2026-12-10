@@ -18,6 +18,7 @@ private final class Screen {
     var isDrawerOpen = false
     var isPanelOpen = false
     var panelIsAForm = false
+    var openChip: String?
 }
 
 @MainActor
@@ -375,5 +376,47 @@ private final class Screen {
         host.scroll(.down, at: Point(column: 1, row: 1))
         host.advance(by: .seconds(1))
         #expect(!host.screen.hasSuffix("row 0") && host.terminal.style(at: Point(column: 10, row: 1)).background != unlit)
+    }
+
+    @Test func aClickOutsideAGlancePopoverClosesItAndReachesOnlyAFieldOrAnotherChip() {
+        let screen = Screen()
+        screen.draft = "hello world"
+        let host = TestHost(size: Size(columns: 20, rows: 6)) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("transcript").onTapGesture { screen.taps += 1 }
+                HStack(spacing: 1) {
+                    ForEach(["A", "B"], id: \.self) { chip in
+                        Text(chip)
+                            .onTapGesture { screen.openChip = screen.openChip == chip ? nil : chip }
+                            .popover(isPresented: screen.openChip == chip, arrowEdge: .bottom,
+                                     onDismiss: { if screen.openChip == chip { screen.openChip = nil } }) {
+                                Text("\(chip)'s list").onTapGesture { screen.taps += 10 }
+                            }
+                    }
+                }
+                Spacer().frame(height: 3)
+                TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor)
+                    .focused(screen.focus, equals: .composer)
+            }
+        }
+        screen.focus.current = .list
+        host.click(at: Point(column: 0, row: 1))
+        #expect(screen.openChip == "A" && host.screen.contains("A's list"))
+        // The panel takes its own clicks, and the chip's own click closes it.
+        host.click(at: Point(column: 1, row: 2))
+        #expect(screen.taps == 10 && screen.openChip == "A")
+        host.click(at: Point(column: 0, row: 1))
+        #expect(screen.openChip == nil)
+        // A click elsewhere only closes it.
+        host.click(at: Point(column: 0, row: 1))
+        host.click(at: Point(column: 2, row: 0))
+        #expect(screen.openChip == nil && screen.taps == 10)
+        // A click on another chip switches to its list.
+        host.click(at: Point(column: 0, row: 1))
+        host.click(at: Point(column: 2, row: 1))
+        #expect(screen.openChip == "B")
+        // A click on a field closes it and lands there.
+        host.click(at: Point(column: 6, row: 5))
+        #expect(screen.openChip == nil && screen.focus.current == .composer && screen.cursor == 6)
     }
 }

@@ -249,6 +249,7 @@ extension ViewTree {
         }
         let floating = floatingNodes.reversed().lazy.compactMap { self.node(at: mouse.position, in: $0) }.first
         let hit = floating ?? node(at: mouse.position, in: root)
+        if case .press = mouse.action, dismissPopovers(for: mouse), !takesPressPastPopover(hit) { return true }
         if mouse.action == .press(.left), let hit, !hit.inherited.isInert { focusControl(around: hit) }
         return bubble(from: hit) { $0.handle(mouse, node: $1, tree: self) }
     }

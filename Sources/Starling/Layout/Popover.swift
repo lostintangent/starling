@@ -3,17 +3,27 @@ extension View {
     /// floats over a transcript. Its leading edge lines up with this view's, so padding in the panel moves it along,
     /// and it moves to the other edge when `arrowEdge`'s side has too little room and the other has more. It draws
     /// over everything and takes clicks first, while the keyboard stays where it is.
+    ///
+    /// With `onDismiss`, a press outside the panel and this view calls it while the panel is presented, as a glance
+    /// closes when you click away. The press goes on only to a text field under it, which takes it as a click, or to
+    /// another view with a popover that `onDismiss` closes, so a click on another chip switches to its panel. A press
+    /// on this view goes to it as usual, so the view's own tap can close the panel.
     public func popover<Panel: View>(isPresented: Bool, arrowEdge: VerticalEdge = .top,
+                                     onDismiss: (@MainActor () -> Void)? = nil,
                                      @ViewBuilder content: () -> Panel) -> some View {
-        Popover(isPresented: isPresented, arrowEdge: arrowEdge, anchor: self, panel: content())
+        Popover(isPresented: isPresented, arrowEdge: arrowEdge, onDismiss: onDismiss, anchor: self, panel: content())
     }
 }
 
-struct Popover<Anchor: View, Panel: View>: View, Primitive {
+struct Popover<Anchor: View, Panel: View>: View, Primitive, Dismissible {
     let isPresented: Bool
     let arrowEdge: VerticalEdge
+    let onDismiss: (@MainActor () -> Void)?
     let anchor: Anchor
     let panel: Panel
+
+    func mount(_ node: Node, in tree: ViewTree) { tree.dismissibles.insert(node.id) }
+    func unmount(_ node: Node, from tree: ViewTree) { tree.dismissibles.remove(node.id) }
 
     func children(into children: inout [ChildView]) {
         collect(anchor, at: [.first], into: &children)
@@ -52,5 +62,42 @@ struct Popover<Anchor: View, Panel: View>: View, Primitive {
         let column = min(bounds.minColumn, max(0, screen.maxColumn - size.columns))
         let row = edge == .top ? bounds.minRow - size.rows : bounds.maxRow
         tree.place(panel, in: Rect(column: column, row: row, columns: size.columns, rows: size.rows))
+    }
+}
+
+/// A popover that a press outside it closes.
+@MainActor
+protocol Dismissible {
+    var isPresented: Bool { get }
+    var onDismiss: (@MainActor () -> Void)? { get }
+}
+
+extension ViewTree {
+    /// Closes each presented popover that `mouse`, a press, lands outside of, and returns whether any closed, in
+    /// which case the press goes on only to a text field or to another popover's anchor under it.
+    func dismissPopovers(for mouse: Mouse) -> Bool {
+        var dismissed = false
+        for id in dismissibles.sorted() {
+            guard let node = nodes[id], let popover = node.primitive as? any Dismissible, popover.isPresented,
+                  let dismiss = popover.onDismiss,
+                  !node.children.contains(where: { $0.isPlaced && $0.frame.contains(mouse.position) }) else { continue }
+            dismiss()
+            dismissed = true
+        }
+        return dismissed
+    }
+
+    /// Whether a press that closed a popover still reaches `hit`: a text field, or the anchor of a popover that a
+    /// press outside it closes.
+    func takesPressPastPopover(_ hit: Node?) -> Bool {
+        var current = hit, child: Node?
+        while let next = current {
+            if next.view is TextEditor { return true }
+            if let popover = next.primitive as? any Dismissible, popover.onDismiss != nil,
+               child?.identity.first == .first { return true }
+            child = next
+            current = next.parent
+        }
+        return false
     }
 }

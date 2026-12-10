@@ -18,6 +18,8 @@ package final class ViewTree {
     var focusTargets: Set<Int> = []
     /// The controls shown, text editors and selecting lists, which a focused view gives keys to first.
     var controls: Set<Int> = []
+    /// The popovers a press outside them may close.
+    var dismissibles: Set<Int> = []
     /// The node a drag started on, which keeps the mouse until the button comes up, and where the drag started.
     var mouseCapture: (node: Int, start: Point)?
     /// The nodes that float over the rest, in the order they appeared, which draw last and take clicks first.
