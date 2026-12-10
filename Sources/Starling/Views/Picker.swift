@@ -74,13 +74,12 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
 
     func handle(_ key: Key, node: Node, tree: ViewTree) -> KeyPress.Result {
         guard let state = node.cache as? PickerState else { return .ignored }
-        let options = options
         if state.isOpen {
-            let shown = state.shown(options)
             switch key {
-            case Key(.down): state.highlighted = min(state.highlighted + 1, max(0, shown.count - 1))
+            case Key(.down): state.highlighted = min(state.highlighted + 1, max(0, state.shown(options).count - 1))
             case Key(.up): state.highlighted = max(state.highlighted - 1, 0)
             case Key(.enter):
+                let shown = state.shown(options)
                 if shown.indices.contains(state.highlighted) { choose(shown[state.highlighted].option) }
                 state.isOpen = false
             case Key(.escape): state.isOpen = false
@@ -92,14 +91,13 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
             }
             return .handled
         }
-        let chosen = options.firstIndex(where: isChosen)
-        switch key {
-        case Key(.left), Key(.right):
-            guard !options.isEmpty else { break }
-            let step = key == Key(.left) ? -1 : 1
+        let step = key == Key(.left) ? -1 : key == Key(.right) ? 1 : 0
+        guard step != 0 || key == Key(" ") else { return .ignored }
+        let options = options, chosen = options.firstIndex(where: isChosen)
+        if step == 0 {
+            (state.query, state.highlighted, state.isOpen) = ("", chosen ?? 0, true)
+        } else if !options.isEmpty {
             choose(options[((chosen ?? (step > 0 ? -1 : 0)) + step + options.count) % options.count])
-        case Key(" "): (state.query, state.highlighted, state.isOpen) = ("", chosen ?? 0, true)
-        default: return .ignored
         }
         return .handled
     }

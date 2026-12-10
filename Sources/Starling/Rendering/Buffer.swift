@@ -23,6 +23,10 @@ package final class Buffer {
     private var styleIndices: [Style: UInt32] = [.plain: 0]
     private(set) var graphemes: [String] = []
     private var graphemeIndices: [String: UInt32] = [:]
+    /// The glyph of each image cell's placeholder drawn, by its row and column.
+    private var placeholders: [Int: Glyph] = [:]
+    /// How many styles and characters the tables hold before they're compacted.
+    private var styleLimit = 4096, graphemeLimit = 4096
 
     package init(size: Size) {
         self.size = size
@@ -147,6 +151,26 @@ package final class Buffer {
         return width
     }
 
+    /// Draws an image's placeholders in `cells` of it, an image whose top left is at `origin`. Each placeholder is a
+    /// cell's row and column in the image, the same for every image, so each is interned once.
+    func drawPlaceholders(_ cells: Rect, at origin: Point, style: Style) {
+        let style = intern(style)
+        for row in cells.minRow..<cells.maxRow {
+            let bufferRow = origin.row + row
+            dirtyRows[bufferRow] = true
+            prepare(row: bufferRow, from: origin.column + cells.minColumn, to: origin.column + cells.maxColumn)
+            for column in cells.minColumn..<cells.maxColumn {
+                let key = row << 16 | column
+                var glyph = placeholders[key]
+                if glyph == nil {
+                    glyph = self.glyph(for: Character(TerminalImage.placeholder(row: row, column: column)), isWide: false)
+                    placeholders[key] = glyph
+                }
+                self.cells[bufferRow * size.columns + origin.column + column] = Cell(glyph: glyph!, style: style)
+            }
+        }
+    }
+
     /// The character in a cell, which is nil for the right half of a wide one.
     package func character(at point: Point) -> Character? {
         let glyph = cells[point.row * size.columns + point.column].glyph
@@ -201,7 +225,7 @@ package final class Buffer {
     /// screen needs, so motion that makes a new color each frame doesn't grow them without end. `front` holds the
     /// same cells, and they're renumbered alike. Returns whether it did.
     func compact(alongside front: inout [Cell]) -> Bool {
-        guard styles.count > 4096 || graphemes.count > 4096 else { return false }
+        guard styles.count > styleLimit || graphemes.count > graphemeLimit else { return false }
         var styleMap: [UInt32: UInt32] = [:], graphemeMap: [Int: Int] = [:]
         var newStyles: [Style] = [.plain], newGraphemes: [String] = []
         styleMap[0] = 0
@@ -219,7 +243,10 @@ package final class Buffer {
             // A cell the terminal hasn't been told keeps its sentinel.
             guard cell.glyph != .unknown else { return cell }
             var glyph = cell.glyph
-            if glyph.isInterned { glyph = Glyph(internedAt: graphemeMap[glyph.index]!, isWide: glyph.isWide) }
+            if glyph.isInterned {
+                guard let index = graphemeMap[glyph.index] else { return Cell(glyph: .unknown, style: 0) }
+                glyph = Glyph(internedAt: index, isWide: glyph.isWide)
+            }
             return Cell(glyph: glyph, style: styleMap[cell.style] ?? 0)
         }
         for index in cells.indices { cells[index] = renumber(cells[index]) }
@@ -227,7 +254,11 @@ package final class Buffer {
         styles = newStyles
         styleIndices = Dictionary(uniqueKeysWithValues: newStyles.enumerated().map { ($1, UInt32($0)) })
         graphemes = newGraphemes
+        placeholders.removeAll()
         graphemeIndices = Dictionary(uniqueKeysWithValues: newGraphemes.enumerated().map { ($1, UInt32($0)) })
+        // A screen that needs this many keeps them until the tables double, so it isn't compacted every frame.
+        styleLimit = max(4096, 2 * styles.count)
+        graphemeLimit = max(4096, 2 * graphemes.count)
         return true
     }
 

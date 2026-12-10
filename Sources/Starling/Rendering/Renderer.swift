@@ -77,8 +77,9 @@ package struct Renderer {
             front = Array(repeating: .blank, count: buffer.cells.count)
             buffer.dirtyRows = Array(repeating: true, count: size.rows)
             frontSize = size
+            // Each style's sequence holds as long as the buffer that numbered it does.
+            if self.buffer != ObjectIdentifier(buffer) { sequences = [] }
             self.buffer = ObjectIdentifier(buffer)
-            sequences = []
         }
         let columns = size.columns
         // Only an image's own drawing puts its placeholders in cells, so a frame that drew none changed none.
@@ -277,11 +278,13 @@ package struct Renderer {
                 // Each row the terminal shows, by what it shows, where only one row shows that, as a line moved
                 // from one place to another is.
                 var shown: [UInt64: Int?] = [:]
+                shown.reserveCapacity(size.rows)
                 for row in 0..<size.rows {
                     let key = hash(front, row)
                     shown[key] = shown[key] == nil ? .some(row) : .some(nil)
                 }
                 var votes: [Int: Int] = [:]
+                votes.reserveCapacity(bottom - top + 1)
                 for row in top...bottom {
                     if let source = shown[hash(cells, row)] ?? nil, source != row { votes[source - row, default: 0] += 1 }
                 }
@@ -445,8 +448,7 @@ package struct Renderer {
             front[index] = cell
             return 1
         }
-        let style = buffer.styles[Int(cell.style)]
-        if cell.glyph == .space, style.erases {
+        if cell.glyph == .space, buffer.styles[Int(cell.style)].erases {
             var length = 1
             while column + length < columns, cells[index + length] == cell { length += 1 }
             let reachesEnd = column + length == columns

@@ -37,13 +37,8 @@ public struct Image: View, Primitive {
         // Its fill is the one it's drawn on, which shows wherever the image is transparent.
         let style = Style(foreground: shown.color, background: region.faded(region.style).background,
                           attributes: .placeholder)
-        for row in 0..<min(shown.size.rows, region.size.rows) {
-            for column in 0..<min(shown.size.columns, region.size.columns) {
-                region.buffer.draw(shown.placeholder(row: row, column: column),
-                                   at: Point(column: region.bounds.minColumn + column, row: region.bounds.minRow + row),
-                                   style: style, clip: region.clip)
-            }
-        }
+        let cells = region.shown.intersection(Rect(origin: .zero, size: shown.size))
+        region.buffer.drawPlaceholders(cells, at: region.bounds.origin, style: style)
     }
 
     func drawsDifferently(from old: any View) -> Bool { (old as? Image)?.image != image }

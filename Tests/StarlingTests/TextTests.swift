@@ -4,6 +4,27 @@ import StarlingTesting
 
 @MainActor
 @Suite struct TextTests {
+    @Test func aQueryRanksWholeTextsThenPrefixesThenContainingThenLettersInOrder() {
+        let titles = ["Design the hero", "Other", "h-e-r-o tasks", "Hero directions", "hero", "Shared notes"]
+        let ranked = titles.ranked(matching: "Hero") { $0 }
+        #expect(ranked.map(\.element) == ["hero", "Hero directions", "Design the hero", "h-e-r-o tasks"])
+        #expect(ranked.map(\.match.kind) == [.exact, .prefix, .contains, .letters])
+        #expect(ranked[3].match.offsets == [0, 2, 4, 6])
+        // Case, accents, width and punctuation don't count.
+        #expect(TextMatch("studio-demo", in: "Studio demo")?.kind == .exact)
+        #expect(TextMatch("cafe", in: "Café")?.kind == .exact)
+        #expect(TextMatch("ＡＢ", in: "ab")?.kind == .exact)
+        #expect(TextMatch("", in: "anything")?.kind == .exact)
+    }
+
+    @Test func theMatchedLettersDrawBold() {
+        let match = TextMatch("dsh", in: "Design the hero")
+        let host = TestHost(size: Size(columns: 20, rows: 1)) { Text("Design the hero", highlighting: match) }
+        #expect(host.screen == "Design the hero")
+        let bold = (0..<15).filter { host.terminal.style(at: Point(column: $0, row: 0)).attributes.contains(.bold) }
+        #expect(bold == [0, 2, 8])
+    }
+
     @Test func wrapsToTheWidthItsOffered() {
         let host = TestHost(size: Size(columns: 10, rows: 3)) { Text("the quick brown fox jumps") }
         #expect(host.screen == "the quick\nbrown fox\njumps")

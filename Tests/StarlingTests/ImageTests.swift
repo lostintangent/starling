@@ -23,6 +23,22 @@ import StarlingTesting
         #expect(host.screen.contains("ok"))
     }
 
+    @Test func anImageScrolledPartlyOutOfViewDrawsTheCellsThatShowWithTheirOwnPlaceholders() {
+        struct Row: Hashable { let id = 0, top = 0 }
+        let image = TerminalImage(png: png, size: Size(columns: 2, rows: 3))
+        let host = TestHost(size: Size(columns: 3, rows: 2),
+                            capabilities: Capabilities(kittyGraphics: true, colorDepth: .truecolor)) {
+            Viewport([Row()], id: \.id, top: \.top, offset: 1) { _ in Image(image) }
+        }
+        // The top row of the screen is the image's second, and each cell names its own row and column.
+        for row in 0..<2 {
+            for column in 0..<2 {
+                let scalars = host.terminal.character(at: Point(column: column, row: row))?.unicodeScalars.map(\.value)
+                #expect(scalars == [0x10eeee, Diacritics.values[row + 1], Diacritics.values[column]])
+            }
+        }
+    }
+
     @Test func placeholdersKeepTheFillTheyreDrawnOnAndDimItWithTheirRow() {
         let image = TerminalImage(png: png, size: Size(columns: 1, rows: 1))
         let fill = Color.rgb(40, 60, 200)
@@ -58,7 +74,7 @@ import StarlingTesting
         renderer.imageBudget = 250
         func show(_ image: TerminalImage, at column: Int) {
             buffer.images.insert(image)
-            buffer.draw(image.placeholder(row: 0, column: 0), at: Point(column: column, row: 0),
+            buffer.draw(TerminalImage.placeholder(row: 0, column: 0), at: Point(column: column, row: 0),
                         style: Style(foreground: image.color, attributes: .placeholder))
         }
         func frame() -> String {
@@ -122,7 +138,7 @@ import StarlingTesting
             buffer.images.insert(image)
             for row in 0..<2 {
                 for column in 0..<2 {
-                    buffer.draw(image.placeholder(row: row, column: column),
+                    buffer.draw(TerminalImage.placeholder(row: row, column: column),
                                 at: Point(column: origin.column + column, row: origin.row + row),
                                 style: Style(foreground: image.color, attributes: .placeholder))
                 }

@@ -41,6 +41,13 @@ public struct Region {
 
     public var size: Size { bounds.size }
 
+    /// The part of the region its clip shows, from its own top left.
+    var shown: Rect {
+        let shown = bounds.intersection(clip)
+        return Rect(column: shown.minColumn - bounds.minColumn, row: shown.minRow - bounds.minRow,
+                    columns: shown.size.columns, rows: shown.size.rows)
+    }
+
     /// Draws text on one row from `point`, in `style` or else the inherited style, and returns the column after it.
     @discardableResult
     public func draw(_ text: some StringProtocol, at point: Point, style: Style? = nil) -> Int {

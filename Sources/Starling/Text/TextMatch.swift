@@ -18,7 +18,11 @@ public struct TextMatch: Hashable, Sendable {
     /// How `query` matches `text`, or nil when `text` lacks its letters in order. An empty query matches every text
     /// as a whole, with no letters to draw in bold.
     public init?(_ query: String, in text: String) {
-        let query = Self.key(query)
+        self.init(key: Self.key(query), in: text)
+    }
+
+    /// How a query, already made a key, matches `text`, so a query ranking many texts is folded once.
+    fileprivate init?(key query: Key, in text: String) {
         guard !query.isEmpty else {
             self.init(kind: .exact, offsets: [])
             return
@@ -52,9 +56,21 @@ public struct TextMatch: Hashable, Sendable {
     /// A string's letters for matching: folded for case, accents and width, with each run of anything but letters
     /// and digits as one space, and each letter's offset among the string's characters. A space has no offset of
     /// its own, so it's never drawn in bold.
-    private static func key(_ string: String) -> [(letter: Character, offset: Int?)] {
-        var key: [(letter: Character, offset: Int?)] = []
+    fileprivate typealias Key = [(letter: Character, offset: Int?)]
+
+    fileprivate static func key(_ string: String) -> Key {
+        var key: Key = []
         for (offset, character) in string.enumerated() {
+            // ASCII folds by lowering its case, and only its letters and digits count, without asking Foundation.
+            if let ascii = character.asciiValue {
+                switch ascii {
+                case UInt8(ascii: "A")...UInt8(ascii: "Z"): key.append((Character(Unicode.Scalar(ascii + 32)), offset))
+                case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "0")...UInt8(ascii: "9"):
+                    key.append((character, offset))
+                default: if let last = key.last, last.letter != " " { key.append((" ", nil)) }
+                }
+                continue
+            }
             let folded = String(character).folding(options: [.caseInsensitive, .diacriticInsensitive,
                                                               .widthInsensitive], locale: nil)
             if folded.unicodeScalars.contains(where: CharacterSet.alphanumerics.contains) {
@@ -73,10 +89,12 @@ extension Sequence {
     /// elements came, with how each matched.
     public func ranked(matching query: String, by text: (Element) -> String)
         -> [(element: Element, match: TextMatch)] {
-        enumerated()
-            .compactMap { offset, element in TextMatch(query, in: text(element)).map { (offset, element, $0) } }
-            .sorted { ($0.2.kind, $0.0) < ($1.2.kind, $1.0) }
-            .map { ($0.1, $0.2) }
+        let key = TextMatch.key(query)
+        var kinds: [[(element: Element, match: TextMatch)]] = [[], [], [], []]
+        for element in self {
+            if let match = TextMatch(key: key, in: text(element)) { kinds[match.kind.rawValue].append((element, match)) }
+        }
+        return kinds.flatMap { $0 }
     }
 }
 

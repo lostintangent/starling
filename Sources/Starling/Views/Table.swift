@@ -16,8 +16,9 @@ public struct Table: View, Primitive, @MainActor Equatable {
     private var columnCount: Int { rows.map(\.count).max() ?? 0 }
 
     func children(into children: inout [ChildView]) {
+        let columns = columnCount
         for (row, cells) in rows.enumerated() {
-            for column in 0..<columnCount {
+            for column in 0..<columns {
                 let text = column < cells.count ? cells[column] : Text("")
                 children.append(ChildView(identity: [.index(row), .index(column)],
                                           view: row == 0 ? text.bold() : text))
@@ -67,11 +68,16 @@ public struct Table: View, Primitive, @MainActor Equatable {
         state.widths = widths
         state.heights = heights
         node.cache = state
-        for (index, child) in node.children.enumerated() {
-            let row = index / widths.count, column = index % widths.count
-            let x = bounds.minColumn + 2 + widths[..<column].reduce(0) { $0 + $1 + 3 }
-            let y = bounds.minRow + 1 + heights[..<row].reduce(0, +) + (row > 0 ? 1 : 0)
-            tree.place(child, in: Rect(column: x, row: y, columns: widths[column], rows: heights[row]))
+        // Cells go a row at a time, each after the line to its left, and the body under the header's line.
+        var index = 0, y = bounds.minRow + 1
+        for (row, height) in heights.enumerated() {
+            var x = bounds.minColumn + 2
+            for width in widths {
+                tree.place(node.children[index], in: Rect(column: x, row: y, columns: width, rows: height))
+                x += width + 3
+                index += 1
+            }
+            y += height + (row == 0 ? 1 : 0)
         }
     }
 
@@ -105,7 +111,7 @@ public struct Table: View, Primitive, @MainActor Equatable {
         line("└", "┴", "┘", at: y)
     }
 
-    func drawsDifferently(from old: any View) -> Bool { true }
+    func drawsDifferently(from old: any View) -> Bool { (old as? Table) != self }
 }
 
 final class TableState {

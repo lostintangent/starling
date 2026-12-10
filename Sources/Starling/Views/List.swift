@@ -169,7 +169,7 @@ public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
         guard let state = node.cache as? ListState else { return .ignored }
         let page = max(1, (state.viewport ?? 2) - 1)
         // A list with nothing out of view has no pages, so the page keys go on to what's around it.
-        let isPageKey = [Key(.pageDown), Key(.pageUp), Key(" ")].contains(key)
+        let isPageKey = key == Key(.pageDown) || key == Key(.pageUp) || key == Key(" ")
         if isPageKey, !state.overflows { return .ignored }
         guard let selection else {
             let position = node.inherited.scrollPosition ?? state.position
@@ -202,8 +202,8 @@ public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
         let direction = step > 0 ? 1 : -1
         let isSelectable = { (index: Int) in Self.isSelectable(rows.row(at: index).view) }
         guard let current = selected.flatMap({ rows.index(of: $0, near: state.anchorIndex) }) else {
-            let order = direction > 0 ? Array(0..<rows.count) : Array((0..<rows.count).reversed())
-            return order.first(where: isSelectable).map(rows.id(at:))
+            return stride(from: direction > 0 ? 0 : rows.count - 1, through: direction > 0 ? rows.count - 1 : 0,
+                          by: direction).first(where: isSelectable).map(rows.id(at:))
         }
         // A row laid out has its height, and one that isn't counts a line.
         func height(_ index: Int) -> Int {
@@ -435,10 +435,10 @@ struct Rows {
         guard let id, count > 0 else { return nil }
         let hint = min(max(0, hint), count - 1)
         for distance in 0..<count {
-            for index in [hint - distance, hint + distance] where index >= 0 && index < count && (distance > 0 || index == hint) {
-                if self.id(at: index) == id { return index }
-            }
-            if hint - distance < 0, hint + distance >= count { break }
+            let before = hint - distance, after = hint + distance
+            if before < 0, after >= count { break }
+            if before >= 0, self.id(at: before) == id { return before }
+            if distance > 0, after < count, self.id(at: after) == id { return after }
         }
         return nil
     }

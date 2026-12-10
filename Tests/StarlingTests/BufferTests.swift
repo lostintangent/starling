@@ -1,5 +1,5 @@
 import Testing
-import Starling
+@testable import Starling
 
 @Suite struct BufferTests {
     @Test func drawsTextAndReturnsTheColumnAfterIt() {
@@ -39,6 +39,25 @@ import Starling
         #expect(buffer.draw("ok 中 cafe\u{301}!", at: .zero) == 11)
         #expect(buffer.text(ofRow: 0) == "ok 中 cafe\u{301}! ")
         #expect(buffer.character(at: Point(column: 9, row: 0)) == "e\u{301}")
+    }
+
+    @Test func compactingKeepsWhatTheScreenShowsUntilItsTablesDouble() {
+        let buffer = Buffer(size: Size(columns: 100, rows: 50))
+        func paint(_ shade: UInt8) {
+            for index in 0..<5000 {
+                buffer.draw("x", at: Point(column: index % 100, row: index / 100),
+                            style: Style(foreground: .rgb(UInt8(index % 256), UInt8(index / 256), shade)))
+            }
+        }
+        var front: [Cell] = []
+        paint(0)
+        #expect(buffer.compact(alongside: &front) && buffer.styles.count == 5001)
+        // A screen that needs every style it has isn't compacted again each frame.
+        #expect(!buffer.compact(alongside: &front))
+        paint(1)
+        paint(2)
+        // Colors that keep changing are dropped once the tables double.
+        #expect(buffer.compact(alongside: &front) && buffer.styles.count == 5001)
     }
 
     @Test func fillsKeepStyleAndClipToTheBuffer() {

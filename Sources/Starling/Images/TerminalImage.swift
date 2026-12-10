@@ -93,7 +93,7 @@ public final class TerminalImage: Hashable, Sendable {
     }
 
     /// The placeholder for the image's cell at `row` and `column`: U+10EEEE with a diacritic for each.
-    func placeholder(row: Int, column: Int) -> String {
+    static func placeholder(row: Int, column: Int) -> String {
         var scalars = String.UnicodeScalarView()
         scalars.append(Unicode.Scalar(0x10eeee)!)
         scalars.append(Unicode.Scalar(Diacritics.values[min(row, Diacritics.values.count - 1)])!)

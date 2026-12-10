@@ -292,9 +292,13 @@ extension ViewTree {
     /// before the control does, then up through its ancestors. A background, an overlay or a popover wraps its
     /// content, which is its first.
     private func route(_ handle: (any InputHandler, Node) -> KeyPress.Result) -> Bool {
-        let focused = focusTargets.compactMap { nodes[$0] }
-            .filter { node in (node.view as? any FocusTarget)?.hasKeyboard(in: node) ?? false }
-            .max { $0.depth < $1.depth }
+        // The deepest view that has the keyboard.
+        var focused: Node?
+        for id in focusTargets {
+            guard let node = nodes[id], node.depth > focused?.depth ?? -1,
+                  (node.view as? any FocusTarget)?.hasKeyboard(in: node) ?? false else { continue }
+            focused = node
+        }
         guard let target = focused ?? root else { return false }
         var path = controlPaths(from: target)
         if path.isEmpty {

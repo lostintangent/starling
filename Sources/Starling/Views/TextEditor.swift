@@ -42,10 +42,10 @@ public struct TextEditor: View, Primitive, InputHandler {
 
     func draw(_ node: Node, in region: Region) {
         guard let state = node.cache as? EditorState, region.size.columns > 0 else { return }
-        let layout = state.layout(width: region.size.columns)
+        let layout = state.layout(width: region.size.columns), point = layout.point(of: state.cursor)
         // The editor scrolls only as far as keeps the cursor in view.
-        if layout.cursor.row < state.scroll { state.scroll = layout.cursor.row }
-        if layout.cursor.row >= state.scroll + region.size.rows { state.scroll = layout.cursor.row - region.size.rows + 1 }
+        if point.row < state.scroll { state.scroll = point.row }
+        if point.row >= state.scroll + region.size.rows { state.scroll = point.row - region.size.rows + 1 }
         state.scroll = max(0, min(state.scroll, layout.rows - region.size.rows))
         if state.text.isEmpty, let prompt {
             for (row, line) in state.promptLines(width: region.size.columns).enumerated() where row < region.size.rows {
@@ -56,11 +56,11 @@ public struct TextEditor: View, Primitive, InputHandler {
                 }
             }
         } else {
-            for (row, line) in layout.lines.enumerated() where row >= state.scroll && row - state.scroll < region.size.rows {
-                region.draw(line.text, at: Point(column: 0, row: row - state.scroll))
+            for row in state.scroll..<min(layout.lines.count, state.scroll + region.size.rows) {
+                region.draw(layout.lines[row].text, at: Point(column: 0, row: row - state.scroll))
             }
         }
-        let cursor = Point(column: layout.cursor.column, row: layout.cursor.row - state.scroll)
+        let cursor = Point(column: point.column, row: point.row - state.scroll)
         if node.inherited.hasFocus { region.showCursor(at: cursor) } else { region.hideCursor() }
     }
 
@@ -102,8 +102,9 @@ public struct TextEditor: View, Primitive, InputHandler {
     func handle(_ key: Key, node: Node, tree: ViewTree) -> KeyPress.Result {
         let modifiers = key.modifiers.subtracting(.shift)
         return edit(node, tree: tree) { text in
-            let characters = Array(text.text)
             let cursor = text.cursor
+            // Moving by word or line reads the characters around the cursor, which nothing else needs.
+            func characters() -> [Character] { Array(text.text) }
             switch (key.code, modifiers) {
             case (.character(let character), []):
                 text.insert(String(character))
@@ -113,34 +114,34 @@ public struct TextEditor: View, Primitive, InputHandler {
                 guard cursor > 0 else { return .handled }
                 text.replace((cursor - 1)..<cursor, with: "")
             case (.backspace, .alt), (.backspace, .control), (.character("w"), .control):
-                text.replace(Self.wordStart(before: cursor, in: characters)..<cursor, with: "")
+                text.replace(Self.wordStart(before: cursor, in: characters())..<cursor, with: "")
             case (.delete, []), (.character("d"), .control):
-                guard cursor < characters.count else { return .handled }
+                guard cursor < text.text.count else { return .handled }
                 text.replace(cursor..<(cursor + 1), with: "")
             case (.character("d"), .alt), (.delete, .alt):
-                text.replace(cursor..<Self.wordEnd(after: cursor, in: characters), with: "")
+                text.replace(cursor..<Self.wordEnd(after: cursor, in: characters()), with: "")
                 text.cursor = cursor
             case (.character("u"), .control):
-                text.replace(Self.lineStart(of: cursor, in: characters)..<cursor, with: "")
+                text.replace(Self.lineStart(of: cursor, in: characters())..<cursor, with: "")
             case (.left, []):
                 text.cursor = max(0, cursor - 1)
             case (.right, []):
-                text.cursor = min(characters.count, cursor + 1)
+                text.cursor = min(text.text.count, cursor + 1)
             case (.left, .alt), (.left, .control), (.character("b"), .alt):
-                text.cursor = Self.wordStart(before: cursor, in: characters)
+                text.cursor = Self.wordStart(before: cursor, in: characters())
             case (.right, .alt), (.right, .control), (.character("f"), .alt):
-                text.cursor = Self.wordEnd(after: cursor, in: characters)
+                text.cursor = Self.wordEnd(after: cursor, in: characters())
             case (.home, []), (.character("a"), .control):
-                text.cursor = Self.lineStart(of: cursor, in: characters)
+                text.cursor = Self.lineStart(of: cursor, in: characters())
             case (.end, []), (.character("e"), .control):
-                text.cursor = Self.lineEnd(of: cursor, in: characters)
+                text.cursor = Self.lineEnd(of: cursor, in: characters())
             case (.up, []), (.down, []):
                 guard let state = node.cache as? EditorState, node.frame.size.columns > 0 else { return .ignored }
-                let layout = state.layout(width: node.frame.size.columns)
-                let row = layout.cursor.row + (key.code == .up ? -1 : 1)
+                let layout = state.layout(width: node.frame.size.columns), point = layout.point(of: cursor)
+                let row = point.row + (key.code == .up ? -1 : 1)
                 // At the first or last line, the arrow goes on to the app.
                 guard row >= 0, row < layout.lines.count else { return .ignored }
-                text.cursor = layout.offset(row: row, column: layout.cursor.column)
+                text.cursor = layout.offset(row: row, column: point.column)
             default:
                 return .ignored
             }
@@ -210,13 +211,14 @@ final class EditorState {
         cursor = min(max(0, bound ?? cursor), text.count)
     }
     var scroll = 0
-    private var cached: (width: Int, text: String, cursor: Int, layout: EditorLayout)?
+    private var cached: (width: Int, text: String, layout: EditorLayout)?
     private var cachedPrompt: (width: Int, prompt: Text, lines: [Text.Line])?
 
+    /// The text's lines at `width`, which hold however the cursor moves.
     func layout(width: Int) -> EditorLayout {
-        if let cached, cached.width == width, cached.text == text, cached.cursor == cursor { return cached.layout }
-        let layout = EditorLayout(text: text, cursor: cursor, width: width)
-        cached = (width, text, cursor, layout)
+        if let cached, cached.width == width, cached.text == text { return cached.layout }
+        let layout = EditorLayout(text: text, width: width)
+        cached = (width, text, layout)
         return layout
     }
 
@@ -251,7 +253,7 @@ struct EditedText {
     }
 }
 
-/// An editor's text in lines at a width, with every character kept, and where its cursor falls.
+/// An editor's text in lines at a width, with every character kept.
 struct EditorLayout {
     struct Line {
         var text: Substring
@@ -260,10 +262,11 @@ struct EditorLayout {
     }
 
     var lines: [Line] = []
-    var cursor = Point.zero
+    let width: Int
     var rows: Int { max(1, lines.count) }
 
-    init(text: String, cursor: Int, width: Int) {
+    init(text: String, width: Int) {
+        self.width = width
         // Lines break where wrapping breaks them, and a line's breaking spaces stay at its end, so every character
         // has a cell, and the cursor at a line's end sits after its last.
         var offset = 0
@@ -278,10 +281,17 @@ struct EditorLayout {
             offset += 1
         }
         if lines.isEmpty { lines = [Line(text: "", start: 0)] }
-        var row = lines.count - 1
-        while row > 0, lines[row].start > cursor { row -= 1 }
-        let before = lines[row].text.prefix(cursor - lines[row].start)
-        self.cursor = Point(column: min(ColumnWidth.of(before), max(0, width - 1)), row: row)
+    }
+
+    /// Where the cursor after `cursor` characters falls: on the last line that starts at or before it.
+    func point(of cursor: Int) -> Point {
+        var low = 0, high = lines.count - 1
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if lines[middle].start <= cursor { low = middle } else { high = middle - 1 }
+        }
+        let before = lines[low].text.prefix(cursor - lines[low].start)
+        return Point(column: min(ColumnWidth.of(before), max(0, width - 1)), row: low)
     }
 
     /// The character offset on `row` nearest `column`. Past a line that wraps, it's before the space it breaks at, so

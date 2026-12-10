@@ -166,7 +166,7 @@ private struct Band {
 
     private static func line(_ index: Int, using random: inout SeededRandom) -> (text: String, style: Style) {
         if Int.random(in: 0..<5, using: &random) == 0 {
-            let cells = (0..<3).map { image.placeholder(row: 0, column: $0) }.joined()
+            let cells = (0..<3).map { TerminalImage.placeholder(row: 0, column: $0) }.joined()
             return (cells, Style(foreground: image.color, attributes: .placeholder))
         }
         let words = ["line", "\(index)", "中文", "😀", "of", "the", "transcript", "✓"]

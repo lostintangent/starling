@@ -34,8 +34,9 @@ enum HalfBlocks {
             func unpremultiply(_ channel: UInt8) -> UInt8 { UInt8(min(255, Int(channel) * 255 / Int(alpha))) }
             return .rgb(unpremultiply(red), unpremultiply(green), unpremultiply(blue))
         }
-        for row in 0..<min(size.rows, region.size.rows) {
-            for column in 0..<min(size.columns, region.size.columns) {
+        let shown = region.shown.intersection(Rect(origin: .zero, size: size))
+        for row in shown.minRow..<shown.maxRow {
+            for column in shown.minColumn..<shown.maxColumn {
                 let top = color(pixels[row * 2 * size.columns + column])
                 let bottom = color(pixels[(row * 2 + 1) * size.columns + column])
                 let point = Point(column: column, row: row)

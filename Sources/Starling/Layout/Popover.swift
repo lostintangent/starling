@@ -11,7 +11,8 @@ extension View {
     public func popover<Panel: View>(isPresented: Bool, arrowEdge: VerticalEdge = .top,
                                      onDismiss: (@MainActor () -> Void)? = nil,
                                      @ViewBuilder content: () -> Panel) -> some View {
-        Popover(isPresented: isPresented, arrowEdge: arrowEdge, onDismiss: onDismiss, anchor: self, panel: content())
+        Popover(isPresented: isPresented, arrowEdge: arrowEdge, onDismiss: onDismiss, anchor: self,
+                panel: isPresented ? content() : nil)
     }
 }
 
@@ -20,14 +21,15 @@ struct Popover<Anchor: View, Panel: View>: View, Primitive, Dismissible {
     let arrowEdge: VerticalEdge
     let onDismiss: (@MainActor () -> Void)?
     let anchor: Anchor
-    let panel: Panel
+    /// The panel, which is only made while it's presented.
+    let panel: Panel?
 
     func mount(_ node: Node, in tree: ViewTree) { tree.dismissibles.insert(node.id) }
     func unmount(_ node: Node, from tree: ViewTree) { tree.dismissibles.remove(node.id) }
 
     func children(into children: inout [ChildView]) {
         collect(anchor, at: [.first], into: &children)
-        if isPresented { children.append(ChildView(identity: [.second], view: panel)) }
+        if let panel { children.append(ChildView(identity: [.second], view: panel)) }
     }
 
     private func split(_ node: Node) -> (anchor: [Node], panel: Node?) {

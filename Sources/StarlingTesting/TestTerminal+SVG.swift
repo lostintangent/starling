@@ -34,6 +34,7 @@ extension TestTerminal {
                 let point = Point(column: column, row: row)
                 let style = style(at: point)
                 let (front, back) = resolve(style)
+                let color = hex(front)
                 // A run of cells in one style draws as one rectangle and one text, each character at its cell.
                 var end = column + 1
                 while end < size.columns, self.style(at: Point(column: end, row: row)) == style { end += 1 }
@@ -45,7 +46,7 @@ extension TestTerminal {
                     guard let character = character(at: Point(column: cell, row: row)), character != " " else { continue }
                     // Blocks and box drawing are shapes, as Ghostty and iTerm2 draw them, not a font's glyphs.
                     if let shape = Self.shape(for: character, x: cell * cellWidth, y: y, width: cellWidth,
-                                              height: cellHeight, color: hex(front)) {
+                                              height: cellHeight, color: color) {
                         svg += shape
                         continue
                     }
@@ -55,7 +56,7 @@ extension TestTerminal {
                     for _ in String(character).unicodeScalars.dropFirst() { positions.append(String(cell * cellWidth)) }
                 }
                 if !characters.isEmpty {
-                    var attributes = "fill=\"\(hex(front))\""
+                    var attributes = "fill=\"\(color)\""
                     if style.attributes.contains(.bold) { attributes += " font-weight=\"bold\"" }
                     if style.attributes.contains(.italic) { attributes += " font-style=\"italic\"" }
                     svg += "<text x=\"\(positions.joined(separator: " "))\" y=\"\(y + 14)\" \(attributes)>\(characters)</text>\n"
@@ -63,7 +64,7 @@ extension TestTerminal {
                 // A terminal draws an underline or a strike through every cell of the run, its spaces included.
                 for (attribute, offset) in [(Style.Attributes.underline, 16), (.strikethrough, 9)]
                 where style.attributes.contains(attribute) {
-                    svg += "<rect x=\"\(column * cellWidth)\" y=\"\(y + offset)\" width=\"\((end - column) * cellWidth)\" height=\"1\" fill=\"\(hex(front))\"/>\n"
+                    svg += "<rect x=\"\(column * cellWidth)\" y=\"\(y + offset)\" width=\"\((end - column) * cellWidth)\" height=\"1\" fill=\"\(color)\"/>\n"
                 }
                 column = end
             }
