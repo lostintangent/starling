@@ -130,14 +130,15 @@ public struct Text: View, Primitive, Equatable {
 
     /// The lines the text takes at a width, which a node keeps for the width it was last laid out at.
     private func layout(of node: Node, width: Int?, rows: Int?) -> [Line] {
-        let key = TextLayout.Key(width: width, rows: rows, lineLimit: node.inherited.lineLimit,
+        // No rows lays out as one, which is all a text shows of itself at any height.
+        let key = TextLayout.Key(width: width, rows: rows.map { max(1, $0) }, lineLimit: node.inherited.lineLimit,
                                  truncationMode: node.inherited.truncationMode)
         // A text's lines hold until its node is given a different text.
         let cache = (node.cache as? TextLayout).flatMap { $0.version == node.version ? $0 : nil }
             ?? TextLayout(version: node.version, runs: runs)
         node.cache = cache
         // Most text is one line that fits, as a label is, and that's the same line at any width it fits in.
-        if let line = cache.line, line.width <= key.width ?? .max, key.rows ?? 1 >= 1 { return [line] }
+        if let width = cache.line.first?.width, width <= key.width ?? .max { return cache.line }
         if let lines = cache.lines[key] { return lines }
         let lines = Self.lines(of: runs, key: key)
         if cache.lines.count > 8 { cache.lines.removeAll() }
@@ -163,13 +164,17 @@ public struct Text: View, Primitive, Equatable {
             index = string.utf8.index(index, offsetBy: run.string.utf8.count)
             bounds.append(index)
         }
+        // Lines come in order, so the runs before one line are before every line after it.
+        var firstRun = 0
         func pieces(_ range: Range<String.Index>) -> [Piece] {
+            while firstRun < bounds.count, bounds[firstRun] <= range.lowerBound { firstRun += 1 }
             var pieces: [Piece] = []
-            var start = range.lowerBound
-            for (run, end) in bounds.enumerated() where end > start && start < range.upperBound {
-                let stop = min(end, range.upperBound)
+            var start = range.lowerBound, run = firstRun
+            while run < bounds.count, start < range.upperBound {
+                let stop = min(bounds[run], range.upperBound)
                 if stop > start { pieces.append(Piece(text: string[start..<stop], run: run)) }
                 start = stop
+                run += 1
             }
             return pieces
         }
@@ -209,12 +214,17 @@ public struct Text: View, Primitive, Equatable {
             var remaining = columns
             for piece in fromEnd ? pieces.reversed() : pieces {
                 var count = 0, isWhole = true
-                let characters = fromEnd ? Array(piece.text.reversed()) : Array(piece.text)
-                for character in characters {
+                func fit(_ character: Character) -> Bool {
                     let characterWidth = ColumnWidth.of(character)
-                    guard characterWidth <= remaining else { isWhole = false; break }
+                    guard characterWidth <= remaining else { isWhole = false; return false }
                     remaining -= characterWidth
                     count += 1
+                    return true
+                }
+                if fromEnd {
+                    for character in piece.text.reversed() where !fit(character) { break }
+                } else {
+                    for character in piece.text where !fit(character) { break }
                 }
                 let kept = fromEnd ? piece.text.suffix(count) : piece.text.prefix(count)
                 if !kept.isEmpty { taken.append(Piece(text: kept, run: piece.run)) }
@@ -250,19 +260,21 @@ final class TextLayout {
     /// The value of its node the lines are for.
     let version: Int
     var lines: [Key: [Text.Line]] = [:]
-    /// The text as one line, when it has no line breaks.
-    let line: Text.Line?
+    /// The text as one line, when it has no line breaks, or nothing.
+    let line: [Text.Line]
 
     init(version: Int, runs: [Text.Run]) {
         self.version = version
-        if runs.contains(where: { $0.string.contains(where: \.isNewline) }) {
-            line = nil
-        } else {
-            let pieces = runs.enumerated().compactMap { index, run in
-                run.string.isEmpty ? nil : Text.Piece(text: run.string[...], run: index)
+        var pieces: [Text.Piece] = [], width = 0
+        for (index, run) in runs.enumerated() where !run.string.isEmpty {
+            guard !run.string.contains(where: \.isNewline) else {
+                line = []
+                return
             }
-            line = pieces.isEmpty ? nil : Text.Line(pieces: pieces, width: runs.reduce(0) { $0 + ColumnWidth.of($1.string) })
+            pieces.append(Text.Piece(text: run.string[...], run: index))
+            width += ColumnWidth.of(run.string)
         }
+        line = pieces.isEmpty ? [] : [Text.Line(pieces: pieces, width: width)]
     }
 }
 

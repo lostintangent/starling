@@ -146,45 +146,63 @@ enum Stack {
         if let available = proposal[axis] {
             var remaining = max(0, available - spacingTotal)
             var offer = proposal
-            // When every child fits at the most it could be offered, none competes for space, and each takes that.
+            // When every view fits at the most it could be offered, with room left for the spacers' least, none
+            // competes for space: each takes that, and the spacers share what's left.
             offer[axis] = remaining
-            var along = 0, thickness = 0
+            var along = 0, spacersLeast = 0, spacers: [Int] = []
             for index in children.indices {
-                sizes[index] = tree.size(of: children[index], for: offer)
-                along += sizes[index][axis]
-                thickness = max(thickness, sizes[index][across])
-            }
-            if along <= remaining { return (Size(axis, along: along + spacingTotal, across: thickness), sizes) }
-            var smallest = [Int](repeating: 0, count: children.count)
-            var flexibility = [Int](repeating: 0, count: children.count)
-            for (index, child) in children.enumerated() {
-                offer[axis] = 0
-                smallest[index] = tree.size(of: child, for: offer)[axis]
-                offer[axis] = remaining
-                flexibility[index] = tree.size(of: child, for: offer)[axis] - smallest[index]
-            }
-            // Spacers take only what the other views leave, so they're offered space last.
-            let priorities = children.map { $0.view is Spacer ? -Double.infinity : $0.layoutPriority }
-            let order = children.indices.sorted {
-                priorities[$0] != priorities[$1] ? priorities[$0] > priorities[$1] : flexibility[$0] < flexibility[$1]
-            }
-            // A child of higher priority leaves the others at least their smallest sizes, so each priority reserves
-            // the smallest sizes of every child below it.
-            var reserved: [Double: Int] = [:], peers: [Double: Int] = [:]
-            var below = 0
-            for priority in Set(priorities).sorted() {
-                reserved[priority] = below
-                for index in children.indices where priorities[index] == priority {
-                    below += smallest[index]
-                    peers[priority, default: 0] += 1
+                if let spacer = children[index].view as? Spacer {
+                    spacers.append(index)
+                    spacersLeast += spacer.minLength
+                } else {
+                    sizes[index] = tree.size(of: children[index], for: offer)
+                    along += sizes[index][axis]
                 }
             }
-            for index in order {
-                let priority = priorities[index]
-                offer[axis] = max(0, (remaining - reserved[priority]!) / max(1, peers[priority]!))
-                sizes[index] = tree.size(of: children[index], for: offer)
-                remaining -= sizes[index][axis]
-                peers[priority]! -= 1
+            if along + spacersLeast <= remaining {
+                var left = remaining - along, peers = spacers.count
+                // The spacer that needs the most is offered its share first, as below.
+                if peers > 1 {
+                    spacers.sort { (children[$0].view as! Spacer).minLength > (children[$1].view as! Spacer).minLength }
+                }
+                for index in spacers {
+                    offer[axis] = left / peers
+                    sizes[index] = tree.size(of: children[index], for: offer)
+                    left -= sizes[index][axis]
+                    peers -= 1
+                }
+            } else {
+                for index in spacers { sizes[index] = tree.size(of: children[index], for: offer) }
+                var smallest = [Int](repeating: 0, count: children.count)
+                var flexibility = [Int](repeating: 0, count: children.count)
+                offer[axis] = 0
+                for index in children.indices {
+                    smallest[index] = tree.size(of: children[index], for: offer)[axis]
+                    flexibility[index] = sizes[index][axis] - smallest[index]
+                }
+                // Spacers take only what the other views leave, so they're offered space last.
+                let priorities = children.map { $0.view is Spacer ? -Double.infinity : $0.layoutPriority }
+                let order = children.indices.sorted {
+                    priorities[$0] != priorities[$1] ? priorities[$0] > priorities[$1] : flexibility[$0] < flexibility[$1]
+                }
+                // A child of higher priority leaves the others at least their smallest sizes, so each priority
+                // reserves the smallest sizes of every child below it.
+                var below = smallest.reduce(0, +), first = 0
+                while first < order.count {
+                    var end = first
+                    while end < order.count, priorities[order[end]] == priorities[order[first]] {
+                        below -= smallest[order[end]]
+                        end += 1
+                    }
+                    var peers = end - first
+                    for index in order[first..<end] {
+                        offer[axis] = max(0, (remaining - below) / peers)
+                        sizes[index] = tree.size(of: children[index], for: offer)
+                        remaining -= sizes[index][axis]
+                        peers -= 1
+                    }
+                    first = end
+                }
             }
         } else {
             for (index, child) in children.enumerated() { sizes[index] = tree.size(of: child, for: proposal) }
