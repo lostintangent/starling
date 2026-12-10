@@ -25,11 +25,13 @@ Build and test with Xcode 27's full toolchain, since Command Line Tools lack Swi
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-swift build
-swift test
-swift run -c release StarlingBench --quick   # a quarter of the samples, for a look while editing
-swift run -c release StarlingBench           # the full run, for the numbers to publish
+swift test                                   # or scripts/test.sh, which CI runs
+scripts/test.sh --skip-build --filter List   # runs what's built again, in half a second
+swift run -c release StarlingBench --quick   # 30 samples of each, for a look while editing
+swift run -c release StarlingBench           # 200 samples, for the numbers to publish
 ```
+
+`scripts/test.sh` builds StarlingTests alone and runs them through Swift Testing's helper directly, without `swift test`'s second and a half of starting up. CI restores each job's build folder from the last run and gives every file the time of the commit that last changed it, so a push compiles only what it changed.
 
 Tests wait on signals and the test clock, never on elapsed time, and run in parallel, so a slow case that can stand alone is a test or an argument of its own. A test earns its place by catching what none of the others would, and its name says what. A property test checks that every diff the renderer writes, applied to the test terminal, equals a full redraw.
 

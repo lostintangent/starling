@@ -21,8 +21,9 @@ concurrency:
 permissions:
   contents: read
 
-# The tests and the benchmarks run side by side, each on a runner of its own. Starling has no dependencies to cache,
-# and a cached build would compile again anyway, since a checkout gives every file a new time.
+# The tests and the benchmarks run side by side, each on a runner of its own, each from the build folder the last run
+# left. Every file takes the time of the commit that last changed it, and the compiler compares contents too, so a
+# push compiles only what it changed.
 jobs:
   test:
     name: Build and test
@@ -30,16 +31,33 @@ jobs:
     timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      SWIFT_BUILD_FLAGS: -Xswiftc -enable-incremental-file-hashing
       # One cooperative thread, so a task that blocks it hangs the tests rather than passing by luck.
       LIBDISPATCH_COOPERATIVE_POOL_STRICT: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Stamp the sources and name the toolchain
+        id: toolchain
+        run: |
+          scripts/stamp-sources.py
+          echo "xcode=$(plutil -extract ProductBuildVersion raw "$DEVELOPER_DIR/../version.plist")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build
+          key: test-${{ steps.toolchain.outputs.xcode }}-${{ github.sha }}
+          restore-keys: test-${{ steps.toolchain.outputs.xcode }}-
       - name: Build
-        run: swift build --build-tests
+        run: swift build --target StarlingTests --quiet $SWIFT_BUILD_FLAGS
       - name: Test
-        run: swift test --skip-build
+        run: scripts/test.sh --skip-build
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        with:
+          path: .build
+          key: test-${{ steps.toolchain.outputs.xcode }}-${{ github.sha }}
 
   bench:
     name: Play StarlingBench
@@ -47,12 +65,29 @@ jobs:
     timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      SWIFT_BUILD_FLAGS: -Xswiftc -enable-incremental-file-hashing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Stamp the sources and name the toolchain
+        id: toolchain
+        run: |
+          scripts/stamp-sources.py
+          echo "xcode=$(plutil -extract ProductBuildVersion raw "$DEVELOPER_DIR/../version.plist")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build
+          key: bench-${{ steps.toolchain.outputs.xcode }}-${{ github.sha }}
+          restore-keys: bench-${{ steps.toolchain.outputs.xcode }}-
       - name: Build
-        run: swift build -c release --product StarlingBench
+        run: swift build -c release --product StarlingBench --quiet $SWIFT_BUILD_FLAGS
       # A hosted Mac judges no bars, so this only checks that the benchmarks run, at full length.
       - name: Play StarlingBench
         run: swift run -c release --skip-build StarlingBench
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        with:
+          path: .build
+          key: bench-${{ steps.toolchain.outputs.xcode }}-${{ github.sha }}
