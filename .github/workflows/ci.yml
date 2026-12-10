@@ -44,7 +44,8 @@ jobs:
           mkdir -p "$warm/Sources/Warm"
           echo 'public let warm = 1' > "$warm/Sources/Warm/Warm.swift"
           printf '// swift-tools-version: 6.4\nimport PackageDescription\nlet package = Package(name: "Warm", targets: [.target(name: "Warm")])\n' > "$warm/Package.swift"
-          (cd "$warm" && swift build > /dev/null 2>&1 || true) &
+          # Its output goes nowhere, so the step doesn't wait for it.
+          (cd "$warm" && swift build || true) > /dev/null 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -89,7 +90,8 @@ jobs:
           mkdir -p "$warm/Sources/Warm"
           echo 'public let warm = 1' > "$warm/Sources/Warm/Warm.swift"
           printf '// swift-tools-version: 6.4\nimport PackageDescription\nlet package = Package(name: "Warm", targets: [.target(name: "Warm")])\n' > "$warm/Package.swift"
-          (cd "$warm" && swift build -c release > /dev/null 2>&1 || true) &
+          # Its output goes nowhere, so the step doesn't wait for it.
+          (cd "$warm" && swift build -c release || true) > /dev/null 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
