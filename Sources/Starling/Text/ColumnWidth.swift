@@ -27,11 +27,22 @@ public enum ColumnWidth {
 
     /// The columns a string takes, the sum of its characters'.
     public static func of(_ text: some StringProtocol) -> Int {
-        // Printable ASCII is one column a byte, so measure it without forming characters.
-        if text.utf8.allSatisfy({ $0 &- 0x20 < 0x5f }) { return text.utf8.count }
-        var columns = 0
-        for character in text { columns += of(character) }
-        return columns
+        let utf8 = text.utf8
+        return utf8.withContiguousStorageIfAvailable { bytes in
+            // Printable ASCII is one column a byte, so it's measured without forming characters.
+            var columns = 0, offset = 0
+            while offset < bytes.count {
+                if bytes.isLoneASCII(at: offset) {
+                    columns += 1
+                    offset += 1
+                    continue
+                }
+                let index = utf8.index(utf8.startIndex, offsetBy: offset), next = text.index(after: index)
+                columns += of(text[index])
+                offset += utf8.distance(from: index, to: next)
+            }
+            return columns
+        } ?? text.reduce(0) { $0 + of($1) }
     }
 
     private static func width(of first: Unicode.Scalar, then second: Unicode.Scalar,
@@ -111,5 +122,13 @@ public enum ColumnWidth {
         let page = Int(pageIndices[code >> 8])
         let word = widthWords[page * 8 + (code & 255) / 32]
         return Int((word >> ((code & 31) * 2)) & 3)
+    }
+}
+
+extension UnsafeBufferPointer<UInt8> {
+    /// Whether the UTF-8 byte at `offset` is printable ASCII that's a character of its own, one column wide. One
+    /// followed by a non-ASCII byte may begin a longer character, as `e` and a combining accent do.
+    func isLoneASCII(at offset: Int) -> Bool {
+        self[offset] &- 0x20 < 0x5f && (offset + 1 == count || self[offset + 1] < 0x80)
     }
 }

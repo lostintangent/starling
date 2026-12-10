@@ -23,6 +23,9 @@ import Testing
         #expect(ColumnWidth.of("") == 0)
         #expect(ColumnWidth.of("日本語 ok") == 9)
         #expect(ColumnWidth.of("ship it 🚀") == 10)
+        // ASCII that a later scalar joins is measured with it, wherever it is in the text.
+        #expect(ColumnWidth.of("cafe\u{301} → 1\u{fe0f}\u{20e3} ok") == 12)
+        #expect(ColumnWidth.of("a\r\nb") == 2)
     }
 
     @Test func scalarTableMatchesThrushs() {

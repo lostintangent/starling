@@ -4,43 +4,57 @@ extension StringProtocol {
     /// always ends a line.
     public func wrapped(toWidth width: Int) -> [SubSequence] {
         guard width > 0 else { return [self[...]] }
-        var lines: [SubSequence] = []
-        var lineStart = startIndex
+        let lines = utf8.withContiguousStorageIfAvailable { lines(toWidth: width, utf8: $0) }
+            ?? Array(utf8).withUnsafeBufferPointer { lines(toWidth: width, utf8: $0) }
+        return lines.map { self[utf8.index(startIndex, offsetBy: $0.lowerBound)..<utf8.index(startIndex, offsetBy: $0.upperBound)] }
+    }
+
+    /// The lines at `width` as ranges of the text's UTF-8, `bytes`. Printable ASCII is read from the bytes without
+    /// forming characters.
+    private func lines(toWidth width: Int, utf8 bytes: UnsafeBufferPointer<UInt8>) -> [Range<Int>] {
+        var lines: [Range<Int>] = []
+        var lineStart = 0
         var column = 0
         // The last run of spaces on this line: where a line broken there ends and the next begins, and the column
         // where the next begins.
-        var spacesStart: Index?
-        var afterSpaces = startIndex
+        var spacesStart: Int?
+        var afterSpaces = 0
         var columnAfterSpaces = 0
-        var index = startIndex
-        while index < endIndex {
-            let character = self[index]
-            let next = self.index(after: index)
-            if character.isNewline {
-                lines.append(self[lineStart..<(spacesStart.flatMap { afterSpaces == index ? $0 : nil } ?? index)])
+        var offset = 0
+        while offset < bytes.count {
+            let next: Int, characterWidth: Int, isNewline: Bool, isSpace: Bool
+            if bytes.isLoneASCII(at: offset) {
+                (next, characterWidth, isNewline, isSpace) = (offset + 1, 1, false, bytes[offset] == 0x20)
+            } else {
+                let index = utf8.index(startIndex, offsetBy: offset), after = self.index(after: index)
+                let character = self[index]
+                next = offset + utf8.distance(from: index, to: after)
+                (characterWidth, isNewline, isSpace) = (ColumnWidth.of(character), character.isNewline, character == " ")
+            }
+            if isNewline {
+                lines.append(lineStart..<(spacesStart.flatMap { afterSpaces == offset ? $0 : nil } ?? offset))
                 lineStart = next
                 column = 0
                 spacesStart = nil
-                index = next
+                offset = next
                 continue
             }
-            let characterWidth = ColumnWidth.of(character)
-            if character == " " {
-                if spacesStart == nil || afterSpaces != index { spacesStart = index }
+            if isSpace {
+                if spacesStart == nil || afterSpaces != offset { spacesStart = offset }
                 column += characterWidth
                 afterSpaces = next
                 columnAfterSpaces = column
-                index = next
+                offset = next
                 continue
             }
             if column + characterWidth > width, column > 0 {
                 if let end = spacesStart, end > lineStart {
-                    lines.append(self[lineStart..<end])
+                    lines.append(lineStart..<end)
                     lineStart = afterSpaces
                     column -= columnAfterSpaces
                 } else {
-                    lines.append(self[lineStart..<index])
-                    lineStart = index
+                    lines.append(lineStart..<offset)
+                    lineStart = offset
                     column = 0
                 }
                 spacesStart = nil
@@ -48,9 +62,9 @@ extension StringProtocol {
                 continue
             }
             column += characterWidth
-            index = next
+            offset = next
         }
-        lines.append(self[lineStart..<endIndex])
+        lines.append(lineStart..<bytes.count)
         return lines
     }
 }

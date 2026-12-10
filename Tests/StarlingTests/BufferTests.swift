@@ -34,6 +34,13 @@ import Starling
         #expect(buffer.text(ofRow: 0) == "a[31mé")
     }
 
+    @Test func asciiAfterOtherCharactersStillJoinsWhatFollowsIt() {
+        let buffer = Buffer(size: Size(columns: 12, rows: 1))
+        #expect(buffer.draw("ok 中 cafe\u{301}!", at: .zero) == 11)
+        #expect(buffer.text(ofRow: 0) == "ok 中 cafe\u{301}! ")
+        #expect(buffer.character(at: Point(column: 9, row: 0)) == "e\u{301}")
+    }
+
     @Test func fillsKeepStyleAndClipToTheBuffer() {
         let buffer = Buffer(size: Size(columns: 4, rows: 2))
         let wash = Style(background: .rgb(40, 40, 40))

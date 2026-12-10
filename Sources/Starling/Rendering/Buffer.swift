@@ -99,48 +99,52 @@ package final class Buffer {
         let row = point.row * size.columns
         var column = point.column
         let utf8 = text.utf8
-        // Printable ASCII is one cell a byte. A byte followed by a non-ASCII one may begin a longer character, so
-        // the text from there is read a character at a time.
-        let asciiLength = utf8.withContiguousStorageIfAvailable { bytes in
-            var length = 0
-            while length < bytes.count, bytes[length] &- 0x20 < 0x5f,
-                  length + 1 == bytes.count || bytes[length + 1] < 0x80 {
-                length += 1
-            }
-            return length
-        } ?? 0
-        if asciiLength > 0 {
-            let first = max(column, clip.minColumn), last = min(column + asciiLength, clip.maxColumn)
-            if first < last {
-                prepare(row: point.row, from: first, to: last)
-                utf8.withContiguousStorageIfAvailable { bytes in
-                    for target in first..<last {
-                        cells[row + target] = Cell(glyph: Glyph(scalar: UInt32(bytes[target - column]), isWide: false),
-                                                   style: style)
+        let drewBytes = utf8.withContiguousStorageIfAvailable { bytes in
+            var offset = 0
+            while offset < bytes.count {
+                // Printable ASCII is one cell a byte, so a run of it is written without forming characters.
+                var end = offset
+                while end < bytes.count, bytes.isLoneASCII(at: end) { end += 1 }
+                if end > offset {
+                    let first = max(column, clip.minColumn), last = min(column + end - offset, clip.maxColumn)
+                    if first < last {
+                        prepare(row: point.row, from: first, to: last)
+                        for target in first..<last {
+                            let byte = bytes[offset + target - column]
+                            cells[row + target] = Cell(glyph: Glyph(scalar: UInt32(byte), isWide: false), style: style)
+                        }
                     }
+                    column += end - offset
+                    offset = end
+                    continue
                 }
+                let index = utf8.index(utf8.startIndex, offsetBy: offset), next = text.index(after: index)
+                column += draw(text[index], at: Point(column: column, row: point.row), style: style, clip: clip)
+                offset += utf8.distance(from: index, to: next)
             }
-            column += asciiLength
-            if asciiLength == utf8.count { return column }
-        }
-        let rest = text[text.utf8.index(text.startIndex, offsetBy: asciiLength)...]
-        for character in rest {
-            let width = ColumnWidth.of(character)
-            guard width > 0 else { continue }
-            defer { column += width }
-            if column >= clip.maxColumn { continue }
-            if column < clip.minColumn {
-                // The right half of a wide character that starts left of the clip shows as a blank.
-                if column + width > clip.minColumn { put(.space, width: 1, style: style, at: clip.minColumn, row: point.row) }
-                continue
+            return true
+        } ?? false
+        if !drewBytes {
+            for character in text {
+                column += draw(character, at: Point(column: column, row: point.row), style: style, clip: clip)
             }
-            if column + width > clip.maxColumn {
-                put(.space, width: 1, style: style, at: column, row: point.row)
-                continue
-            }
-            put(glyph(for: character, isWide: width == 2), width: width, style: style, at: column, row: point.row)
         }
         return column
+    }
+
+    /// Draws one character at `point` within `clip`, and returns its width.
+    private func draw(_ character: Character, at point: Point, style: UInt32, clip: Rect) -> Int {
+        let width = ColumnWidth.of(character), column = point.column
+        guard width > 0, column < clip.maxColumn else { return width }
+        if column < clip.minColumn {
+            // The right half of a wide character that starts left of the clip shows as a blank.
+            if column + width > clip.minColumn { put(.space, width: 1, style: style, at: clip.minColumn, row: point.row) }
+        } else if column + width > clip.maxColumn {
+            put(.space, width: 1, style: style, at: column, row: point.row)
+        } else {
+            put(glyph(for: character, isWide: width == 2), width: width, style: style, at: column, row: point.row)
+        }
+        return width
     }
 
     /// The character in a cell, which is nil for the right half of a wide one.
