@@ -139,7 +139,8 @@ public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
         state.isLaidOut = true
         if moved != 0 { state.scroll.retarget(by: moved, at: tree.time, jumps: jumps) }
         let lag = state.scroll.displacement(at: tree.time)
-        if lag != 0 { tree.requestFrame(for: node) }
+        // The spring moves the rows it built, which it needn't build again.
+        if lag != 0 { tree.requestPlacing(for: node) }
         let shown = top + lag
         for (row, child) in rows.enumerated() {
             tree.place(child, in: Rect(column: bounds.minColumn, row: bounds.minRow + starts[row] - shown,

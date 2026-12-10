@@ -136,8 +136,9 @@ package final class ViewTree {
     package var wallClockAtZero = 0.0
     /// The nodes whose schedules invalidate them as time passes.
     var timelines: Set<Int> = []
-    /// The nodes that move, and want the next frame.
+    /// The nodes that move, and want the next frame: evaluated again, or only placed again.
     private var animating: Set<Int> = []
+    private var placing: Set<Int> = []
     /// Whether the next layout places every node, as after a resize, when what a panel floats beside has room to change
     /// though the panel's anchor doesn't move.
     private var placesEverything = false
@@ -154,6 +155,12 @@ package final class ViewTree {
         animating.insert(node.id)
     }
 
+    /// Places `node` again on the next frame without evaluating it, for one whose children move while nothing they
+    /// show changes, as a list's rows do while it springs to where it's scrolled.
+    func requestPlacing(for node: Node) {
+        placing.insert(node.id)
+    }
+
     /// Moves the tree's time on, invalidating each node whose schedule has come due.
     package func advance(to time: Duration) {
         self.time = time
@@ -163,12 +170,16 @@ package final class ViewTree {
         for id in animating {
             if let node = nodes[id] { invalidate(node) }
         }
+        for id in placing where !animating.contains(id) {
+            if let node = nodes[id] { contentChanged(node) }
+        }
         animating.removeAll()
+        placing.removeAll()
     }
 
     /// When the tree next needs a frame for time alone, or nil when nothing it shows moves or waits on the clock.
     package var nextDeadline: Duration? {
-        var next = animating.isEmpty ? nil : time + Self.frameInterval
+        var next = animating.isEmpty && placing.isEmpty ? nil : time + Self.frameInterval
         for id in timelines {
             if let node = nodes[id], let deadline = deadline(of: node) { next = min(next ?? deadline, deadline) }
         }

@@ -148,17 +148,24 @@ private final class Picking {
     @Test func scrollingSpringsToItsPlaceInWholeRows() {
         let position = ScrollPosition()
         let rows = rows
+        var built = 0
         let host = TestHost(size: Size(columns: 12, rows: 3)) {
-            List(rows, id: \.self) { Text($0) }.scrollPosition(position)
+            List(rows, id: \.self) { row in
+                let _ = built += 1
+                Text(row)
+            }
+            .scrollPosition(position)
         }
         _ = host.screen
         position.scroll(by: 3)
         // Where the list is scrolled moves at once, and what shows follows it.
         #expect(host.screen != "row 4\nrow 5\nrow 6")
         #expect(position.id == AnyHashable("row 4"))
+        // The spring moves the rows the scroll built, without building them again.
+        built = 0
         host.advance(by: .milliseconds(300))
         #expect(host.screen == "row 4\nrow 5\nrow 6")
-        #expect(host.nextDeadline == nil)
+        #expect(host.nextDeadline == nil && built == 0)
     }
 
     @Test func aRowCanChooseBetweenViews() {
