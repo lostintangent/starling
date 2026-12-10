@@ -141,4 +141,37 @@ private final class Panel {
         #expect(Set(asked) == [0.45])
         #expect(host.nextDeadline == nil)
     }
+
+    /// A panel over a dimmed screen, as a viewer or a form, sends a picture under it once dimmed as it opens and
+    /// nothing as it closes, since the terminal still has the picture as it was.
+    @Test func aPictureUnderAPanelIsSentOnceDimmedAndNotAgainAsItCloses() {
+        let panel = Panel()
+        let picture = TerminalImage(png: [UInt8](repeating: 1, count: 100), size: Size(columns: 2, rows: 1))
+        var variants: [Double: TerminalImage] = [:]
+        let host = TestHost(size: Size(columns: 12, rows: 3), capabilities: Capabilities(kittyGraphics: true)) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("transcript")
+                Image(picture, faded: { opacity in
+                    if let variant = variants[opacity] { return variant }
+                    let variant = TerminalImage(png: [UInt8](repeating: 2, count: 100), size: Size(columns: 2, rows: 1))
+                    variants[opacity] = variant
+                    return variant
+                })
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .dimmed(panel.isOpen)
+            .overlay { if panel.isOpen { Text("panel") } }
+        }
+        #expect(host.terminal.imagesSent == [picture.id])
+        panel.isOpen = true
+        host.update()
+        for _ in 0..<12 { host.advance(by: .milliseconds(16)) }
+        let dimmed = try! #require(variants[0.45])
+        #expect(host.terminal.imagesSent == [picture.id, dimmed.id])
+        panel.isOpen = false
+        host.update()
+        for _ in 0..<12 { host.advance(by: .milliseconds(16)) }
+        #expect(host.terminal.imagesSent == [picture.id, dimmed.id])
+        #expect(host.nextDeadline == nil)
+    }
 }

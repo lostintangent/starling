@@ -35,6 +35,10 @@ public struct TestTerminal {
     public private(set) var pointerShape: String?
     /// The desktop notifications it posted, from OSC 9, 99 or 777, as its title and body.
     public private(set) var notifications: [(title: String, body: String)] = []
+    /// The id of each kitty image it was sent, in order, once for each time it was sent, and of each it was told to
+    /// delete.
+    public private(set) var imagesSent: [UInt32] = []
+    public private(set) var imagesDeleted: [UInt32] = []
     /// An OSC 99 notification still being written, by its identifier.
     private var pendingNotifications: [String: (title: String, body: String)] = [:]
 
@@ -546,6 +550,14 @@ public struct TestTerminal {
     }
 
     private mutating func dispatchString() {
+        // A kitty image's first chunk says to transmit it and names it, and the chunks after it say neither.
+        if sequence.starts(with: "_G".utf8) {
+            let keys = sequence.dropFirst(2).prefix { $0 != UInt8(ascii: ";") }.split(separator: UInt8(ascii: ","))
+            let id = keys.first { $0.starts(with: "i=".utf8) }.flatMap { UInt32(String(decoding: $0.dropFirst(2), as: UTF8.self)) }
+            if let id, keys.contains(where: { $0.elementsEqual("a=T".utf8) }) { imagesSent.append(id) }
+            if let id, keys.contains(where: { $0.elementsEqual("a=d".utf8) }) { imagesDeleted.append(id) }
+            return
+        }
         if sequence.starts(with: "]2;".utf8) {
             let text = String(decoding: sequence.dropFirst(3), as: UTF8.self)
             title = text.isEmpty ? nil : text
