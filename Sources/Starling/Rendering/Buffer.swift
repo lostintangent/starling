@@ -141,7 +141,15 @@ package final class Buffer {
                 write(reader.readPrintableASCII(), from: start)
             }
             return column
-        } ?? draw(String(text), at: point, style: styles[Int(style)], clip: clip)
+        } ?? drawContiguousCopy(of: text, at: point, style: styles[Int(style)], clip: clip)
+    }
+
+    /// Draws text that isn't stored as UTF-8, such as a string Foundation bridged, from a copy that is, since
+    /// `String(text)` of a bridged string is the same bridged string.
+    private func drawContiguousCopy(of text: some StringProtocol, at point: Point, style: Style, clip: Rect) -> Int {
+        var copy = String(text)
+        copy.makeContiguousUTF8()
+        return drawText(copy, at: point, style: style, clip: clip)
     }
 
     /// Draws one character at `point` within `clip`, and returns its width.

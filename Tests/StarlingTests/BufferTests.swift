@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Starling
 
@@ -7,6 +8,16 @@ import Testing
         #expect(buffer.draw("hi 中", at: Point(column: 1, row: 0)) == 6)
         #expect(buffer.text(ofRow: 0) == " hi 中    ")
         #expect(buffer.character(at: Point(column: 5, row: 0)) == nil)
+    }
+
+    @Test func drawsAStringFoundationBridged() {
+        // Foundation's strings, such as a file's name, come as UTF-16 that Swift reads in place, not as UTF-8.
+        let units = Array("the café 中 folder".utf16)
+        let bridged = NSString(characters: units, length: units.count) as String
+        #expect(!bridged.isContiguousUTF8)
+        let buffer = Buffer(size: Size(columns: 20, rows: 1))
+        #expect(buffer.draw(bridged, at: Point(column: 1, row: 0)) == 19)
+        #expect(buffer.text(ofRow: 0) == " the café 中 folder ")
     }
 
     @Test func clipsTextAndBlanksAWideCharacterThatWouldCrossTheEdge() {
