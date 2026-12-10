@@ -42,5 +42,6 @@ The width table in `Sources/Starling/Text/ColumnWidth+Table.swift` is generated:
 ## Shipping a change
 
 - Work on `main` in small commits, each as soon as it builds and passes, and push it at once.
-- Apps take Starling from `main`, pinned in their own `Package.resolved`. A change that alters a public API says so in its message, so an app's bump knows what to change.
+- Before pushing a change to `Sources`, run `scripts/test.sh` here, then the whole test suite, end-to-end tests included, of each app that builds on Starling (today that's `toy`, in lostintangent/toy-box-cli), in a checkout of it that runs `swift package edit starling --path <this checkout>`. Apps take Starling from `main`, so a red `main` here is the first thing to fix.
+- Apps pin Starling in their own `Package.resolved`. A change that alters a public API says so in its message, so an app's bump knows what to change.
 - Commit messages use the imperative mood and say what changed and why.
