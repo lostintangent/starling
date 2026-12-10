@@ -21,6 +21,13 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # SwiftPM keeps a manifest it has compiled only for the environment it compiled it in, and each run's environment
+  # differs, so SwiftPM runs in this one, which doesn't.
+  STABLE: >-
+    env -i HOME=/Users/runner PATH=/usr/bin:/bin:/usr/sbin:/sbin
+    DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+
 # The tests and the benchmarks run side by side, each on a runner of its own, each from the build folder and the
 # compiled manifest the last run left. Every file takes the time of the commit that last changed it, and the compiler
 # compares contents too, so a debug build compiles only what a push changed. A release build compiles each module
@@ -61,7 +68,7 @@ jobs:
           key: test-${{ steps.toolchain.outputs.xcode }}-${{ github.sha }}
           restore-keys: test-${{ steps.toolchain.outputs.xcode }}-
       - name: Build
-        run: swift build --target StarlingTests --quiet $SWIFT_BUILD_FLAGS
+        run: $STABLE swift build --target StarlingTests --quiet $SWIFT_BUILD_FLAGS
       - name: Test
         run: scripts/test.sh --skip-build
         env:
@@ -111,7 +118,7 @@ jobs:
           key: bench-${{ steps.toolchain.outputs.xcode }}-${{ github.sha }}
           restore-keys: bench-${{ steps.toolchain.outputs.xcode }}-
       - name: Build
-        run: swift build -c release --product StarlingBench --quiet $SWIFT_BUILD_FLAGS
+        run: $STABLE swift build -c release --product StarlingBench --quiet $SWIFT_BUILD_FLAGS
       # A hosted Mac judges no bars, so this only checks that the benchmarks run, at full length.
       - name: Play StarlingBench
         run: .build/release/StarlingBench
