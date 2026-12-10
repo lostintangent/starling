@@ -57,6 +57,8 @@ The views that show something are `Text`, styled runs where a modifier on the wh
 
 **A frame is one write.** The loop wakes for an event, a change or the clock. It first yields to work already queued on the main actor, so a store's change and the model that follows it a hop later share a frame. Then it routes every event that arrived, brings the tree up to date, renders, and writes once.
 
+**Input runs on the performance cores.** The terminal's reader runs at user-interactive QoS, and a wake that brings a person's key, click, paste or resize raises the main thread to it too, as a GUI app's main thread runs, until half a second after the last input. On a busy Mac, macOS then keeps a scroll and the frames that follow it off the efficiency cores. Motion that runs alone, as a shimmer does, runs at the thread's own QoS, so it costs no more energy.
+
 **Frames are paced.** What the terminal reports, a key above all, draws at once, and so does time's motion. Changes the app made draw from a budget: three frames at once after a quiet moment, refilling at 120 a second. A status that arrives on two streams a few milliseconds apart draws without waiting, a steady stream of events waits 8 ms at most, and a burst of thousands costs at most 120 frames a second.
 
 **One clock.** Every motion reads the tree's time, so every spinner turns in step. A view that moves asks for the next frame, or a `TimelineView` names its next deadline, and the loop keeps one timer, for the soonest. With nothing moving, there's no timer and no frame. Motion pauses while the terminal's window isn't focused and under reduced motion, and a paused motion shows where it ends.

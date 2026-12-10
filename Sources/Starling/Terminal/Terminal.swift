@@ -242,7 +242,9 @@ private final class Reader: @unchecked Sendable {
     // Everything but `dimensions` is touched only on `queue`.
     let events: AsyncStream<Event>
     private let continuation: AsyncStream<Event>.Continuation
-    private let queue = DispatchQueue(label: "Starling.Terminal.Reader")
+    /// A person's input wakes it, so it runs at user-interactive QoS, which on a busy Mac keeps it off the
+    /// efficiency cores. What it does per wake is small.
+    private let queue = DispatchQueue(label: "Starling.Terminal.Reader", qos: .userInteractive)
     private let input: Int32
     private let output: TerminalOutput
     /// The terminal's size in cells, and a cell's in pixels where it says, as it last reported them.

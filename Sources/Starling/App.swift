@@ -44,6 +44,32 @@ struct AppRoot<Root: App>: View {
     var body: some View { app.body }
 }
 
+/// The main thread's quality of service, which is user-interactive while a person's input and the frames that follow it
+/// draw, as a GUI app's main thread is, so on a busy Mac they stay on the performance cores. Half a second after the
+/// last input it goes back to what it was, so motion that runs alone, as a shimmer does, takes no more energy.
+struct InputPriority {
+    /// How long the frames after a person's input keep their priority, as a list's spring settles.
+    static let hold = Duration.milliseconds(500)
+    /// Swift's priority for user-interactive QoS, which `TaskPriority` doesn't name.
+    static let userInteractive = TaskPriority(rawValue: UInt8(QOS_CLASS_USER_INTERACTIVE.rawValue))
+    private let resting = qos_class_self()
+    private var lastInput: Duration?
+
+    var isRaised: Bool { lastInput != nil }
+
+    /// Notes a wake of the loop at `now`, which brought a person's input or didn't, and sets the thread's QoS to suit.
+    mutating func wake(at now: Duration, withInput: Bool) {
+        let wasRaised = isRaised
+        if withInput {
+            lastInput = now
+        } else if let lastInput, now - lastInput > Self.hold {
+            self.lastInput = nil
+        }
+        guard isRaised != wasRaised else { return }
+        pthread_set_qos_class_self_np(isRaised ? QOS_CLASS_USER_INTERACTIVE : resting, 0)
+    }
+}
+
 /// When a frame draws. What the terminal reports, a key above all, draws at once, and so does time's motion. Changes
 /// the app made draw at once while the frames for them stay within a budget, a few at a time and 120 a second over
 /// time, as fast as a display shows them, and otherwise when the budget has room again. So a few events together,
@@ -96,6 +122,7 @@ final class FrameLoop {
     private var frameDeadline: Duration?
     /// Whether the app ended keeping its screen, for a program that takes the terminal over at once.
     private(set) var keepsScreen = false
+    private var priority = InputPriority()
 
     init(terminal: Terminal, content: some View, reduceMotion: Bool) {
         self.terminal = terminal
@@ -132,7 +159,8 @@ final class FrameLoop {
         tree.environment.copy = { terminal.copy($0) }
         tree.environment.runInTerminal = { await terminal.run($0) }
         // The loop can go before the reading does, once its run ends, as when the app runs again after an exec fails.
-        let reading = Task { [weak self] in
+        // A person's input reaches the loop at their input's priority.
+        let reading = Task(priority: InputPriority.userInteractive) { [weak self] in
             for await event in terminal.events {
                 guard let self else { return }
                 events.append(event)
@@ -154,6 +182,7 @@ final class FrameLoop {
             tree.advance(to: now)
             let pending = events
             events.removeAll(keepingCapacity: true)
+            priority.wake(at: now, withInput: pending.contains(where: \.isInput))
             for event in pending { handle(event) }
             guard isRunning else { break }
             let frame = pending.isEmpty && tree.hasPendingChanges ? pacing.nextFrame(at: now) : now

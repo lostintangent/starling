@@ -87,6 +87,19 @@ private final class Channel {
         #expect(host.screen == "hi" && !host.terminal.showsProgress)
     }
 
+    @Test func aPersonsInputRaisesTheLoopsPriorityUntilHalfASecondAfterTheLast() {
+        var priority = InputPriority()
+        let resting = qos_class_self()
+        priority.wake(at: .zero, withInput: true)
+        #expect(priority.isRaised && qos_class_self() == QOS_CLASS_USER_INTERACTIVE)
+        // The frames that follow keep it, as a spring settles.
+        priority.wake(at: .milliseconds(400), withInput: false)
+        #expect(priority.isRaised)
+        // Motion that runs alone, once the input stops, goes back to the thread's own.
+        priority.wake(at: .milliseconds(600), withInput: false)
+        #expect(!priority.isRaised && qos_class_self() == resting)
+    }
+
     @Test func copyingOverSSHSendsOSC52() {
         #expect(String(decoding: Clipboard.sequence(for: "hi ✓"), as: UTF8.self) == "\u{1b}]52;c;aGkg4pyT\u{1b}\\")
         var written: [UInt8] = []

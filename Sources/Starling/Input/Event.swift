@@ -22,4 +22,12 @@ enum Event: Hashable, Sendable {
     /// What the terminal can do changed. Inside tmux, it's what tmux says of the terminal it draws for, soon after
     /// launch and whenever a client on another terminal may have taken over.
     case capabilities(Capabilities)
+
+    /// Whether a person did it: typed, pasted, used the mouse or resized the window.
+    var isInput: Bool {
+        switch self {
+        case .key, .mouse, .paste, .resize: true
+        case .focus, .colorScheme, .colors, .resume, .terminate, .capabilities: false
+        }
+    }
 }
