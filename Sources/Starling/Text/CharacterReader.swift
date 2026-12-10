@@ -86,7 +86,7 @@ struct CharacterReader {
         if byte < 0x80 {
             // A control is a character of its own, and so is `\r\n`.
             if byte < 0x20 || byte == 0x7f { return (.ascii(byte), byte == 0x0d && next == 0x0a ? 2 : 1) }
-            return next < 0x80 ? (.ascii(byte), 1) : nil
+            return next < 0x80 || Self.cannotJoin(at: offset + 1, of: bytes) ? (.ascii(byte), 1) : nil
         }
         guard let (scalar, length) = loneScalar(at: offset), Self.cannotJoin(at: offset + length, of: bytes) else {
             return nil
@@ -115,8 +115,9 @@ struct CharacterReader {
         }
     }
 
-    /// Whether the character at `offset` can't join the one before it: the end, ASCII, a CJK ideograph, kana other
-    /// than its combining marks, or box drawing.
+    /// Whether the character at `offset` can't join the one before it, which is ASCII or a lone scalar: the end,
+    /// ASCII, a CJK ideograph, kana other than its combining marks, box drawing, or an emoji from U+1F000 to U+1FFFF
+    /// but for a skin tone, which joins an emoji, and a regional indicator, which pairs with one.
     private static func cannotJoin(at offset: Int, of bytes: UnsafeBufferPointer<UInt8>) -> Bool {
         guard offset < bytes.count else { return true }
         let lead = bytes[offset]
@@ -129,6 +130,10 @@ struct CharacterReader {
             // U+3041 to U+3096 and U+30A0 to U+30FF.
             let value = UInt32(second & 0x3f) << 6 | UInt32(third & 0x3f) | 0x3000
             return value &- 0x3041 < 0x56 || value &- 0x30a0 < 0x60
+        case 0xf0:
+            guard second == 0x9f, offset + 3 < bytes.count else { return false }
+            let fourth = bytes[offset + 3]
+            return !(third == 0x8f && fourth >= 0xbb) && !(third == 0x87 && fourth >= 0xa6)
         default: return false
         }
     }
