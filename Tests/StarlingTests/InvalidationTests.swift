@@ -6,6 +6,27 @@ import StarlingTesting
 
 @MainActor
 @Observable
+private final class Resting {
+    var cursor = "Ada"
+    var rests: [String] = []
+}
+
+/// A cursor that's rested once it has stayed on a row half a second.
+private struct RestingCursor: View {
+    let resting: Resting
+    @Environment(\.clock) private var clock
+
+    var body: some View {
+        Text(resting.rests.last == resting.cursor ? "\(resting.cursor) rested" : resting.cursor)
+            .task(id: resting.cursor) {
+                do { try await clock.sleep(for: .milliseconds(500)) } catch { return }
+                resting.rests.append(resting.cursor)
+            }
+    }
+}
+
+@MainActor
+@Observable
 private final class Roster {
     var names = ["Ada", "Iris", "Moss"]
     var status = "idle"
@@ -191,6 +212,22 @@ private struct Status: View {
         #expect(host?.screen == "waiting")
         host = nil
         #expect(await next.next() == "cancelled")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aTaskForAnIDSleepsOnTheTestsClockAndStartsAgainWhenTheIDChanges() async {
+        let resting = Resting()
+        let host = TestHost(size: Size(columns: 20, rows: 1)) { RestingCursor(resting: resting) }
+        await host.wait(for: .milliseconds(499))
+        #expect(host.screen == "Ada")
+        // The cursor moves before the rest is up, so Ada's task is cancelled and Bo's waits a rest of its own.
+        resting.cursor = "Bo"
+        await host.wait(for: .milliseconds(1))
+        #expect(host.screen == "Bo")
+        await host.wait(for: .milliseconds(498))
+        #expect(host.screen == "Bo")
+        await host.wait(for: .milliseconds(1))
+        #expect(host.screen == "Bo rested")
+        #expect(resting.rests == ["Bo"])
     }
 
     @Test(.timeLimit(.minutes(1))) func aNewIDGivesAViewAFreshNodeAndTheOldOneGoes() async {

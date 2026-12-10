@@ -17,6 +17,8 @@ public final class EnvironmentValues {
     public package(set) var capabilities = Capabilities()
     /// A cell's size in pixels, the width and the height, for images made to fit cells, or nil where it isn't known.
     public package(set) var cellPixels: Size?
+    /// The clock the views share, which a `.task(id:)` waits on, as for the keyboard's cursor to rest.
+    public package(set) var clock = AppClock(start: .now)
     /// Ends the app and gives the terminal back: `quit()`.
     public package(set) var quit: @MainActor () -> Void = {}
     /// Ends the app as `quit` does, but leaves its screen showing its last frame, for a program that takes the

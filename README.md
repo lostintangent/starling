@@ -17,7 +17,7 @@ Under the hood, Starling turns your state into the cells a terminal draws, and t
 
 ## Features
 
-- **SwiftUI, for the terminal:** If you've written SwiftUI, you already know how to write a Starling app. `Text`, `HStack`, `List`, `Form`, `TextEditor`, `.padding`, `.popover`, `@Environment`, `.task` and `.onChange` all work the way you'd expect, and Observation tracks what each view reads, so there's nothing to wire up.
+- **SwiftUI, for the terminal:** If you've written SwiftUI, you already know how to write a Starling app. `Text`, `HStack`, `List`, `Form`, `TextEditor`, `.padding`, `.popover`, `@Environment`, `.task(id:)` and `.onChange` all work the way you'd expect, and Observation tracks what each view reads, so there's nothing to wire up.
 - **Fast by design:** Starling apps feel instant, because work happens only when something changes, and only for what changed: the views whose data changed evaluate again, and the cells that changed get written. A full 200 by 60 frame builds and diffs in under half a millisecond, a scroll writes about a hundred bytes, and an idle app draws no frames at all.
 - **Keyboard and mouse, both first class:** Your app feels at home whether people type or point. Focus moves between views as in SwiftUI, clicks land on the view under the pointer, list rows and anything tappable light up on hover, drags follow the pointer, and the wheel scrolls with a spring.
 - **Real pictures:** Avatars and attachments show up as real images. Starling draws them with kitty's graphics protocol or iTerm2's inline images, and falls back to half blocks everywhere else, so they look right in Mutation, Ghostty, iTerm2, kitty, WezTerm and Terminal.app alike.

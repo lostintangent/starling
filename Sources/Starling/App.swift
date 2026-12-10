@@ -138,6 +138,8 @@ final class FrameLoop {
         renderer = Renderer(capabilities: probe.capabilities)
         output.reserveCapacity(1 << 16)
         start = clock.now
+        // The views' clock reads the time the tree does.
+        environment.clock = AppClock(start: start)
         var now = timespec()
         clock_gettime(CLOCK_REALTIME, &now)
         tree.wallClockAtZero = Double(now.tv_sec) + Double(now.tv_nsec) / 1e9

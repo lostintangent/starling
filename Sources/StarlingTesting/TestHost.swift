@@ -13,6 +13,8 @@ public final class TestHost {
     public private(set) var didQuit = false
     public private(set) var didKeepScreen = false
     private let tree: ViewTree
+    /// The time the views' clock reads, which moves with the test clock.
+    private let clock = ManualTime()
     private var renderer: Renderer
     /// Whether each frame reaches the terminal as the bytes the renderer writes, rather than as the buffer's cells.
     private let rendersBytes: Bool
@@ -51,6 +53,7 @@ public final class TestHost {
         environment.reduceMotion = reduceMotion
         environment.capabilities = capabilities
         environment.cellPixels = cellPixels
+        environment.clock = AppClock(clock)
         environment.foreground = foreground
         environment.background = background
         tree = ViewTree(size: size, environment: environment, content: Root(content: content))
@@ -111,17 +114,45 @@ public final class TestHost {
 
     /// Moves the test clock on, drawing each frame along the way as the frame loop would: changes made before the
     /// clock moves as soon as pacing lets them, a frame interval after the last frame, and each moment the views
-    /// wait on as it comes.
+    /// wait on as it comes. A task sleeping on the environment's clock wakes at its moment, and runs once the test
+    /// awaits, so a test of such a task waits with `wait(for:)` instead.
     public func advance(by duration: Duration) {
         let end = time + duration
         while true {
             let paced = tree.hasPendingChanges ? pacing.nextFrame(at: time) : tree.needsUpdate ? time : nil
-            guard let next = [paced, tree.nextDeadline].compactMap(\.self).min(), next <= end else { break }
+            guard let next = [paced, tree.nextDeadline, clock.nextDeadline].compactMap(\.self).min(), next <= end else {
+                break
+            }
             tree.advance(to: max(time, next))
+            clock.advance(to: time)
             update()
         }
         tree.advance(to: end)
+        clock.advance(to: end)
         if tree.needsUpdate, !tree.hasPendingChanges || pacing.nextFrame(at: time) <= time { update() }
+    }
+
+    /// Lets the work the app's tasks have waiting run, such as what a task the clock woke does next, drawing what
+    /// each round changes, until a round changes nothing, as the frame loop lets queued work run before a frame.
+    public func settle() async {
+        for _ in 0..<8 {
+            await Task.yield()
+            guard tree.hasPendingChanges else { break }
+            update()
+        }
+    }
+
+    /// Waits `duration` on the test clock as a person would, for an app whose tasks sleep on the environment's clock:
+    /// each task starts before the clock moves, and each the clock wakes runs at its moment, before it moves on.
+    public func wait(for duration: Duration) async {
+        let end = time + duration
+        await settle()
+        while let next = clock.nextDeadline, next <= end {
+            advance(by: next - time)
+            await settle()
+        }
+        advance(by: end - time)
+        await settle()
     }
 
     /// When the views next wait on the clock, or nil when nothing moves or waits on time, as at rest.
