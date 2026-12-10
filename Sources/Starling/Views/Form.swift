@@ -12,7 +12,7 @@ public struct Form<Content: View>: View, Primitive, InputHandler {
         self.content = content()
     }
 
-    func children(of node: Node, into children: inout [ChildView]) {
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
         collect(content, at: [], into: &children)
         let titles = labels + children.compactMap { formTitle(of: $0.view) }
         // The node keeps the width of the labels' column.
@@ -87,7 +87,7 @@ public struct LabeledContent<Content: View>: View, Primitive, FormRow {
         self.content = content()
     }
 
-    func children(of node: Node, into children: inout [ChildView]) {
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
         let inherited = node.inherited
         // A row without a label is a note under the controls, which never has the keyboard.
         let isOn = inherited.hasFocus && !title.isEmpty

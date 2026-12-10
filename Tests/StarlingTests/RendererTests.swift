@@ -222,7 +222,7 @@ private struct SeededRandom: RandomNumberGenerator {
             if Int.random(in: 0..<4, using: &self) == 0 { buffer.clear() }
         case 2:
             buffer.cursor = Bool.random(using: &self) ? nil : Cursor(position: Point(column: max(0, point.column), row: point.row),
-                                                                     shape: [.bar, .block, .underline].randomElement(using: &self)!)
+                                                                     blinks: Bool.random(using: &self))
         default:
             let text = (0..<Int.random(in: 1...6, using: &self)).map { _ in Self.pieces.randomElement(using: &self)! }.joined()
             buffer.draw(text, at: point, style: style())

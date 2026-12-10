@@ -6,11 +6,14 @@ import Starling
 /// margins, SGR, OSC 8 links and the modes, and what tmux writes besides, its character sets among them. It places
 /// each character in the cells its column width says, as a terminal with grapheme clustering does.
 public struct TestTerminal {
+    /// The cursor's shapes DECSCUSR sets, which a terminal draws whichever an app asks for.
+    package enum CursorShape { case block, underline, bar }
+
     public private(set) var size: Size
     /// Where the cursor is, and whether it shows.
     public private(set) var cursorPosition = Point.zero
     public private(set) var isCursorVisible = true
-    package private(set) var cursorShape: Cursor.Shape?
+    package private(set) var cursorShape: CursorShape?
     public private(set) var cursorBlinks = false
     /// Whether writing past the last column wraps to the next row, which Starling turns off.
     public private(set) var autowrap = true
@@ -457,26 +460,26 @@ public struct TestTerminal {
     }
 
     private mutating func dispatchString() {
-        if sequence.starts(with: Array("]2;".utf8)) {
+        if sequence.starts(with: "]2;".utf8) {
             let text = String(decoding: sequence.dropFirst(3), as: UTF8.self)
             title = text.isEmpty ? nil : text
             return
         }
-        if sequence.starts(with: Array("]9;4;".utf8)) {
+        if sequence.starts(with: "]9;4;".utf8) {
             showsProgress = sequence.dropFirst(5).first.map { $0 != UInt8(ascii: "0") } ?? false
             return
         }
-        if sequence.starts(with: Array("]9;".utf8)) {
+        if sequence.starts(with: "]9;".utf8) {
             notifications.append(("", String(decoding: sequence.dropFirst(3), as: UTF8.self)))
             return
         }
-        if sequence.starts(with: Array("]777;notify;".utf8)) {
+        if sequence.starts(with: "]777;notify;".utf8) {
             let fields = String(decoding: sequence.dropFirst(12), as: UTF8.self).split(separator: ";", maxSplits: 1,
                                                                                          omittingEmptySubsequences: false)
             notifications.append((String(fields[0]), fields.count > 1 ? String(fields[1]) : ""))
             return
         }
-        if sequence.starts(with: Array("]99;".utf8)) {
+        if sequence.starts(with: "]99;".utf8) {
             // "]99;i=1:d=0:e=1;title" then "]99;i=1:p=body:e=1;body", base64 where e=1.
             let text = String(decoding: sequence.dropFirst(4), as: UTF8.self)
             guard let separator = text.firstIndex(of: ";") else { return }
@@ -499,7 +502,7 @@ public struct TestTerminal {
             return
         }
         // OSC 8: "]8;parameters;URL", where an empty URL ends the link.
-        guard sequence.starts(with: Array("]8;".utf8)) else { return }
+        guard sequence.starts(with: "]8;".utf8) else { return }
         let body = sequence.dropFirst(3)
         guard let separator = body.firstIndex(of: UInt8(ascii: ";")) else { return }
         let target = String(decoding: body[(separator + 1)...], as: UTF8.self)

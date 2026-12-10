@@ -127,7 +127,7 @@ protocol Primitive: View where Body == Never {
     /// Adds the views inside this one, which become the node's children.
     func children(into children: inout [ChildView])
     /// Adds the views inside this one, for a primitive whose children depend on its node, such as a list's rows.
-    func children(of node: Node, into children: inout [ChildView])
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView])
     /// Changes what this node's children inherit.
     func inherit(_ inherited: inout Inherited)
     /// Changes what this node's children inherit, for a primitive that keeps what it passes down on its node.
@@ -157,7 +157,7 @@ protocol Primitive: View where Body == Never {
 extension Primitive {
     public var body: Never { fatalError("A primitive view has no body.") }
     func children(into children: inout [ChildView]) {}
-    func children(of node: Node, into children: inout [ChildView]) { self.children(into: &children) }
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) { self.children(into: &children) }
     func inherit(_ inherited: inout Inherited) {}
     func inherit(_ inherited: inout Inherited, from node: Node) { inherit(&inherited) }
 
@@ -202,14 +202,10 @@ extension Stateless {
 extension Node {
     /// The size of a node's content: its one child's, or its children's stacked down the page.
     func contentSize(for proposal: ProposedViewSize, in tree: ViewTree) -> Size {
-        if children.count == 1 { return tree.size(of: children[0], for: proposal) }
-        return Stack.sizes(of: children, axis: .vertical, spacing: 0, for: proposal, in: tree).size
+        Stack.size(ofContent: children, for: proposal, in: tree)
     }
 
-    func placeContent(in bounds: Rect, tree: ViewTree) {
-        if children.count == 1 { return tree.place(children[0], in: bounds) }
-        Stack.place(children, axis: .vertical, spacing: 0, alignment: .topLeading, in: bounds, tree: tree)
-    }
+    func placeContent(in bounds: Rect, tree: ViewTree) { Stack.place(content: children, in: bounds, tree: tree) }
 }
 
 /// Gathers the views a view holds, flattening tuples, conditions, optionals and `ForEach` into a list.

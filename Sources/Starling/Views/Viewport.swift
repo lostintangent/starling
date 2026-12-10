@@ -1,5 +1,5 @@
-/// Rows the app places itself, for a model that already knows where everything goes, such as TranscriptKit's
-/// transcript. The app gives the rows that show, each with the content row it starts at, and the content row at the
+/// Rows the app places itself, for a model that already knows where everything goes, such as a chat transcript that
+/// keeps where each message starts. The app gives the rows that show, each with the content row it starts at, and the content row at the
 /// viewport's top. The viewport draws each row there at its own width, clipped to its bounds, and reports what the
 /// app needs back: each row's measured height, its own size, and the wheel. It reports its size and the heights of
 /// the rows it placed each time it lays out, and the app ignores what it already knows, so a model the app replaced,

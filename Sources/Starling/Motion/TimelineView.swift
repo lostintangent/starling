@@ -14,13 +14,13 @@ public struct TimelineView<Content: View>: View, Primitive {
 
     public typealias Context = TimelineContext
 
-    func children(of node: Node, into children: inout [ChildView]) {
-        let time = ViewTree.current?.time ?? .zero
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
+        let time = tree.time
         let state = node.cache as? TimelineState ?? TimelineState(schedule: schedule)
         state.schedule = schedule
         state.evaluatedAt = time
         node.cache = state
-        let date = Date(timeIntervalSince1970: (ViewTree.current?.wallClockAtZero ?? 0) + time / .seconds(1))
+        let date = Date(timeIntervalSince1970: tree.wallClockAtZero + time / .seconds(1))
         collect(content(TimelineContext(time: time, date: date)), at: [], into: &children)
     }
 

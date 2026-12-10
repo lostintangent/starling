@@ -137,8 +137,8 @@ package final class ViewTree {
     var timelines: Set<Int> = []
     /// The nodes that move, and want the next frame.
     private var animating: Set<Int> = []
-    /// The tree evaluating views, for the views that read its time.
-    static var current: ViewTree?
+    /// The tree that last drew, for `Clipboard.copy`, which an app calls from wherever it is.
+    static weak var current: ViewTree?
     /// How often a motion that moves every frame draws: 60 times a second.
     nonisolated static let frameInterval = Duration.nanoseconds(16_666_667)
 
@@ -187,7 +187,7 @@ package final class ViewTree {
             EnvironmentValues.isEvaluating = true
             defer { EnvironmentValues.isEvaluating = false }
             if let primitive = node.primitive {
-                primitive.children(of: node, into: &views)
+                primitive.children(of: node, in: self, into: &views)
             } else if node.isList {
                 // A view that stands for several, such as a list row's `if`, holds them as children.
                 Starling.collect(node.view, at: [], into: &views)

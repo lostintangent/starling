@@ -13,11 +13,11 @@ struct Dim<Content: View>: View, Primitive, InputHandler {
     let onTap: (@MainActor () -> Void)?
     let content: Content
 
-    func children(of node: Node, into children: inout [ChildView]) {
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
         let target = isDimmed ? 1.0 : 0.0
         let state = node.cache as? Showing ?? Showing(at: target, in: .milliseconds(120), out: .milliseconds(120))
         node.cache = state
-        let shown = state.update(to: target, for: node)
+        let shown = state.update(to: target, for: node, in: tree)
         children.append(ChildView(identity: [], view: Inherit(.dimmed(by: shown), content: content)))
     }
 

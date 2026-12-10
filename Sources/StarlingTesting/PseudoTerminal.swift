@@ -20,8 +20,10 @@ public final class PseudoTerminal: @unchecked Sendable {
     /// What the program wrote since its last probe was answered, for finding a query that two reads split.
     private var recent: [UInt8] = []
     /// Reads between waits too, as a terminal never stops reading, so a program never blocks on a full terminal while
-    /// a test does something else.
-    private var reader: DispatchSourceTimer?
+    /// a test does something else. It pauses once the program's side closes.
+    private var reader: DispatchSourceRead?
+    private var isReading = true
+    private var bytes = [UInt8](repeating: 0, count: 1 << 16)
 
     /// Why the program didn't do what a test waited for.
     public struct Failure: Error, CustomStringConvertible {
@@ -84,9 +86,9 @@ public final class PseudoTerminal: @unchecked Sendable {
         self.processIdentifier = process
         self.answers = Array(answers.utf8)
         screen = TestTerminal(size: size)
-        let reader = DispatchSource.makeTimerSource(queue: queue)
-        reader.schedule(deadline: .now(), repeating: .milliseconds(10))
+        let reader = DispatchSource.makeReadSource(fileDescriptor: terminal, queue: queue)
         reader.setEventHandler { [weak self] in self?.readOnce(waiting: 0) }
+        reader.setCancelHandler { close(terminal) }
         reader.resume()
         self.reader = reader
     }
@@ -102,12 +104,13 @@ public final class PseudoTerminal: @unchecked Sendable {
     }
 
     deinit {
-        reader?.cancel()
         if exitStatus == nil {
             kill(processIdentifier, SIGKILL)
             waitpid(processIdentifier, nil, 0)
         }
-        close(terminal)
+        // Ending the reader closes the terminal, once it's done with it.
+        if !isReading { reader?.resume() }
+        reader?.cancel()
     }
 
     /// Waits until a whole frame shows what `condition` looks for, and returns the screen's text. It fails if the
@@ -189,10 +192,14 @@ public final class PseudoTerminal: @unchecked Sendable {
     private func readOnce(waiting milliseconds: Int32 = 20) {
         var poll = pollfd(fd: terminal, events: Int16(POLLIN), revents: 0)
         if Darwin.poll(&poll, 1, milliseconds) > 0 {
-            var buffer = [UInt8](repeating: 0, count: 1 << 16)
-            let count = read(terminal, &buffer, buffer.count)
+            let count = read(terminal, &bytes, bytes.count)
+            // Once the program's side closes, there's nothing more to read between waits.
+            if count <= 0, errno != EAGAIN, errno != EINTR, isReading {
+                reader?.suspend()
+                isReading = false
+            }
             if count > 0 {
-                let bytes = buffer[..<count]
+                let bytes = bytes[..<count]
                 screen.read(bytes)
                 recent = Array((recent + bytes).suffix(64 + bytes.count))
                 // DA1 ends the probe, so answering it is all a plain terminal does.

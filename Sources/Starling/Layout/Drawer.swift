@@ -19,12 +19,12 @@ struct DrawerView<Base: View, Drawer: View>: View, Primitive, InputHandler {
     let base: Base
     let drawer: Drawer
 
-    func children(of node: Node, into children: inout [ChildView]) {
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
         let target = isPresented ? 1.0 : 0.0
         // A drawer that's open when it first appears is simply open.
         let state = node.cache as? Showing ?? Showing(at: target, in: .milliseconds(180), out: .milliseconds(140))
         node.cache = state
-        let shown = state.update(to: target, for: node)
+        let shown = state.update(to: target, for: node, in: tree)
         children.append(ChildView(identity: [.first], view: Inherit(.dimmed(by: shown), content: base)))
         // The pane is opaque, so what's under it never shows through its blanks.
         if shown > 0 { children.append(ChildView(identity: [.second], view: BackgroundColor(color: .default, content: drawer))) }
@@ -77,15 +77,15 @@ final class Showing {
 
     /// Heads for `target` from wherever it is, and returns where it is now, asking for the next frame while it moves.
     /// It's there at once while motion is paused or reduced.
-    func update(to target: Double, for node: Node) -> Double {
-        let tree = ViewTree.current, time = tree?.time ?? .zero
+    func update(to target: Double, for node: Node, in tree: ViewTree) -> Double {
+        let time = tree.time
         if self.target != target {
             start = shown
             startTime = time
             self.target = target
         }
-        shown = tree?.isMotionPaused ?? true ? target : progress(at: time)
-        if shown != target { tree?.requestFrame(for: node) }
+        shown = tree.isMotionPaused ? target : progress(at: time)
+        if shown != target { tree.requestFrame(for: node) }
         return shown
     }
 

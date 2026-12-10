@@ -12,9 +12,8 @@ public struct Count<Label: View>: View, Primitive {
         self.label = label
     }
 
-    func children(of node: Node, into children: inout [ChildView]) {
-        let tree = ViewTree.current
-        let time = tree?.time ?? .zero
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
+        let time = tree.time
         // A count that's just appeared shows its value.
         let state = node.cache as? CountState ?? CountState(value: value, at: time)
         node.cache = state
@@ -24,10 +23,10 @@ public struct Count<Label: View>: View, Primitive {
             state.changed = time
         }
         var (shown, flash) = state.shown(at: time)
-        if tree?.isMotionPaused ?? true {
+        if tree.isMotionPaused {
             (shown, flash) = (value, 0)
         } else if time < state.settles {
-            tree?.requestFrame(for: node)
+            tree.requestFrame(for: node)
         }
         state.flash = flash
         collect(label(shown), at: [], into: &children)

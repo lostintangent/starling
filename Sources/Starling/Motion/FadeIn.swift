@@ -17,11 +17,11 @@ struct FadeIn<Content: View>: View, Modifier {
 
     static var duration: Double { 0.24 }
 
-    func children(of node: Node, into children: inout [ChildView]) {
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
         let state = node.cache as? FadeState ?? FadeState()
         node.cache = state
         state.shown = 1
-        if let tree = ViewTree.current, !tree.isMotionPaused {
+        if !tree.isMotionPaused {
             let now = tree.wallClockAtZero + tree.time / .seconds(1)
             // A date ahead of the clock, as from a clock that disagrees, starts the fade when the view first shows.
             if state.start == nil { state.start = min(start, now) }

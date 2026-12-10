@@ -31,8 +31,8 @@ struct TerminalNotifying<Content: View>: View, Modifier {
     let notification: TerminalNotification
     let content: Content
 
-    func children(of node: Node, into children: inout [ChildView]) {
-        ViewTree.current?.post(notification)
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
+        tree.post(notification)
         collect(content, at: [], into: &children)
     }
 }
@@ -45,8 +45,8 @@ struct TerminalClaim<Value: Equatable, Content: View>: View, Modifier, Stateless
     let value: Value
     let content: Content
 
-    func children(of node: Node, into children: inout [ChildView]) {
-        ViewTree.current?[keyPath: claims].claim(value, by: node.id)
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
+        tree[keyPath: claims].claim(value, by: node.id)
         collect(content, at: [], into: &children)
     }
 

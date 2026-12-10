@@ -128,7 +128,7 @@ struct Focused<Value: Hashable, Content: View>: View, Modifier, FocusTarget {
 
     // Reading the focus while the node is evaluated tracks it, so the views inside learn when they gain or lose it.
     // The node keeps whether it was focused then.
-    func children(of node: Node, into children: inout [ChildView]) {
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
         node.cache = isFocused
         collect(content, at: [], into: &children)
     }
@@ -241,8 +241,7 @@ extension ViewTree {
         case .scroll: needsHoverAgain = true
         default: hover(at: mouse.position)
         }
-        let floating = floatingNodes.reversed().lazy.compactMap { self.node(at: mouse.position, in: $0) }.first
-        let hit = floating ?? node(at: mouse.position, in: root)
+        let hit = node(at: mouse.position)
         if case .press = mouse.action, dismissPopovers(for: mouse), !takesPressPastPopover(hit) { return true }
         if mouse.action == .press(.left), let hit, !hit.inherited.isInert { focusControl(around: hit) }
         return bubble(from: hit) { $0.handle(mouse, node: $1, tree: self) }
@@ -326,6 +325,11 @@ extension ViewTree {
             }
         }
         return paths
+    }
+
+    /// The topmost view at `point` on screen, over everything floating first.
+    func node(at point: Point) -> Node? {
+        floatingNodes.reversed().lazy.compactMap { self.node(at: point, in: $0) }.first ?? node(at: point, in: root)
     }
 
     /// The topmost view at `point` that the mouse stops at, or nil when only empty space is there, which lets the

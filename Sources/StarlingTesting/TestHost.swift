@@ -5,10 +5,12 @@ import Starling
 @MainActor
 public final class TestHost {
     public let environment: EnvironmentValues
-    /// What a terminal shows after the last update.
+    /// What the terminal showed after the last frame drew. `screen` and `svg()` bring it up to date first, and this
+    /// doesn't, so a test can read what has already drawn.
     public private(set) var terminal: TestTerminal
-    /// Whether the app asked to quit.
+    /// Whether the app asked to quit, and whether it asked to leave its screen showing as it did.
     public private(set) var didQuit = false
+    public private(set) var didKeepScreen = false
     private let tree: ViewTree
     private var renderer: Renderer
     private var output: [UInt8] = []
@@ -24,7 +26,7 @@ public final class TestHost {
     public var runProgram: @MainActor ([String]) async -> Int32? = { _ in 0 }
 
     /// How long the host has run, on its test clock, which moves only when a test advances it.
-    public private(set) var time = Duration.zero
+    public var time: Duration { tree.time }
 
     /// A host for a terminal that's `colorScheme`, with its own `foreground` and `background` where it says them, and
     /// whose test clock starts at `wallClock`, in seconds since 1970, for views that follow the wall clock.
@@ -45,6 +47,7 @@ public final class TestHost {
         terminal.read(Array("\u{1b}[?7l".utf8))
         renderer = Renderer(capabilities: capabilities)
         environment.quit = { [unowned self] in didQuit = true }
+        environment.quitKeepingScreen = { [unowned self] in (didQuit, didKeepScreen) = (true, true) }
         environment.copy = { [unowned self] in copied.append($0) }
         environment.runInTerminal = { [weak self] arguments in
             guard let self else { return nil }
@@ -85,12 +88,10 @@ public final class TestHost {
         while true {
             let paced = tree.hasPendingChanges ? pacing.nextFrame(at: time) : tree.needsUpdate ? time : nil
             guard let next = [paced, tree.nextDeadline].compactMap(\.self).min(), next <= end else { break }
-            time = max(time, next)
-            tree.advance(to: time)
+            tree.advance(to: max(time, next))
             update()
         }
-        time = end
-        tree.advance(to: time)
+        tree.advance(to: end)
         if tree.needsUpdate, !tree.hasPendingChanges || pacing.nextFrame(at: time) <= time { update() }
     }
 

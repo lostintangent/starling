@@ -11,16 +11,12 @@ public struct Capabilities: Hashable, Sendable {
     public let leftRightMargins: Bool
     /// The kitty keyboard protocol, which tells apart keys the legacy encodings can't, such as Shift+Enter.
     public let kittyKeyboard: Bool
-    /// The kitty graphics protocol with Unicode placeholders, which is how Starling draws images. A terminal that
-    /// answers kitty's feature query says whether it draws placeholders, whatever it answers the graphics query.
-    /// Of those that don't, Ghostty and kitty do if they take a PNG, while iTerm2 before 3.7.10 and WezTerm accept
-    /// a placeholder's image without drawing it.
+    /// The kitty graphics protocol with Unicode placeholders, which is how Starling draws images where it can.
     public let kittyGraphics: Bool
-    /// iTerm2's inline images, which iTerm2 and WezTerm draw, and VS Code does with its images turned on, which
-    /// adds sixel to its DA1.
+    /// iTerm2's inline images, for a terminal that draws those but not kitty's placeholders.
     public let inlineImages: Bool
-    /// OSC 9;4: the terminal shows a progress indicator, as Ghostty, Thrush and iTerm2 from 3.7 do. Elsewhere OSC 9 can post
-    /// a notification, so it goes only to terminals known to show progress.
+    /// OSC 9;4: the terminal shows a progress indicator. Elsewhere OSC 9 can post a notification, so it goes only to
+    /// terminals known to show progress.
     public let progressReports: Bool
     /// How the terminal posts a desktop notification, or nil where it doesn't.
     public let notifications: NotificationProtocol?

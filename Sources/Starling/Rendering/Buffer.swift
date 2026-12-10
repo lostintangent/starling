@@ -288,17 +288,11 @@ package final class Buffer {
 /// Where the terminal shows its cursor, and its shape.
 package struct Cursor: Hashable, Sendable {
     package var position: Point
-    package var shape: Shape
     /// Whether the terminal blinks it, which costs the app no frames.
     package var blinks: Bool
 
-    package init(position: Point, shape: Shape = .bar, blinks: Bool = false) {
+    package init(position: Point, blinks: Bool = false) {
         self.position = position
-        self.shape = shape
         self.blinks = blinks
-    }
-
-    package enum Shape: Hashable, Sendable {
-        case block, underline, bar
     }
 }

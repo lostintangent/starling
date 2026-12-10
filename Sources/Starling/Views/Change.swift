@@ -20,16 +20,16 @@ struct ChangeHandler<Value: Equatable, Content: View>: View, Modifier {
     let content: Content
 
     // The node keeps the value it last saw, boxed so that a nil it saw still counts.
-    func children(of node: Node, into children: inout [ChildView]) {
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
         if node.cache == nil {
             node.cache = value as Any
             if initial {
                 let (value, action) = (value, action)
-                ViewTree.current?.afterUpdate.append { action(value, value) }
+                tree.afterUpdate.append { action(value, value) }
             }
         } else if let seen = node.cache as? Value, seen != value {
             let (old, new, action) = (seen, value, action)
-            ViewTree.current?.afterUpdate.append { action(old, new) }
+            tree.afterUpdate.append { action(old, new) }
             node.cache = value as Any
         }
         collect(content, at: [], into: &children)

@@ -43,10 +43,6 @@ protocol HoverTarget {
     func hover(_ isHovering: Bool)
 }
 
-extension HoverTarget {
-    func hover(_ isHovering: Bool) {}
-}
-
 /// A view whose rows each light under the pointer, as a list's do.
 @MainActor
 protocol HoverRows {
@@ -59,11 +55,7 @@ extension ViewTree {
     @discardableResult
     func hover(at point: Point?) -> Bool {
         pointer = point
-        let target = point.flatMap { point in
-            let hit = floatingNodes.reversed().lazy.compactMap { self.node(at: point, in: $0) }.first
-                ?? node(at: point, in: root)
-            return hoverTarget(from: hit)
-        }
+        let target = point.flatMap { hoverTarget(from: node(at: $0)) }
         guard target?.id != hovered?.id else { return false }
         let left = hovered
         hovered = target

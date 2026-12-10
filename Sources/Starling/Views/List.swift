@@ -49,7 +49,7 @@ public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
         self.selection = ListSelection(selection)
     }
 
-    func children(of node: Node, into children: inout [ChildView]) {
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
         let state = node.cache as? ListState ?? ListState()
         node.cache = state
         let rows = Rows(content)

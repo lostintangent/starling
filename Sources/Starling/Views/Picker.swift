@@ -19,7 +19,7 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
         self.currentValueLabel = currentValueLabel()
     }
 
-    func children(of node: Node, into children: inout [ChildView]) {
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
         let state = node.cache as? PickerState ?? PickerState()
         node.cache = state
         let well = HStack(spacing: 0) {

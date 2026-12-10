@@ -104,7 +104,8 @@ struct InputDecoder {
             }
         case .ss3:
             state = .ground
-            if let code = Self.ss3Keys[byte] { inputs.append(.event(.key(Key(code)))) }
+            // SS3 names what a CSI letter does, F1 to F4 and the cursor keys in application mode, and Enter as M.
+            if let code = byte == UInt8(ascii: "M") ? .enter : Self.letterKeys[byte] { inputs.append(.event(.key(Key(code)))) }
         case .string(let kind):
             switch byte {
             case 0x07:
@@ -331,14 +332,6 @@ struct InputDecoder {
     private static let letterKeys: [UInt8: Key.Code] = [
         UInt8(ascii: "A"): .up, UInt8(ascii: "B"): .down, UInt8(ascii: "C"): .right, UInt8(ascii: "D"): .left,
         UInt8(ascii: "F"): .end, UInt8(ascii: "H"): .home,
-        UInt8(ascii: "P"): .function(1), UInt8(ascii: "Q"): .function(2), UInt8(ascii: "R"): .function(3),
-        UInt8(ascii: "S"): .function(4),
-    ]
-
-    /// The keys that SS3 names, which terminals send for F1 to F4 and in application cursor mode.
-    private static let ss3Keys: [UInt8: Key.Code] = [
-        UInt8(ascii: "A"): .up, UInt8(ascii: "B"): .down, UInt8(ascii: "C"): .right, UInt8(ascii: "D"): .left,
-        UInt8(ascii: "F"): .end, UInt8(ascii: "H"): .home, UInt8(ascii: "M"): .enter,
         UInt8(ascii: "P"): .function(1), UInt8(ascii: "Q"): .function(2), UInt8(ascii: "R"): .function(3),
         UInt8(ascii: "S"): .function(4),
     ]

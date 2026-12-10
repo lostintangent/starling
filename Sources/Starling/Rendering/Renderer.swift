@@ -36,8 +36,7 @@ package struct Renderer {
     var imageBudget = 32 << 20
     /// The frames that drew an image, which order the stored images by when one last drew them.
     private var frames = 0
-    /// The shape the terminal last drew its cursor in, and whether it blinks.
-    private var shape: Cursor.Shape?
+    /// Whether the terminal's cursor, always a bar, last blinked.
     private var blinks: Bool?
     /// The title the terminal shows, or nil for its own, and whether it shows progress.
     private var title: String?
@@ -68,7 +67,6 @@ package struct Renderer {
             // Erasing the screen leaves blank cells in the terminal's colors, so only the rest need drawing.
             output.append("\u{1b}[0m\u{1b}[2J\u{1b}[?25l")
             cursor = nil
-            shape = nil
             blinks = nil
             pen = 0
             if link != nil { output.append("\u{1b}]8;;\u{1b}\\") }
@@ -403,14 +401,14 @@ package struct Renderer {
                 // A line starting with a number could read as another OSC 9 command, such as 4 for progress.
                 let line = "\(title): \(body)"
                 command.append("\u{1b}]9;")
-                command.append(contentsOf: Array((line.first?.isNumber ?? false ? " " + line : line).utf8))
+                command.append(contentsOf: (line.first?.isNumber ?? false ? " " + line : line).utf8)
                 command.append("\u{1b}\\")
             case .osc777:
                 // The title ends at its first semicolon, so it has none.
                 command.append("\u{1b}]777;notify;")
-                command.append(contentsOf: Array(String(title.map { $0 == ";" ? "," : $0 }).utf8))
+                command.append(contentsOf: String(title.map { $0 == ";" ? "," : $0 }).utf8)
                 command.append(";")
-                command.append(contentsOf: Array(body.utf8))
+                command.append(contentsOf: body.utf8)
                 command.append("\u{1b}\\")
             case .osc99:
                 notificationCount += 1
@@ -619,17 +617,9 @@ package struct Renderer {
         guard target != cursor || position != target.position else { return }
         if output.count == start { beginFrame(&output) }
         moveCursor(to: target.position, into: &output)
-        if shape != target.shape || blinks != target.blinks {
-            // DECSCUSR's shapes, where each blinking one is one less than the steady.
-            let code = switch target.shape {
-            case .block: 2
-            case .underline: 4
-            case .bar: 6
-            }
-            output.append("\u{1b}[")
-            output.append(decimal: target.blinks ? code - 1 : code)
-            output.append(" q")
-            shape = target.shape
+        if blinks != target.blinks {
+            // DECSCUSR's bar, blinking or steady.
+            output.append(target.blinks ? "\u{1b}[5 q" : "\u{1b}[6 q")
             blinks = target.blinks
         }
         if cursor == nil { output.append("\u{1b}[?25h") }

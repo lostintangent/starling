@@ -37,18 +37,12 @@ struct Popover<Anchor: View, Panel: View>: View, Primitive, Dismissible {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
-        let anchor = split(node).anchor
-        if anchor.count == 1 { return tree.size(of: anchor[0], for: proposal) }
-        return Stack.sizes(of: anchor, axis: .vertical, spacing: 0, for: proposal, in: tree).size
+        Stack.size(ofContent: split(node).anchor, for: proposal, in: tree)
     }
 
     func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) {
         let (anchor, panel) = split(node)
-        if anchor.count == 1 {
-            tree.place(anchor[0], in: bounds)
-        } else {
-            Stack.place(anchor, axis: .vertical, spacing: 0, alignment: .topLeading, in: bounds, tree: tree)
-        }
+        Stack.place(content: anchor, in: bounds, tree: tree)
         guard let panel else { return }
         tree.float(panel)
         let screen = tree.buffer.bounds

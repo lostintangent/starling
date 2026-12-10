@@ -20,7 +20,7 @@ public struct TextEditor: View, Primitive, InputHandler {
     }
 
     // Reading the text while the node is evaluated tracks it, so typing redraws the editor and nothing else.
-    func children(of node: Node, into children: inout [ChildView]) {
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
         let state = node.cache as? EditorState ?? EditorState()
         state.read(text.wrappedValue, cursor: cursor?.wrappedValue)
         state.prompt = prompt
