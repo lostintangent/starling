@@ -391,6 +391,16 @@ package final class ViewTree {
             holding.append(current)
         }
         if root.needsLayout {
+            // Every ancestor of a change measures again, since one that compares equal wasn't evaluated, and only its
+            // cache would otherwise answer for what changed inside it. An ancestor already marked is a change whose
+            // own ancestors are marked in turn, or one marked above another change.
+            for node in pending where nodes[node.id] === node {
+                var current = node.parent
+                while let next = current, !next.needsLayout {
+                    next.needsLayout = true
+                    current = next.parent
+                }
+            }
             let bounds = buffer.bounds
             _ = size(of: root, for: ProposedViewSize(bounds.size))
             place(root, in: bounds)

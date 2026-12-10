@@ -186,7 +186,7 @@ private struct Band {
 }
 
 /// SplitMix64, so a failing seed fails the same way every run.
-private struct SeededRandom: RandomNumberGenerator {
+struct SeededRandom: RandomNumberGenerator {
     var state: UInt64
 
     init(seed: UInt64) { state = seed }

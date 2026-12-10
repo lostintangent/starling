@@ -74,6 +74,120 @@ private struct GrowingAncestor: View {
     }
 }
 
+/// What the views of a shuffled screen read, each part by a different view, as an app's models are.
+@MainActor
+@Observable
+private final class Shuffle {
+    var heading = "head"
+    var width = 14
+    var isShown = true
+    var left = ["a"]
+    var badge = 0
+    var right = ["b"]
+    var footer = "foot"
+    var isShaded = false
+
+    static let words = ["", "a", "ab", "word", "longer words", "中文", "😀 ok", "a much longer line of words"]
+
+    /// Changes a part at random.
+    func change(using random: inout SeededRandom) {
+        let words = { (random: inout SeededRandom) in
+            (0..<Int.random(in: 0...4, using: &random)).map { _ in Self.words.randomElement(using: &random)! }
+        }
+        switch Int.random(in: 0..<8, using: &random) {
+        case 0: heading = Self.words.randomElement(using: &random)!
+        case 1: width = Int.random(in: 4...24, using: &random)
+        case 2: isShown.toggle()
+        case 3: left = words(&random)
+        case 4: badge = Int.random(in: 0...120, using: &random)
+        case 5: right = words(&random)
+        case 6: footer = Self.words.randomElement(using: &random)!
+        default: isShaded.toggle()
+        }
+    }
+}
+
+/// A screen of stacks, frames, padding, an overlay and a background, whose parts re-evaluate on their own, and two
+/// of which compare equal, so only what's inside them knows they changed.
+private struct ShuffledScreen: View {
+    let shuffle: Shuffle
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(shuffle.heading)
+            HStack(alignment: .top, spacing: 1) {
+                ShuffledColumn(shuffle: shuffle)
+                Spacer(minLength: 0)
+                ShuffledSection(shuffle: shuffle)
+            }
+            .frame(width: shuffle.width)
+            if shuffle.isShown { Text("shown").padding(.leading, 2) }
+            ShuffledFooter(shuffle: shuffle)
+                .background(shuffle.isShaded ? .rgb(40, 40, 48) : .default)
+        }
+    }
+}
+
+private struct ShuffledColumn: View {
+    let shuffle: Shuffle
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(shuffle.left.enumerated()), id: \.offset) { Text($0.element) }
+        }
+        .overlay(alignment: .topTrailing) { ShuffledBadge(shuffle: shuffle) }
+    }
+}
+
+private struct ShuffledBadge: View {
+    let shuffle: Shuffle
+
+    var body: some View { Text(shuffle.badge == 0 ? "" : "\(shuffle.badge)") }
+}
+
+private struct ShuffledSection: View, Equatable {
+    let shuffle: Shuffle
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.shuffle === rhs.shuffle }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text("right")
+            ShuffledRows(shuffle: shuffle)
+        }
+    }
+}
+
+private struct ShuffledRows: View {
+    let shuffle: Shuffle
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            ForEach(Array(shuffle.right.enumerated()), id: \.offset) { Text($0.element) }
+        }
+    }
+}
+
+private struct ShuffledFooter: View, Equatable {
+    let shuffle: Shuffle
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.shuffle === rhs.shuffle }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text("> ")
+            ShuffledFooterText(shuffle: shuffle)
+        }
+        .padding(.horizontal, 1)
+    }
+}
+
+private struct ShuffledFooterText: View {
+    let shuffle: Shuffle
+
+    var body: some View { Text(shuffle.footer) }
+}
+
 /// A view that counts the times it's placed.
 private struct Placed: View, Primitive {
     final class Count { var value = 0 }
@@ -133,6 +247,26 @@ private struct Placed: View, Primitive {
         growing.rows = 3
         if ancestorChanges { growing.heading = "head again" }
         #expect(host.screen == "\(growing.heading)\nwords\nrow 0\nrow 1\nrow 2\nfoot")
+    }
+
+    @Test(arguments: 1...8 as ClosedRange<UInt64>)
+    func whatChangesFrameByFrameDrawsAsATreeBuiltFreshWould(seed: UInt64) {
+        var random = SeededRandom(seed: seed)
+        let shuffle = Shuffle()
+        let size = Size(columns: 24, rows: 12)
+        let host = TestHost(size: size) { ShuffledScreen(shuffle: shuffle) }
+        let cells = (0..<size.rows).flatMap { row in (0..<size.columns).map { Point(column: $0, row: row) } }
+        for step in 0..<30 {
+            // A frame can see several changes at once, as a store's change and a picture arriving.
+            for _ in 0..<Int.random(in: 1...3, using: &random) { shuffle.change(using: &random) }
+            host.update()
+            let fresh = TestHost(size: size) { ShuffledScreen(shuffle: shuffle) }
+            let (drawn, built) = (host.terminal, fresh.terminal)
+            guard drawn.screen == built.screen, cells.allSatisfy({ drawn.style(at: $0) == built.style(at: $0) }) else {
+                Issue.record("Seed \(seed) drew differently at step \(step):\n\(drawn.screen)\nfrom fresh:\n\(built.screen)")
+                return
+            }
+        }
     }
 
     @Test func paddingFramesAndAlignment() {
