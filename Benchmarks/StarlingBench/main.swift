@@ -83,7 +83,9 @@ var output: [UInt8] = []
 output.reserveCapacity(1 << 16)
 var offset = 0
 
-// Scrolling by a line changes nearly every cell, which makes it the heaviest frame there is.
+// Scrolling by a line changes nearly every cell, which makes it the heaviest frame there is. Its bytes are counted
+// once the terminal shows the frame before, as every sample's are.
+_ = Frame.bytes(of: { Frame.draw(on: buffer, scrolledTo: offset) }, on: buffer, renderer: &renderer)
 let frameBytes = Frame.bytes(of: { offset += 1; Frame.draw(on: buffer, scrolledTo: offset) }, on: buffer, renderer: &renderer)
 measurements.append(measure("Build and diff a 200×60 frame", bar: 4, bytes: frameBytes) {
     offset += 1
@@ -135,9 +137,12 @@ let screen = Screen()
 let tree = ViewTree(size: size, environment: EnvironmentValues(), content: ScreenView(screen: screen))
 var viewRenderer = Renderer(capabilities: terminal)
 var time = Duration.zero
+var width = 0
 measurements.append(measure("Lay out and draw a 200×60 screen of views whole") {
-    // Each sample resizes by a column, which lays out and draws every view.
-    tree.resize(to: Size(columns: tree.buffer.size.columns == 200 ? 199 : 200, rows: 60))
+    // Each sample resizes by a column, which lays out and draws every view. The widths cycle through more than a
+    // node keeps sizes for, so none is laid out from what it cached at that width before.
+    width = (width + 1) % 12
+    tree.resize(to: Size(columns: 189 + width, rows: 60))
     tree.update()
     output.removeAll(keepingCapacity: true)
     viewRenderer.render(tree.buffer, into: &output)
