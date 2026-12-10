@@ -14,12 +14,12 @@ public struct AppClock: Clock {
         public static func < (lhs: Instant, rhs: Instant) -> Bool { lhs.offset < rhs.offset }
     }
 
-    enum Source: Sendable {
+    private enum Source: Sendable {
         case continuous(start: ContinuousClock.Instant)
         case manual(ManualTime)
     }
 
-    let source: Source
+    private let source: Source
 
     /// The app's clock from `start`, the moment it began.
     init(start: ContinuousClock.Instant) {
@@ -73,6 +73,9 @@ package final class ManualTime: Sendable {
         var sleepers: [Sleeper] = []
         /// The sleeps cancelled before they began waiting.
         var cancelled: Set<Int> = []
+        /// The sleeps the clock ended whose tasks aren't running again yet, and who waits for them to be.
+        var woken: Set<Int> = []
+        var waiters: [CheckedContinuation<Void, Never>] = []
         var nextID = 0
     }
 
@@ -92,17 +95,14 @@ package final class ManualTime: Sendable {
         }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                let isCancelled: Bool? = state.withLock { state in
-                    if state.cancelled.remove(id) != nil { return true }
-                    if deadline <= state.now { return false }
+                // Nil while it waits.
+                let outcome: Result<Void, any Error>? = state.withLock { state in
+                    if state.cancelled.remove(id) != nil { return .failure(CancellationError()) }
+                    if deadline <= state.now { return .success(()) }
                     state.sleepers.append(Sleeper(id: id, deadline: deadline, continuation: continuation))
                     return nil
                 }
-                switch isCancelled {
-                case true: continuation.resume(throwing: CancellationError())
-                case false: continuation.resume()
-                default: break
-                }
+                if let outcome { continuation.resume(with: outcome) }
             }
         } onCancel: {
             let sleeper = state.withLock { state -> Sleeper? in
@@ -114,6 +114,13 @@ package final class ManualTime: Sendable {
             }
             sleeper?.continuation.resume(throwing: CancellationError())
         }
+        // Back where it slept, so it's running again.
+        let waiters = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+            guard state.woken.remove(id) != nil, state.woken.isEmpty else { return [] }
+            defer { state.waiters.removeAll() }
+            return state.waiters
+        }
+        for waiter in waiters { waiter.resume() }
     }
 
     /// Moves the time on to `time`, waking each task whose moment has come, earliest first.
@@ -123,8 +130,22 @@ package final class ManualTime: Sendable {
             let now = state.now
             let due = state.sleepers.filter { $0.deadline <= now }.sorted { $0.deadline < $1.deadline }
             state.sleepers.removeAll { $0.deadline <= now }
+            state.woken.formUnion(due.map(\.id))
             return due
         }
         for sleeper in due { sleeper.continuation.resume() }
+    }
+
+    /// Waits until every task the clock woke is running again where it slept. A woken task comes back to its actor
+    /// through the cooperative pool, so yielding on that actor can't tell when it has.
+    package func untilWokenRun() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let isRunning = state.withLock { state in
+                if state.woken.isEmpty { return true }
+                state.waiters.append(continuation)
+                return false
+            }
+            if isRunning { continuation.resume() }
+        }
     }
 }

@@ -20,8 +20,7 @@ extension View {
     /// pointer rests on next.
     public func popover<Panel: View>(isPresented: Binding<Bool>, arrowEdge: Edge = .top, presentsOnHover: Bool = false,
                                      @ViewBuilder content: () -> Panel) -> some View {
-        Popover(arrowEdge: arrowEdge, onDismiss: { isPresented.wrappedValue = false },
-                hover: presentsOnHover ? isPresented : nil, anchor: self,
+        Popover(arrowEdge: arrowEdge, binding: isPresented, presentsOnHover: presentsOnHover, anchor: self,
                 panel: isPresented.wrappedValue ? content() : nil)
     }
 
@@ -29,15 +28,16 @@ extension View {
     /// caret. A press outside it goes where it lands, and leaves the panel to the model.
     public func popover<Panel: View>(isPresented: Bool, arrowEdge: Edge = .top,
                                      @ViewBuilder content: () -> Panel) -> some View {
-        Popover(arrowEdge: arrowEdge, onDismiss: nil, hover: nil, anchor: self, panel: isPresented ? content() : nil)
+        Popover(arrowEdge: arrowEdge, binding: nil, presentsOnHover: false, anchor: self,
+                panel: isPresented ? content() : nil)
     }
 }
 
 struct Popover<Anchor: View, Panel: View>: View, Primitive, Dismissible {
     let arrowEdge: Edge
-    let onDismiss: (@MainActor () -> Void)?
-    /// What the pointer presents, for a popover that opens on hover.
-    let hover: Binding<Bool>?
+    /// What presents it, when that's a binding, which a press outside sets false and the pointer may set.
+    let binding: Binding<Bool>?
+    let presentsOnHover: Bool
     let anchor: Anchor
     /// The panel, which is only made while it's presented.
     let panel: Panel?
@@ -47,7 +47,7 @@ struct Popover<Anchor: View, Panel: View>: View, Primitive, Dismissible {
     var readsNothing: Bool { !runsAppCode(gathering: anchor) && !(panel.map { runsAppCode(gathering: $0) } ?? false) }
 
     // Only a popover that a press outside closes is one a press looks for.
-    func mount(_ node: Node, in tree: ViewTree) { if onDismiss != nil { tree.dismissibles.insert(node.id) } }
+    func mount(_ node: Node, in tree: ViewTree) { if binding != nil { tree.dismissibles.insert(node.id) } }
     func unmount(_ node: Node, from tree: ViewTree) { tree.dismissibles.remove(node.id) }
 
     func children(into children: inout [ChildView]) {
@@ -57,7 +57,7 @@ struct Popover<Anchor: View, Panel: View>: View, Primitive, Dismissible {
 
     /// The anchor's nodes and the panel's, which comes last while it's presented.
     private func split(_ node: Node) -> (anchor: ArraySlice<Node>, panel: Node?) {
-        guard let last = node.children.last, last.identity == [.second] else { return (node.children[...], nil) }
+        guard let last = node.panel else { return (node.children[...], nil) }
         return (node.children.dropLast(), last)
     }
 
@@ -124,12 +124,17 @@ protocol Floating {
 
 extension Popover: Floating {}
 
-/// A popover, which a press outside closes when it has `onDismiss`, and the pointer opens when it has `hover`.
+/// A popover, which a press outside closes when it has a binding, and the pointer presents when it does on hover.
 @MainActor
 protocol Dismissible {
     var isPresented: Bool { get }
-    var onDismiss: (@MainActor () -> Void)? { get }
-    var hover: Binding<Bool>? { get }
+    var binding: Binding<Bool>? { get }
+    var presentsOnHover: Bool { get }
+}
+
+private extension Node {
+    /// A popover's panel, while it's presented.
+    var panel: Node? { children.last.flatMap { $0.identity == [.second] ? $0 : nil } }
 }
 
 /// Where the pointer is for a popover that opens on hover: on its anchor, or its panel while it shows, and since when,
@@ -163,12 +168,12 @@ extension ViewTree {
         var dismissed = false
         for id in dismissibles.sorted() {
             guard let node = nodes[id], let popover = node.primitive as? any Dismissible, popover.isPresented,
-                  let dismiss = popover.onDismiss else { continue }
+                  let binding = popover.binding else { continue }
             if let inside = node.children.first(where: { $0.isPlaced && $0.frame.contains(mouse.position) }) {
-                if inside.identity == [.second] { (node.cache as? Hovering)?.openedByPointer = false }
+                if inside === node.panel { (node.cache as? Hovering)?.openedByPointer = false }
                 continue
             }
-            dismiss()
+            binding.wrappedValue = false
             dismissed = true
         }
         return dismissed
@@ -177,7 +182,7 @@ extension ViewTree {
     /// Notes which popovers that open on hover the pointer at `point`, over `hit`, is on.
     func followPointer(to point: Point, over hit: Node?) {
         for id in dismissibles {
-            guard let node = nodes[id], (node.primitive as? any Dismissible)?.hover != nil else { continue }
+            guard let node = nodes[id], (node.primitive as? any Dismissible)?.presentsOnHover == true else { continue }
             let hovering = node.cache as? Hovering ?? Hovering()
             node.cache = hovering
             let isOver = isPointer(at: point, over: hit, on: node)
@@ -192,9 +197,7 @@ extension ViewTree {
     /// Whether the pointer is on a popover's panel, which floats over everything, or its anchor, where nothing else
     /// floats over it and nothing clips it away.
     private func isPointer(at point: Point, over hit: Node?, on node: Node) -> Bool {
-        if node.children.contains(where: { $0.identity == [.second] && $0.isPlaced && $0.frame.contains(point) }) {
-            return true
-        }
+        if let panel = node.panel, panel.isPlaced, panel.frame.contains(point) { return true }
         guard node.isPlaced, node.frame.contains(point) else { return false }
         guard let hit else { return true }
         return isNode(hit, inside: node) || isNode(node, inside: hit)
@@ -204,7 +207,7 @@ extension ViewTree {
     var nextHoverDeadline: Duration? {
         var next: Duration?
         for id in dismissibles {
-            guard let node = nodes[id], let popover = node.primitive as? any Dismissible, popover.hover != nil,
+            guard let node = nodes[id], let popover = node.primitive as? any Dismissible, popover.presentsOnHover,
                   let deadline = (node.cache as? Hovering)?.deadline(isPresented: popover.isPresented) else { continue }
             next = min(next ?? deadline, deadline)
         }
@@ -216,8 +219,8 @@ extension ViewTree {
         guard hoverIsDue else { return }
         hoverIsDue = false
         for id in dismissibles.sorted() {
-            guard let node = nodes[id], let binding = (node.primitive as? any Dismissible)?.hover,
-                  let hovering = node.cache as? Hovering else { continue }
+            guard let node = nodes[id], let popover = node.primitive as? any Dismissible, popover.presentsOnHover,
+                  let binding = popover.binding, let hovering = node.cache as? Hovering else { continue }
             // Read as the app holds it now, since a panel that shares its value with others may have moved.
             let isPresented = binding.wrappedValue
             if isPresented {
@@ -228,8 +231,7 @@ extension ViewTree {
             guard let deadline = hovering.deadline(isPresented: isPresented), deadline <= time else { continue }
             if isPresented {
                 hovering.openedByPointer = false
-                let panel = node.children.last.flatMap { $0.identity == [.second] ? $0 : nil }
-                if let panel, hasKeyboard(inside: panel) { continue }
+                if let panel = node.panel, hasKeyboard(inside: panel) { continue }
                 binding.wrappedValue = false
             } else {
                 hovering.openedByPointer = true
@@ -256,7 +258,7 @@ extension ViewTree {
             current = next.parent
         }
         for id in dismissibles {
-            guard let node = nodes[id], (node.primitive as? any Dismissible)?.onDismiss != nil else { continue }
+            guard let node = nodes[id], (node.primitive as? any Dismissible)?.binding != nil else { continue }
             if node.children.contains(where: { $0.identity.first == .first && $0.isPlaced && $0.frame.contains(point) }) {
                 return true
             }

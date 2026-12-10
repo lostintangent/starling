@@ -120,11 +120,8 @@ public final class TestHost {
         let end = time + duration
         while true {
             let paced = tree.hasPendingChanges ? pacing.nextFrame(at: time) : tree.needsUpdate ? time : nil
-            guard let next = [paced, tree.nextDeadline, clock.nextDeadline].compactMap(\.self).min(), next <= end else {
-                break
-            }
+            guard let next = [paced, tree.nextDeadline].compactMap(\.self).min(), next <= end else { break }
             tree.advance(to: max(time, next))
-            clock.advance(to: time)
             update()
         }
         tree.advance(to: end)
@@ -135,6 +132,7 @@ public final class TestHost {
     /// Lets the work the app's tasks have waiting run, such as what a task the clock woke does next, drawing what
     /// each round changes, until a round changes nothing, as the frame loop lets queued work run before a frame.
     public func settle() async {
+        await clock.untilWokenRun()
         for _ in 0..<8 {
             await Task.yield()
             guard tree.hasPendingChanges else { break }

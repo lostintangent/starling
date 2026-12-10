@@ -7,9 +7,9 @@ extension View {
         TaskHandler(id: true, priority: priority, action: action, content: self)
     }
 
-    /// Runs `action` as above, and when `id` changes, cancels it and runs it again, as SwiftUI's does. With the
-    /// environment's clock, it waits for a moment the way views do, which a test's clock moves:
-    /// `.task(id: cursor) { try? await clock.sleep(for: .milliseconds(500)); … }`.
+    /// Runs `action` as above, and when `id` changes, cancels it and runs it again, as SwiftUI's does. It waits for
+    /// a moment on the environment's clock, which a test's clock moves, with `try await clock.sleep(for:)`, which
+    /// throws once the id has changed.
     public func task<ID: Equatable>(id: ID, priority: TaskPriority = .userInitiated,
                                     _ action: @escaping @MainActor () async -> Void) -> some View {
         TaskHandler(id: id, priority: priority, action: action, content: self)
