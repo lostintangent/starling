@@ -247,6 +247,32 @@ private struct PeekingRows: View {
         #expect(screen.draft.isEmpty)
     }
 
+    @Test(arguments: [ColorDepth.truecolor, .ansi])
+    func aSelectionTakesItsFillHidesTheCursorAndCopiesOrCuts(depth: ColorDepth) {
+        let screen = Screen()
+        let fill = Color.rgb(50, 54, 62)
+        let host = TestHost(size: Size(columns: 20, rows: 2), capabilities: Capabilities(colorDepth: depth)) {
+            TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor)
+                .textSelectionColor(fill)
+                .focused(screen.focus, equals: .composer)
+        }
+        host.type("ship it now")
+        #expect(host.terminal.isCursorVisible)
+        // Nothing's selected, so ⌘C goes on to the app.
+        #expect(!host.press(Key("c", .super)))
+        host.press(Key(.left, [.alt, .shift]))
+        // The fill shows under the selection's own ink where the terminal shows it, and inverse where it doesn't.
+        let style = host.terminal.style(at: Point(column: 8, row: 0))
+        #expect(depth == .truecolor ? style.background == fill && !style.attributes.contains(.inverse)
+                                    : style.attributes.contains(.inverse))
+        #expect(!host.terminal.isCursorVisible)
+        host.press(Key("c", .super))
+        #expect(host.copied == ["now"] && screen.draft == "ship it now")
+        host.press(Key("x", .super))
+        #expect(host.copied == ["now", "now"] && screen.draft == "ship it ")
+        #expect(host.terminal.isCursorVisible)
+    }
+
     @Test func longTextWrapsAndTheArrowsMoveByLine() {
         let screen = Screen()
         let host = composer(screen)

@@ -2,9 +2,10 @@
 /// grows a line at a time, keeps the cursor in view, and places the terminal's real cursor while it has focus. It
 /// edits as a terminal person expects, with ⌃A, ⌃E, ⌃W, ⌃U, Alt and the arrows by word, and Shift+Enter or Alt+Enter
 /// for a new line, and as the Mac does, with ⌘← and ⌘→ or Home and End along the line as it shows, ⌘↑ and ⌘↓ or ⌃Home
-/// and ⌃End across the whole text, and Shift with any of them selecting, in inverse, for what's typed or deleted next
-/// to replace. A terminal sends ⌘ only where it keeps none of those keys for itself. Enter, Tab, Esc and the keys at
-/// its edges go on to the app.
+/// and ⌃End across the whole text, and Shift with any of them selecting, for what's typed or deleted next to replace,
+/// or ⌘C and ⌘X to copy or cut. A selection shows on `.textSelectionColor`, or in inverse, and hides the cursor. A
+/// terminal sends ⌘ only where it keeps none of those keys for itself. Enter, Tab, Esc and the keys at its edges go on
+/// to the app.
 ///
 /// The cursor counts the characters before it. An app that reads or moves it binds it too. Otherwise the editor keeps
 /// its own, which goes to the end when the text changes from outside, as when the app clears it.
@@ -27,6 +28,9 @@ public struct TextEditor: View, Primitive, InputHandler {
         let state = node.cache as? EditorState ?? EditorState()
         state.read(text.wrappedValue, cursor: cursor?.wrappedValue)
         state.prompt = prompt
+        // A selection takes the fill the app gives it where the terminal shows it, and is inverse elsewhere.
+        let fill = node.inherited.textSelection
+        state.selectionFill = fill != .default && tree.environment.capabilities.colorDepth > .ansi ? fill : nil
         node.cache = state
     }
 
@@ -59,12 +63,12 @@ public struct TextEditor: View, Primitive, InputHandler {
         } else {
             let selected = state.selection
             var style = region.style
-            style.attributes.formSymmetricDifference(.inverse)
+            if let fill = state.selectionFill { style.background = fill } else { style.attributes.formSymmetricDifference(.inverse) }
             for row in state.scroll..<min(layout.lines.count, state.scroll + region.size.rows) {
                 let line = layout.lines[row], at = Point(column: 0, row: row - state.scroll)
                 let end = line.start + line.text.count
                 region.draw(line.text, at: at)
-                // The selection shows in inverse, with a cell for a line break it takes.
+                // The selection shows on its fill, with a cell for a line break it takes.
                 guard let selected, selected.overlaps(line.start..<(end + 1)) else { continue }
                 let from = max(selected.lowerBound - line.start, 0), to = min(selected.upperBound, end) - line.start
                 let column = region.draw(line.text.dropFirst(from).prefix(to - from),
@@ -74,7 +78,8 @@ public struct TextEditor: View, Primitive, InputHandler {
             }
         }
         let cursor = Point(column: point.column, row: point.row - state.scroll)
-        if node.inherited.hasFocus { region.showCursor(at: cursor) } else { region.hideCursor() }
+        // The cursor hides while there's a selection, as on the Mac.
+        if node.inherited.hasFocus, state.selection == nil { region.showCursor(at: cursor) } else { region.hideCursor() }
     }
 
     func drawsDifferently(from old: any View) -> Bool { true }
@@ -142,6 +147,12 @@ public struct TextEditor: View, Primitive, InputHandler {
                 let selection = text.selection
                 text.delete(cursor..<Self.wordEnd(after: cursor, in: characters()))
                 if selection == nil { text.cursor = cursor }
+            // ⌘C and ⌘X copy and cut a selection, where the terminal sends them, as Ghostty does while it has nothing
+            // selected of its own.
+            case (.character("c"), .super), (.character("x"), .super):
+                guard let selection = text.selection else { return .ignored }
+                Clipboard.copy(text.string(in: selection))
+                if key.code == .character("x") { text.delete(selection) }
             case (.character("u"), .control), (.backspace, .super):
                 text.delete(Self.lineStart(of: cursor, in: characters())..<cursor)
             // Left and right end a selection at its own edge, as on the Mac.
@@ -243,8 +254,9 @@ final class EditorState {
     private(set) var count = 0
     var cursor = 0
     /// Where a selection started, which Shift with a move sets, or nil with none. The selection runs from it to the
-    /// cursor.
+    /// cursor, on `selectionFill`, or in inverse without one.
     var anchor: Int?
+    var selectionFill: Color?
     var prompt: Text?
 
     /// The characters selected, if any are.
@@ -311,6 +323,12 @@ struct EditedText {
     /// Puts `string` in place of the selection, or at the cursor, and moves the cursor past it.
     mutating func insert(_ string: String) {
         replace(selection ?? cursor..<cursor, with: string)
+    }
+
+    /// The characters in `range`.
+    func string(in range: Range<Int>) -> String {
+        let start = text.index(text.startIndex, offsetBy: range.lowerBound)
+        return String(text[start..<text.index(start, offsetBy: range.count)])
     }
 
     /// Takes out the selection, or else the characters in `range`.

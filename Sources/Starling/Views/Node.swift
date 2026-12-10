@@ -114,6 +114,8 @@ struct Inherited: Equatable {
     var tint = Color.default
     var secondary = Color.default
     var menuColors = MenuColors()
+    /// The fill of what's selected in a text editor, or the default for inverse.
+    var textSelection = Color.default
     /// The width of the labels' column in the form the node is a row of, or nil outside a form's rows.
     var formLabelWidth: Int?
     /// How far a view lit under the pointer mixes the surface toward the ink, which `.hoverHighlight` sets, and
