@@ -43,16 +43,16 @@ public struct Viewport<Data: RandomAccessCollection, ID: Hashable, Row: View>: V
     }
 
     func placeSubviews(of node: Node, in bounds: Rect, tree: ViewTree) {
-        var measured: [(ID, Int)] = []
         for (item, child) in zip(items, node.children) {
             let height = tree.size(of: child, for: ProposedViewSize(columns: bounds.size.columns, rows: nil)).rows
             tree.place(child, in: Rect(column: bounds.minColumn, row: bounds.minRow + item[keyPath: top] - offset,
                                        columns: bounds.size.columns, rows: height))
-            measured.append((item[keyPath: id], height))
         }
-        // The app hears about sizes after the rows are placed, and changes it makes are laid out in the same frame.
+        // The app hears about sizes after the rows are placed, from the heights they were placed at, and changes it
+        // makes are laid out in the same frame.
         onResize?(bounds.size)
-        for (id, height) in measured { onMeasure?(id, height) }
+        guard let onMeasure else { return }
+        for (item, child) in zip(items, node.children) { onMeasure(item[keyPath: id], child.frame.size.rows) }
     }
 
     func handle(_ mouse: Mouse, node: Node, tree: ViewTree) -> KeyPress.Result {

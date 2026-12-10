@@ -519,10 +519,13 @@ final class Invalidations: Sendable {
         state.withLock { $0.wake = wake }
     }
 
+    /// Adds a node whose reads changed, and wakes the loop if it had nothing to take, since a loop with something to
+    /// take is already awake or about to be.
     func add(_ id: Int, _ generation: Int) {
         let wake = state.withLock { state in
+            let wasEmpty = state.pending.isEmpty
             state.pending.append((id, generation))
-            return state.wake
+            return wasEmpty ? state.wake : nil
         }
         wake?()
     }

@@ -13,7 +13,7 @@ extension View {
     }
 }
 
-struct ChangeHandler<Value: Equatable, Content: View>: View, Modifier {
+struct ChangeHandler<Value: Equatable, Content: View>: View, Modifier, Stateless {
     let value: Value
     let initial: Bool
     let action: @MainActor (Value, Value) -> Void

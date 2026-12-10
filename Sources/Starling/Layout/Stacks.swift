@@ -217,14 +217,14 @@ enum Stack {
 
     /// The size of a view's content: its one child's, or its children's stacked down the page, as a body of several
     /// views is.
-    static func size(ofContent children: [Node], for proposal: ProposedViewSize, in tree: ViewTree) -> Size {
-        if children.count == 1 { return tree.size(of: children[0], for: proposal) }
-        return sizes(of: children, axis: .vertical, spacing: 0, for: proposal, in: tree).size
+    static func size(ofContent children: ArraySlice<Node>, for proposal: ProposedViewSize, in tree: ViewTree) -> Size {
+        if children.count == 1 { return tree.size(of: children[children.startIndex], for: proposal) }
+        return sizes(of: Array(children), axis: .vertical, spacing: 0, for: proposal, in: tree).size
     }
 
-    static func place(content children: [Node], in bounds: Rect, tree: ViewTree) {
-        if children.count == 1 { return tree.place(children[0], in: bounds) }
-        place(children, axis: .vertical, spacing: 0, alignment: .topLeading, in: bounds, tree: tree)
+    static func place(content children: ArraySlice<Node>, in bounds: Rect, tree: ViewTree) {
+        if children.count == 1 { return tree.place(children[children.startIndex], in: bounds) }
+        place(Array(children), axis: .vertical, spacing: 0, alignment: .topLeading, in: bounds, tree: tree)
     }
 
     static func place(_ children: [Node], axis: Axis, spacing: Int, alignment: Alignment, in bounds: Rect,

@@ -300,8 +300,13 @@ extension ViewTree {
             var node: Node? = target
             while let next = node {
                 path.append(next)
-                let content = next.children.filter { $0.identity.first == .first }
-                node = next.children.count == 1 ? next.children[0] : content.count == 1 ? content[0] : nil
+                // Through its one child, or the one content child of an overlay or a popover.
+                var content: Node?, contents = 0
+                for child in next.children where child.identity.first == .first {
+                    content = child
+                    contents += 1
+                }
+                node = next.children.count == 1 ? next.children[0] : contents == 1 ? content : nil
             }
         }
         for node in path {
@@ -314,7 +319,7 @@ extension ViewTree {
     /// `.focused` holds. The control mounted first comes first, as a form's first field.
     private func controlPaths(from target: Node) -> [Node] {
         var paths: [Node] = [], visited = Set<ObjectIdentifier>()
-        for id in controls.sorted() {
+        for id in controls.count > 1 ? controls.sorted() : Array(controls) {
             guard let control = nodes[id] else { continue }
             var path = [control], node = control.parent
             while let next = node, next !== target, !(next.view is any FocusTarget) {
@@ -322,9 +327,8 @@ extension ViewTree {
                 node = next.parent
             }
             guard node === target else { continue }
-            for node in [target] + path.reversed() where visited.insert(ObjectIdentifier(node)).inserted {
-                paths.append(node)
-            }
+            if visited.insert(ObjectIdentifier(target)).inserted { paths.append(target) }
+            for node in path.reversed() where visited.insert(ObjectIdentifier(node)).inserted { paths.append(node) }
         }
         return paths
     }

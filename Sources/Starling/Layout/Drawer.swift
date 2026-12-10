@@ -4,9 +4,9 @@ extension View {
     /// reduced motion. A click on the dimmed view sets `isPresented` to false, and when it lands on a text editor, the
     /// editor takes it too.
     public func drawer<Drawer: View>(isPresented: Binding<Bool>, edge: HorizontalEdge = .leading, width: Int,
-                                     @ViewBuilder content: () -> Drawer) -> some View {
+                                     @ViewBuilder content: @escaping @MainActor () -> Drawer) -> some View {
         DrawerView(isPresented: isPresented.wrappedValue, edge: edge, width: width,
-                   onDismiss: { isPresented.wrappedValue = false }, base: self, drawer: content())
+                   onDismiss: { isPresented.wrappedValue = false }, base: self, drawer: content)
     }
 }
 
@@ -17,7 +17,8 @@ struct DrawerView<Base: View, Drawer: View>: View, Primitive, InputHandler {
     let width: Int
     let onDismiss: @MainActor () -> Void
     let base: Base
-    let drawer: Drawer
+    /// The pane, which is only made while any of it shows.
+    let drawer: @MainActor () -> Drawer
 
     func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
         let target = isPresented ? 1.0 : 0.0
@@ -27,7 +28,9 @@ struct DrawerView<Base: View, Drawer: View>: View, Primitive, InputHandler {
         let shown = state.update(to: target, for: node, in: tree)
         children.append(ChildView(identity: [.first], view: Inherit(.dimmed(by: shown), content: base)))
         // The pane is opaque, so what's under it never shows through its blanks.
-        if shown > 0 { children.append(ChildView(identity: [.second], view: BackgroundColor(color: .default, content: drawer))) }
+        if shown > 0 {
+            children.append(ChildView(identity: [.second], view: BackgroundColor(color: .default, content: drawer())))
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {

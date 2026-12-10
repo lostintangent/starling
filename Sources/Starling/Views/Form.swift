@@ -3,7 +3,7 @@
 /// when those come. The row that has the keyboard shows the tint's `▌` and its label in ink, and the others' labels
 /// are in the secondary ink. ⇥ and ⇧⇥ move the keyboard through the rows `.focused` marks, ↑ and ↓ do too from a
 /// picker, and a click gives it to the row clicked.
-public struct Form<Content: View>: View, Primitive, InputHandler {
+public struct Form<Content: View>: View, Primitive, InputHandler, Stateless {
     let labels: [String]
     let content: Content
 

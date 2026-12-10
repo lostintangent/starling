@@ -198,9 +198,7 @@ package struct Renderer {
                     for column in bounds.minColumn..<bounds.maxColumn {
                         guard placement(at: row * columns + column) == placing else { continue }
                         let cell = Rect(column: column, row: row, columns: 1, rows: 1)
-                        part = part.map { Rect(column: min($0.minColumn, column), row: min($0.minRow, row),
-                                               columns: max($0.maxColumn, column + 1) - min($0.minColumn, column),
-                                               rows: max($0.maxRow, row + 1) - min($0.minRow, row)) } ?? cell
+                        part = part?.union(cell) ?? cell
                     }
                 }
                 guard let part, let bytes = image.inlineImage(showing: Rect(

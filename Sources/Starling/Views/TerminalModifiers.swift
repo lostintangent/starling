@@ -27,7 +27,7 @@ struct TerminalNotification: Hashable {
     let body: String
 }
 
-struct TerminalNotifying<Content: View>: View, Modifier {
+struct TerminalNotifying<Content: View>: View, Modifier, Stateless {
     let notification: TerminalNotification
     let content: Content
 

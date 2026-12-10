@@ -203,10 +203,10 @@ extension Stateless {
 extension Node {
     /// The size of a node's content: its one child's, or its children's stacked down the page.
     func contentSize(for proposal: ProposedViewSize, in tree: ViewTree) -> Size {
-        Stack.size(ofContent: children, for: proposal, in: tree)
+        Stack.size(ofContent: children[...], for: proposal, in: tree)
     }
 
-    func placeContent(in bounds: Rect, tree: ViewTree) { Stack.place(content: children, in: bounds, tree: tree) }
+    func placeContent(in bounds: Rect, tree: ViewTree) { Stack.place(content: children[...], in: bounds, tree: tree) }
 }
 
 /// Gathers the views a view holds, flattening tuples, conditions, optionals and `ForEach` into a list.

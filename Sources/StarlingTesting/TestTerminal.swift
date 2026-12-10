@@ -115,13 +115,19 @@ public struct TestTerminal {
 
     /// Every row, top to bottom, without the blanks that end each row or the empty rows that end the screen.
     public var screen: String {
-        var rows = (0..<size.rows).map { row in
-            var line = text(ofRow: row)
-            while line.last == " " { line.removeLast() }
-            return line
+        var screen = "", newlines = 0
+        for row in 0..<size.rows {
+            let start = row * size.columns
+            // The row ends at its last cell that isn't blank, found before any of it is written.
+            var end = start + size.columns
+            while end > start, cells[end - 1].character == " " || cells[end - 1].character == nil { end -= 1 }
+            guard end > start else { continue }
+            // Empty rows count only once something follows them.
+            screen += String(repeating: "\n", count: row - newlines)
+            newlines = row
+            for cell in cells[start..<end] { if let character = cell.character { screen.append(character) } }
         }
-        while rows.last?.isEmpty == true { rows.removeLast() }
-        return rows.joined(separator: "\n")
+        return screen
     }
 
     /// The first cell where this terminal shows something other than `buffer`, or nil when they look the same. A

@@ -10,8 +10,7 @@ extension View {
     /// usual, so the view's own tap can close the panel.
     public func popover<Panel: View>(isPresented: Binding<Bool>, arrowEdge: VerticalEdge = .top,
                                      @ViewBuilder content: () -> Panel) -> some View {
-        Popover(isPresented: isPresented.wrappedValue, arrowEdge: arrowEdge,
-                onDismiss: { isPresented.wrappedValue = false }, anchor: self,
+        Popover(arrowEdge: arrowEdge, onDismiss: { isPresented.wrappedValue = false }, anchor: self,
                 panel: isPresented.wrappedValue ? content() : nil)
     }
 
@@ -19,20 +18,23 @@ extension View {
     /// caret. A press outside it goes where it lands, and leaves the panel to the model.
     public func popover<Panel: View>(isPresented: Bool, arrowEdge: VerticalEdge = .top,
                                      @ViewBuilder content: () -> Panel) -> some View {
-        Popover(isPresented: isPresented, arrowEdge: arrowEdge, onDismiss: nil, anchor: self,
-                panel: isPresented ? content() : nil)
+        Popover(arrowEdge: arrowEdge, onDismiss: nil, anchor: self, panel: isPresented ? content() : nil)
     }
 }
 
 struct Popover<Anchor: View, Panel: View>: View, Primitive, Dismissible {
-    let isPresented: Bool
     let arrowEdge: VerticalEdge
     let onDismiss: (@MainActor () -> Void)?
     let anchor: Anchor
     /// The panel, which is only made while it's presented.
     let panel: Panel?
 
-    func mount(_ node: Node, in tree: ViewTree) { tree.dismissibles.insert(node.id) }
+    var isPresented: Bool { panel != nil }
+    // Whether it's presented was read where it was made.
+    var readsNothing: Bool { !runsAppCode(gathering: anchor) && !(panel.map { runsAppCode(gathering: $0) } ?? false) }
+
+    // Only a popover that a press outside closes is one a press looks for.
+    func mount(_ node: Node, in tree: ViewTree) { if onDismiss != nil { tree.dismissibles.insert(node.id) } }
     func unmount(_ node: Node, from tree: ViewTree) { tree.dismissibles.remove(node.id) }
 
     func children(into children: inout [ChildView]) {
@@ -40,8 +42,10 @@ struct Popover<Anchor: View, Panel: View>: View, Primitive, Dismissible {
         if let panel { children.append(ChildView(identity: [.second], view: panel)) }
     }
 
-    private func split(_ node: Node) -> (anchor: [Node], panel: Node?) {
-        (node.children.filter { $0.identity.first == .first }, node.children.first { $0.identity == [.second] })
+    /// The anchor's nodes and the panel's, which comes last while it's presented.
+    private func split(_ node: Node) -> (anchor: ArraySlice<Node>, panel: Node?) {
+        guard let last = node.children.last, last.identity == [.second] else { return (node.children[...], nil) }
+        return (node.children.dropLast(), last)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {

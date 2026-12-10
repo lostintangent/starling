@@ -152,8 +152,12 @@ struct Decoration<Decorating: View, Content: View>: View, Primitive {
         }
     }
 
-    private func split(_ node: Node) -> (content: [Node], decoration: [Node]) {
-        (node.children.filter { $0.identity.first == .first }, node.children.filter { $0.identity.first == .second })
+    /// The content's nodes and the decoration's, which come after them above it and before them beneath it.
+    private func split(_ node: Node) -> (content: ArraySlice<Node>, decoration: ArraySlice<Node>) {
+        let children = node.children
+        let boundary = isAbove ? children.firstIndex { $0.identity.first == .second } ?? children.endIndex
+            : children.firstIndex { $0.identity.first == .first } ?? children.endIndex
+        return isAbove ? (children[..<boundary], children[boundary...]) : (children[boundary...], children[..<boundary])
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {

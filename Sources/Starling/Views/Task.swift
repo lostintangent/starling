@@ -8,7 +8,7 @@ extension View {
     }
 }
 
-struct TaskHandler<Content: View>: View, Modifier {
+struct TaskHandler<Content: View>: View, Modifier, Stateless {
     let priority: TaskPriority
     let action: @MainActor () async -> Void
     let content: Content
