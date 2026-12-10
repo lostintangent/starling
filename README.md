@@ -147,7 +147,7 @@ Every motion reads the same clock, so every spinner turns in step, and the clock
 
 ## Test what it draws
 
-`StarlingTesting` is a second library in this package, for testing an app built on Starling. `TestHost` runs your views through the real renderer into a test terminal, so a test sends keys, clicks and pastes, steps a test clock, and then reads the screen back cell by cell, colors and all.
+`StarlingTesting` is a second library in this package, for testing an app built on Starling. `TestHost` runs your views into a test terminal, so a test sends keys, clicks and pastes, steps a test clock, and then reads the screen back cell by cell, colors and all. The test terminal takes the cells your views drew straight from them, and `rendersBytes: true` sends each frame through the real renderer instead, for a test of the bytes themselves.
 
 ```swift
 import Starling

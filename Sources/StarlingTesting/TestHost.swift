@@ -1,8 +1,8 @@
 import Foundation
 import Starling
 
-/// Renders a view at a size through Starling's real renderer into a `TestTerminal`, so a test can type at it,
-/// click it, resize it and read back what a terminal would show, without a terminal.
+/// Runs a view at a size into a `TestTerminal`, so a test can type at it, click it, resize it and read back what a
+/// terminal would show, without a terminal.
 @MainActor
 public final class TestHost {
     private let environment: EnvironmentValues
@@ -14,6 +14,8 @@ public final class TestHost {
     public private(set) var didKeepScreen = false
     private let tree: ViewTree
     private var renderer: Renderer
+    /// Whether each frame reaches the terminal as the bytes the renderer writes, rather than as the buffer's cells.
+    private let rendersBytes: Bool
     private var output: [UInt8] = []
     private var pacing = FramePacing()
     /// How many frames have drawn, each an update that had something to do.
@@ -32,11 +34,18 @@ public final class TestHost {
     /// A host for a terminal that's `colorScheme`, with its own `foreground` and `background` where it says them, cells
     /// `cellPixels` in size where it knows them, for an app that sizes its pictures, and whose test clock starts at
     /// `wallClock`, for views that follow the wall clock.
+    ///
+    /// The terminal takes each frame's cells, cursor, title, progress and notifications from the views, which is
+    /// quicker than the bytes a terminal reads and shows the same, as Starling's own tests prove. With
+    /// `rendersBytes`, each frame goes through the renderer as those bytes instead, as it always does for a terminal
+    /// that draws pictures, for a test of what only the bytes carry: the modes, the alternate screen and `bytesRead`.
     public init<Content: View>(size: Size, colorScheme: ColorScheme = .dark, foreground: Color? = nil,
                                background: Color? = nil, reduceMotion: Bool = false,
                                capabilities: Capabilities = Capabilities(colorDepth: .truecolor),
                                cellPixels: Size? = nil, wallClock: Date = Date(timeIntervalSince1970: 0),
+                               rendersBytes: Bool = false,
                                @ViewBuilder content: @escaping @MainActor () -> Content) {
+        self.rendersBytes = rendersBytes || capabilities.kittyGraphics || capabilities.inlineImages
         environment = EnvironmentValues()
         environment.colorScheme = colorScheme
         environment.reduceMotion = reduceMotion
@@ -91,8 +100,13 @@ public final class TestHost {
             if hasChanges { pacing.drew(at: time) }
         }
         output.removeAll(keepingCapacity: true)
-        renderer.render(tree.buffer, into: &output)
-        terminal.read(output)
+        if rendersBytes {
+            renderer.render(tree.buffer, into: &output)
+        } else {
+            terminal.show(tree.buffer)
+            renderer.renderTerminalState(of: tree.buffer, into: &output)
+        }
+        if !output.isEmpty { terminal.read(output) }
     }
 
     /// Moves the test clock on, drawing each frame along the way as the frame loop would: changes made before the

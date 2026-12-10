@@ -124,6 +124,13 @@ package struct Renderer {
         }
     }
 
+    /// Appends only what the terminal shows beside the buffer's cells, its title, progress and notifications, for a
+    /// test terminal that takes the cells straight from the buffer.
+    package mutating func renderTerminalState(of buffer: Buffer, into output: inout [UInt8]) {
+        writeTitleAndProgress(of: buffer, into: &output)
+        postNotifications(of: buffer, into: &output)
+    }
+
     /// Sends each image the frame drew that the terminal doesn't have, before any of its placeholders. If that
     /// takes the terminal past the budget, it first deletes the images no cell shows, those drawn longest ago first,
     /// and sends any of them again on the frame that shows it.

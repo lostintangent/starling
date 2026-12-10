@@ -36,6 +36,9 @@ public struct TestTerminal {
     private var pendingNotifications: [String: (title: String, body: String)] = [:]
 
     private var cells: [TestCell]
+    /// The cells of the buffer `show(_:)` last took, as the buffer numbers them, and the styles it took by number.
+    private var shown: [Cell] = []
+    private var shownStyles: [Style?] = []
     private var pen = Style.plain
     /// The rows and columns scrolling moves, which DECSTBM and DECSLRM set, or nil for the whole screen.
     private var scrollRows: ClosedRange<Int>?
@@ -76,6 +79,45 @@ public struct TestTerminal {
                                row: min(cursorPosition.row, max(0, newSize.rows - 1)))
     }
 
+    /// Takes the cells and the cursor a buffer holds straight from it, rather than from the bytes a renderer writes,
+    /// comparing only the rows drawn on since, so a test of what views draw needn't write and read bytes. Starling's
+    /// own tests prove the bytes show the same.
+    package mutating func show(_ buffer: Buffer) {
+        if size != buffer.size || shown.count != buffer.cells.count {
+            size = buffer.size
+            cells = Array(repeating: .blank, count: size.columns * size.rows)
+            shown = Array(repeating: .unknown, count: buffer.cells.count)
+            buffer.dirtyRows = Array(repeating: true, count: size.rows)
+        }
+        let columns = size.columns
+        for row in 0..<size.rows where buffer.dirtyRows[row] {
+            buffer.dirtyRows[row] = false
+            for column in 0..<columns {
+                let index = row * columns + column, cell = buffer.cells[index]
+                guard cell != shown[index] else { continue }
+                shown[index] = cell
+                let number = Int(cell.style)
+                if number >= shownStyles.count { shownStyles += Array(repeating: nil, count: number + 1 - shownStyles.count) }
+                let style = shownStyles[number] ?? buffer.style(numbered: cell.style)
+                shownStyles[number] = style
+                if cell.glyph == .continuation {
+                    cells[index] = TestCell(character: nil, width: 0, style: style)
+                } else {
+                    let isWide = column + 1 < columns && buffer.cells[index + 1].glyph == .continuation
+                    cells[index] = TestCell(character: buffer.character(for: cell.glyph), width: isWide ? 2 : 1,
+                                            style: style)
+                }
+            }
+        }
+        if buffer.compact(alongside: &shown) { shownStyles.removeAll() }
+        let cursor = buffer.cursor.flatMap { Rect(origin: .zero, size: size).contains($0.position) ? $0 : nil }
+        isCursorVisible = cursor != nil
+        if let cursor {
+            cursorPosition = cursor.position
+            cursorBlinks = cursor.blinks
+        }
+    }
+
     /// Reads bytes as a terminal would.
     public mutating func read(_ bytes: some Sequence<UInt8>) {
         for byte in bytes {
@@ -106,6 +148,12 @@ public struct TestTerminal {
 
     public func style(at point: Point) -> Style {
         cells[point.row * size.columns + point.column].style
+    }
+
+    /// The parts of a cell's style that show, which on a blank are its fill and what shows on one, such as an
+    /// underline, so a blank shows alike however the bytes cleared it.
+    package func visibleStyle(at point: Point) -> Style {
+        cells[point.row * size.columns + point.column].visibleStyle
     }
 
     /// Where `text` first shows, reading from the top, as the cell its first character starts in.
@@ -559,13 +607,16 @@ private struct TestCell: Equatable {
     }
 
     /// The parts of the style that show: all of them on a character, and on a blank only the fill, and what
-    /// shows on a blank, such as an underline.
+    /// shows on a blank, such as an underline, in the foreground it draws in.
     var visibleStyle: Style {
         guard character == " " else { return style }
-        var visible = Style(background: style.background,
-                            attributes: style.attributes.intersection([.underline, .strikethrough, .inverse]),
-                            link: style.link)
-        if style.attributes.contains(.inverse) { visible.foreground = style.foreground }
+        let shows = style.attributes.intersection([.underline, .strikethrough, .inverse])
+        var visible = Style(background: style.background, attributes: shows, link: style.link)
+        // An underline, a strike or inverse draws in the foreground, which dim mixes toward the fill.
+        if !shows.isEmpty {
+            visible.foreground = style.foreground
+            visible.attributes.formUnion(style.attributes.intersection(.dim))
+        }
         return visible
     }
 }

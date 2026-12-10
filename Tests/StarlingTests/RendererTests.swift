@@ -17,7 +17,7 @@ import StarlingTesting
     }
 
     @Test(arguments: [1, 2, 3, 4, 5, 6, 7, 8])
-    func applyingEachDiffShowsWhatAFullRedrawShows(seed: UInt64) {
+    func applyingEachDiffShowsWhatAFullRedrawAndTheCellsShow(seed: UInt64) {
         var random = SeededRandom(seed: seed)
         var size = Size(columns: Int.random(in: 1...40, using: &random), rows: Int.random(in: 1...12, using: &random))
         let buffer = Buffer(size: size)
@@ -27,17 +27,35 @@ import StarlingTesting
         var renderer = Renderer(capabilities: capabilities)
         var incremental = terminal(size)
         var band = Band(size: size, using: &random)
+        // A twin of the buffer, changed alike, whose cells a test terminal takes straight from it, as a test host does.
+        let twin = Buffer(size: size)
+        var twinBand = band
+        var shown = TestTerminal(size: size)
         for frame in 0..<150 {
             if Int.random(in: 0..<25, using: &random) == 0 {
                 size = Size(columns: Int.random(in: 1...40, using: &random), rows: Int.random(in: 1...12, using: &random))
                 buffer.resize(to: size)
+                twin.resize(to: size)
                 incremental.resize(to: size)
                 band = Band(size: size, using: &random)
+                twinBand = band
             }
-            for _ in 0..<Int.random(in: 0...6, using: &random) { random.change(buffer) }
+            for _ in 0..<Int.random(in: 0...6, using: &random) {
+                var alike = random
+                random.change(buffer)
+                alike.change(twin)
+            }
             // Most frames move the band, as a transcript following its newest message moves.
-            if Int.random(in: 0..<3, using: &random) > 0 { band.scroll(buffer, using: &random) }
+            if Int.random(in: 0..<3, using: &random) > 0 {
+                var alike = random
+                band.scroll(buffer, using: &random)
+                twinBand.scroll(twin, using: &alike)
+            }
             incremental.read(render(buffer, with: &renderer))
+            shown.show(twin)
+            #expect(shown.looksLike(incremental), "seed \(seed), frame \(frame)")
+            #expect(shown.isCursorVisible == incremental.isCursorVisible
+                    && (!shown.isCursorVisible || shown.cursorPosition == incremental.cursorPosition))
 
             var fresh = Renderer(capabilities: capabilities)
             var full = terminal(size)

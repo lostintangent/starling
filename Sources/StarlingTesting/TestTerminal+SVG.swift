@@ -27,44 +27,74 @@ extension TestTerminal {
             <g font-family="SF Mono, Menlo, monospace" font-size="15" xml:space="preserve">
 
             """
+        /// How a cell draws: its fill, the underline or strike through it, and for a character, its ink and weight.
+        struct Look: Equatable {
+            struct Ink: Equatable {
+                var color: String
+                var isBold: Bool
+                var isItalic: Bool
+            }
+
+            var fill: String
+            var lines: Style.Attributes
+            var lineColor: String?
+            /// Nil for a blank, which takes any run's ink.
+            var ink: Ink?
+        }
+        func look(at point: Point) -> Look {
+            let style = style(at: point), (front, back) = resolve(style)
+            let lines = style.attributes.intersection([.underline, .strikethrough])
+            let ink = Look.Ink(color: hex(front), isBold: style.attributes.contains(.bold),
+                               isItalic: style.attributes.contains(.italic))
+            return Look(fill: hex(back), lines: lines, lineColor: lines.isEmpty ? nil : hex(front),
+                        ink: character(at: point) == " " ? nil : ink)
+        }
+        let paperColor = hex(paper)
         for row in 0..<size.rows {
             let y = row * cellHeight
             var column = 0
             while column < size.columns {
-                let point = Point(column: column, row: row)
-                let style = style(at: point)
-                let (front, back) = resolve(style)
-                let color = hex(front)
-                // A run of cells in one style draws as one rectangle and one text, each character at its cell.
+                // A run of cells that draw alike draws as one rectangle and one text, each character at its cell. A
+                // blank joins any run with its fill, so a screen draws alike however its blanks were written.
+                let first = look(at: Point(column: column, row: row))
+                var ink = first.ink
                 var end = column + 1
-                while end < size.columns, self.style(at: Point(column: end, row: row)) == style { end += 1 }
-                if back != paper {
-                    svg += "<rect x=\"\(column * cellWidth)\" y=\"\(y)\" width=\"\((end - column) * cellWidth)\" height=\"\(cellHeight)\" fill=\"\(hex(back))\"/>\n"
+                while end < size.columns {
+                    let next = look(at: Point(column: end, row: row))
+                    guard next.fill == first.fill, next.lines == first.lines, next.lineColor == first.lineColor,
+                          next.ink == nil || ink == nil || next.ink == ink else { break }
+                    ink = ink ?? next.ink
+                    end += 1
                 }
-                var characters = "", positions: [String] = []
-                for cell in column..<end {
-                    guard let character = character(at: Point(column: cell, row: row)), character != " " else { continue }
-                    // Blocks and box drawing are shapes, as Ghostty and iTerm2 draw them, not a font's glyphs.
-                    if let shape = Self.shape(for: character, x: cell * cellWidth, y: y, width: cellWidth,
-                                              height: cellHeight, color: color) {
-                        svg += shape
-                        continue
+                if first.fill != paperColor {
+                    svg += "<rect x=\"\(column * cellWidth)\" y=\"\(y)\" width=\"\((end - column) * cellWidth)\" height=\"\(cellHeight)\" fill=\"\(first.fill)\"/>\n"
+                }
+                if let ink {
+                    var characters = "", positions: [String] = []
+                    for cell in column..<end {
+                        guard let character = character(at: Point(column: cell, row: row)), character != " " else { continue }
+                        // Blocks and box drawing are shapes, as Ghostty and iTerm2 draw them, not a font's glyphs.
+                        if let shape = Self.shape(for: character, x: cell * cellWidth, y: y, width: cellWidth,
+                                                  height: cellHeight, color: ink.color) {
+                            svg += shape
+                            continue
+                        }
+                        characters += String(character).xmlEscaped
+                        positions.append(String(cell * cellWidth))
+                        // A character of several scalars still takes one position.
+                        for _ in String(character).unicodeScalars.dropFirst() { positions.append(String(cell * cellWidth)) }
                     }
-                    characters += String(character).xmlEscaped
-                    positions.append(String(cell * cellWidth))
-                    // A character of several scalars still takes one position.
-                    for _ in String(character).unicodeScalars.dropFirst() { positions.append(String(cell * cellWidth)) }
-                }
-                if !characters.isEmpty {
-                    var attributes = "fill=\"\(color)\""
-                    if style.attributes.contains(.bold) { attributes += " font-weight=\"bold\"" }
-                    if style.attributes.contains(.italic) { attributes += " font-style=\"italic\"" }
-                    svg += "<text x=\"\(positions.joined(separator: " "))\" y=\"\(y + 14)\" \(attributes)>\(characters)</text>\n"
+                    if !characters.isEmpty {
+                        var attributes = "fill=\"\(ink.color)\""
+                        if ink.isBold { attributes += " font-weight=\"bold\"" }
+                        if ink.isItalic { attributes += " font-style=\"italic\"" }
+                        svg += "<text x=\"\(positions.joined(separator: " "))\" y=\"\(y + 14)\" \(attributes)>\(characters)</text>\n"
+                    }
                 }
                 // A terminal draws an underline or a strike through every cell of the run, its spaces included.
                 for (attribute, offset) in [(Style.Attributes.underline, 16), (.strikethrough, 9)]
-                where style.attributes.contains(attribute) {
-                    svg += "<rect x=\"\(column * cellWidth)\" y=\"\(y + offset)\" width=\"\((end - column) * cellWidth)\" height=\"1\" fill=\"\(color)\"/>\n"
+                where first.lines.contains(attribute) {
+                    svg += "<rect x=\"\(column * cellWidth)\" y=\"\(y + offset)\" width=\"\((end - column) * cellWidth)\" height=\"1\" fill=\"\(first.lineColor!)\"/>\n"
                 }
                 column = end
             }

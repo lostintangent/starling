@@ -24,8 +24,8 @@ private final class Screen {
 @MainActor
 @Suite struct InputTests {
     private func composer(_ screen: Screen, size: Size = Size(columns: 12, rows: 4),
-                          reduceMotion: Bool = false) -> TestHost {
-        TestHost(size: size, reduceMotion: reduceMotion) {
+                          reduceMotion: Bool = false, rendersBytes: Bool = false) -> TestHost {
+        TestHost(size: size, reduceMotion: reduceMotion, rendersBytes: rendersBytes) {
             VStack(alignment: .leading) {
                 Text("list").onTapGesture { screen.taps += 1 }.focused(screen.focus, equals: .list)
                 TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor, prompt: Text("Message"))
@@ -93,10 +93,10 @@ private final class Screen {
     }
 
     @Test func theCursorIsABlinkingBarThatHoldsStillUnderReducedMotion() {
-        let host = composer(Screen())
+        let host = composer(Screen(), rendersBytes: true)
         #expect(host.screen.contains("Message"))
         #expect(host.terminal.cursorShape == .bar && host.terminal.cursorBlinks)
-        let reduced = composer(Screen(), reduceMotion: true)
+        let reduced = composer(Screen(), reduceMotion: true, rendersBytes: true)
         #expect(reduced.screen.contains("Message"))
         #expect(reduced.terminal.cursorShape == .bar && !reduced.terminal.cursorBlinks)
     }
@@ -323,7 +323,8 @@ private final class Screen {
 
     @Test func listRowsAndButtonsLightUnderThePointerOnlyWhenItCrossesOntoAnother() {
         var hovering: [Bool] = []
-        let host = TestHost(size: Size(columns: 8, rows: 6), foreground: .rgb(200, 200, 200), background: .rgb(0, 0, 0)) {
+        let host = TestHost(size: Size(columns: 8, rows: 6), foreground: .rgb(200, 200, 200), background: .rgb(0, 0, 0),
+                            rendersBytes: true) {
             VStack(alignment: .leading, spacing: 0) {
                 List(["one", "two"], id: \.self) { Text($0) }.frame(height: 2)
                 Button("tap") {}

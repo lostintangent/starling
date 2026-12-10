@@ -16,9 +16,9 @@ package final class Buffer {
     /// The images the frame's placeholders show, which the renderer sends the terminal before any of their cells.
     var images: Set<TerminalImage> = []
 
-    var cells: [Cell]
+    package var cells: [Cell]
     /// The rows drawn on since the renderer last read the buffer, so a frame compares only those.
-    var dirtyRows: [Bool]
+    package var dirtyRows: [Bool]
     private(set) var styles: [Style] = [.plain]
     private var styleIndices: [Style: UInt32] = [.plain: 0]
     private(set) var graphemes: [String] = []
@@ -192,7 +192,12 @@ package final class Buffer {
     /// The style of the cell at `point`, as a terminal shows it, without the marks Starling keeps for itself, such as an
     /// image's placeholder.
     package func style(at point: Point) -> Style {
-        var style = styles[Int(cells[point.row * size.columns + point.column].style)]
+        style(numbered: cells[point.row * size.columns + point.column].style)
+    }
+
+    /// The style the buffer numbers `number`, as a terminal shows it.
+    package func style(numbered number: UInt32) -> Style {
+        var style = styles[Int(number)]
         style.attributes.remove(.placeholder)
         return style
     }
@@ -225,7 +230,7 @@ package final class Buffer {
         return Glyph(internedAt: index, isWide: isWide)
     }
 
-    func character(for glyph: Glyph) -> Character? {
+    package func character(for glyph: Glyph) -> Character? {
         if glyph == .continuation { return nil }
         if glyph.isInterned { return Character(graphemes[glyph.index]) }
         return Character(Unicode.Scalar(glyph.scalar)!)
@@ -234,7 +239,7 @@ package final class Buffer {
     /// Interns afresh only the styles and characters the buffer holds, once either table has grown past what a
     /// screen needs, so motion that makes a new color each frame doesn't grow them without end. `front` holds the
     /// same cells, and they're renumbered alike. Returns whether it did.
-    func compact(alongside front: inout [Cell]) -> Bool {
+    package func compact(alongside front: inout [Cell]) -> Bool {
         guard styles.count > styleLimit || graphemes.count > graphemeLimit else { return false }
         var styleMap: [UInt32: UInt32] = [:], graphemeMap: [Int: Int] = [:]
         var newStyles: [Style] = [.plain], newGraphemes: [String] = []

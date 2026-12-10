@@ -108,7 +108,7 @@ private struct Status: View {
 
     @Test func aChangeRedrawsOnlyTheViewsThatReadIt() {
         let roster = Roster()
-        let host = TestHost(size: Size(columns: 30, rows: 5)) {
+        let host = TestHost(size: Size(columns: 30, rows: 5), rendersBytes: true) {
             VStack(alignment: .leading) {
                 StatusLine(roster: roster)
                 ForEach(roster.names, id: \.self) { Text($0) }
@@ -239,7 +239,8 @@ private struct Status: View {
     @Test func nothingChangedWritesNothing() {
         let roster = Roster()
         let host = TestHost(size: Size(columns: 30, rows: 5),
-                            capabilities: Capabilities(synchronizedOutput: true, colorDepth: .truecolor)) {
+                            capabilities: Capabilities(synchronizedOutput: true, colorDepth: .truecolor),
+                            rendersBytes: true) {
             StatusLine(roster: roster)
         }
         _ = host.screen
