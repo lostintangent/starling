@@ -35,6 +35,9 @@ final class Node {
     var sizes: [(proposal: ProposedViewSize, size: Size)] = []
     /// The sizes the node had before its content changed this frame, which tell whether its ancestors must move.
     var staleSizes: [(proposal: ProposedViewSize, size: Size)] = []
+    /// When its sizes were last measured afresh, as the tree counts measuring, so a parent measured before its child
+    /// changed knows to measure again.
+    var measuredAt = 0
     /// The layout pass that last placed the node.
     var placedInPass = 0
     /// Whether it or a node inside it changed since it was last placed, so its children are placed again even where

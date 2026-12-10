@@ -330,6 +330,8 @@ package final class ViewTree {
     /// The nodes whose content changed this frame, which layout visits shallowest first.
     private var changed: [Node] = []
     private var pass = 0
+    /// How many times a node has measured afresh, which orders one node's measuring after another's.
+    private var measurings = 0
 
     /// Notes that a node's content changed, keeping the sizes it had, so layout can tell whether it still fits.
     private func contentChanged(_ node: Node) {
@@ -346,7 +348,8 @@ package final class ViewTree {
     /// Lays out what changed. A node that's still every size it was asked for is placed again in its own frame, and
     /// nothing around it moves. One whose size changed asks the same of its parent, and so on up, so a change lays out
     /// only as far as the nearest ancestor whose size holds, such as a pane of a fixed width, and only the root's
-    /// change lays out the whole screen.
+    /// change lays out the whole screen. Every change measures its way up before anything's placed, since a view
+    /// placed from its ancestors' sizes would otherwise keep whatever size they cached before a change inside them.
     private func layOutChanges() {
         pass &+= 1
         let pending = changed.sorted { $0.depth < $1.depth }
@@ -354,34 +357,40 @@ package final class ViewTree {
         // The sizes kept to compare against are let go once layout is done.
         var compared = pending
         defer { for node in compared { node.staleSizes = [] } }
+        var holding: [Node] = []
         for node in pending where !root.needsLayout {
-            guard nodes[node.id] === node, node.placedInPass != pass else { continue }
+            guard nodes[node.id] === node else { continue }
             // A node that's never been placed is placed by its parent, which changed when it was mounted.
             guard node.isPlaced, node !== root else {
                 if node === root { root.needsLayout = true }
                 continue
             }
+            // A parent that measured the node since it changed has already measured its own way up.
+            if !node.needsLayout, let parent = node.parent, parent.measuredAt > node.measuredAt { continue }
             var current = node
             while !holdsItsSizes(current) {
                 guard let parent = current.parent, parent.isPlaced else {
                     root.needsLayout = true
                     break
                 }
-                // The parent measures again from what its changed child is now.
-                if !parent.needsLayout {
+                // A parent measured before its child changed measures again from what its child is now.
+                if !parent.needsLayout, parent.measuredAt < current.measuredAt {
                     parent.staleSizes = parent.sizes
                     parent.needsLayout = true
                     compared.append(parent)
                 }
                 current = parent
             }
-            if !root.needsLayout { place(current, in: current.frame) }
+            holding.append(current)
         }
         if root.needsLayout {
             let bounds = buffer.bounds
             _ = size(of: root, for: ProposedViewSize(bounds.size))
             place(root, in: bounds)
             placesEverything = false
+        } else {
+            holding.sort { $0.depth < $1.depth }
+            for node in holding where node.placedInPass != pass { place(node, in: node.frame) }
         }
     }
 
@@ -394,7 +403,8 @@ package final class ViewTree {
 
     /// The size a node takes for a proposal, from its cache when nothing in it changed.
     func size(of node: Node, for proposal: ProposedViewSize) -> Size {
-        if node.needsLayout {
+        let isAfresh = node.needsLayout
+        if isAfresh {
             node.sizes.removeAll(keepingCapacity: true)
             node.needsLayout = false
         }
@@ -405,6 +415,11 @@ package final class ViewTree {
         let size = node.primitive?.sizeThatFits(proposal, of: node, in: self) ?? node.contentSize(for: proposal, in: self)
         if node.sizes.count == 8 { node.sizes.removeFirst() }
         node.sizes.append((proposal, size))
+        // Counted once its children have measured, so it comes after theirs.
+        if isAfresh {
+            measurings &+= 1
+            node.measuredAt = measurings
+        }
         return size
     }
 

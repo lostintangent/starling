@@ -30,6 +30,50 @@ private struct Draft: View {
     var body: some View { Text(typing.draft) }
 }
 
+@MainActor
+@Observable
+private final class Growing {
+    var heading = "head"
+    var rows = 1
+}
+
+/// Rows that read their count themselves.
+private struct GrowingRows: View {
+    let growing: Growing
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(0..<growing.rows, id: \.self) { Text("row \($0)") }
+        }
+    }
+}
+
+/// A view its parent gives the same value every time, so it's only evaluated again when what it reads changes.
+private struct GrowingSection: View, Equatable {
+    let growing: Growing
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.growing === rhs.growing }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("words")
+            GrowingRows(growing: growing)
+        }
+    }
+}
+
+private struct GrowingAncestor: View {
+    let growing: Growing
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(growing.heading)
+            GrowingSection(growing: growing)
+            Text("foot")
+        }
+    }
+}
+
 /// A view that counts the times it's placed.
 private struct Placed: View, Primitive {
     final class Count { var value = 0 }
@@ -74,6 +118,21 @@ private struct Placed: View, Primitive {
         typing.draft = "hello there"
         #expect(host.screen == "\nhello there        ⏎")
         #expect(placed.value == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func aViewGrowingInTheFrameItsAncestorChangesMovesWhatsBelowIt(ancestorChanges: Bool) {
+        let growing = Growing()
+        let host = TestHost(size: Size(columns: 20, rows: 8)) {
+            GrowingAncestor(growing: growing).frame(width: 20, height: 8, alignment: .topLeading)
+        }
+        #expect(host.screen == "head\nwords\nrow 0\nfoot")
+        // The rows grow under a view that compares equal, and isn't evaluated again, so only its cached size knows
+        // what's inside it. When the ancestor changes too, it's laid out first, and must not place what's inside from
+        // that cached size.
+        growing.rows = 3
+        if ancestorChanges { growing.heading = "head again" }
+        #expect(host.screen == "\(growing.heading)\nwords\nrow 0\nrow 1\nrow 2\nfoot")
     }
 
     @Test func paddingFramesAndAlignment() {
