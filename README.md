@@ -185,15 +185,16 @@ Starling works in any terminal that speaks xterm, and takes advantage of what ea
 
 ## Benchmarks
 
-`swift run -c release StarlingBench` measures what a frame costs, and `--quick` takes a quarter of the samples for a look while you edit. These numbers are the 99th percentile on an M1 Max.
+`swift run -c release StarlingBench` measures what a frame costs in 1.4 s, and `--quick` takes 30 samples of each rather than 200, for a look while you edit. These numbers are the 99th percentile on an M1 Max.
 
 | Measure | Result |
 | --- | --- |
-| Build and diff a full 200 × 60 frame that scrolled | 0.24 ms, 6.8 KB written |
-| The same, where the terminal scrolls a band | 0.23 ms, 94 bytes written |
-| Scroll a transcript of 5,000 messages by a line | 0.36 ms |
-| Lay out and draw a 200 × 60 screen of views from scratch | 0.45 ms |
-| Evaluate every view on that screen again | 1.3 ms |
+| Build and diff a full 200 × 60 frame that scrolled | 0.21 ms, 6.8 KB written |
+| The same, where the terminal scrolls a band | 0.18 ms, 94 bytes written |
+| Scroll a transcript of 5,000 messages by a line | 0.34 ms |
+| Lay out and draw a 200 × 60 screen of views whole | 0.46 ms |
+| Evaluate every view on that screen again | 0.88 ms |
+| Measure and wrap 1,000 characters of English, Japanese or emoji | 14, 47 or 150 µs |
 | A frame where nothing changed | Under 1 µs, nothing written |
 | Idle | Zero frames |
 
