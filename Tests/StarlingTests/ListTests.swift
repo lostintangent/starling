@@ -55,6 +55,24 @@ private final class Picking {
         #expect(model.selected == "row 1")
     }
 
+    @Test func aRowsTagIsItsSelectionAndAForEachRowsIDIsItsOwn() {
+        let model = Picking()
+        let host = TestHost(size: Size(columns: 12, rows: 4)) {
+            List(selection: Bindable(model).selected) {
+                Text("Home").tag("home")
+                Text("Channels").selectionDisabled()
+                ForEach(["design", "build"], id: \.self) { Text($0) }
+            }
+            .focused(model.focus, equals: "list")
+        }
+        host.press(Key(.down))
+        #expect(model.selected == "home")
+        host.press(Key(.down))
+        #expect(model.selected == "design")
+        host.click(at: Point(column: 1, row: 0))
+        #expect(model.selected == "home")
+    }
+
     @Test func buildsOnlyTheRowsAroundWhereItShows() {
         var built = 0
         let rows = rows

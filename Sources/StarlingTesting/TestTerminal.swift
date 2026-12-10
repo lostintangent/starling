@@ -16,9 +16,9 @@ public struct TestTerminal {
     package private(set) var cursorShape: CursorShape?
     public private(set) var cursorBlinks = false
     /// Whether writing past the last column wraps to the next row, which Starling turns off.
-    public private(set) var autowrap = true
+    private(set) var autowrap = true
     /// Whether a frame is being held with synchronized output.
-    public private(set) var isSynchronizing = false
+    package private(set) var isSynchronizing = false
     /// Whether the program is on the alternate screen, and how many times it entered it, with `CSI ? 1049 h`. The
     /// test terminal keeps one screen's cells for both.
     public private(set) var isOnAlternateScreen = false
@@ -140,7 +140,7 @@ public struct TestTerminal {
     }
 
     /// Whether this terminal shows the same cells as another.
-    public func looksLike(_ other: TestTerminal) -> Bool {
+    package func looksLike(_ other: TestTerminal) -> Bool {
         size == other.size && zip(cells, other.cells).allSatisfy { mine, theirs in
             mine.character == theirs.character && mine.visibleStyle == theirs.visibleStyle
         }

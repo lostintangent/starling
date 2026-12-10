@@ -52,9 +52,4 @@ extension Style {
         return style
     }
 
-    public func adding(_ attributes: Attributes) -> Style {
-        var style = self
-        style.attributes.formUnion(attributes)
-        return style
-    }
 }

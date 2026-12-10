@@ -1,17 +1,25 @@
 extension View {
-    /// A panel attached to this view's top or bottom edge that floats over the views around it, as a mention menu
-    /// floats over a transcript. Its leading edge lines up with this view's, so padding in the panel moves it along,
-    /// and it moves to the other edge when `arrowEdge`'s side has too little room and the other has more. It draws
-    /// over everything and takes clicks first, while the keyboard stays where it is.
+    /// A panel attached to this view's top or bottom edge that floats over the views around it while `isPresented`,
+    /// as a menu does. Its leading edge lines up with this view's, so padding in the panel moves it along, and it
+    /// moves to the other edge when `arrowEdge`'s side has too little room and the other has more. It draws over
+    /// everything and takes clicks first, while the keyboard stays where it is.
     ///
-    /// With `onDismiss`, a press outside the panel and this view calls it while the panel is presented, as a glance
-    /// closes when you click away. The press goes on only to a text field under it, which takes it as a click, or to
-    /// another view with a popover that `onDismiss` closes, so a click on another chip switches to its panel. A press
-    /// on this view goes to it as usual, so the view's own tap can close the panel.
-    public func popover<Panel: View>(isPresented: Bool, arrowEdge: VerticalEdge = .top,
-                                     onDismiss: (@MainActor () -> Void)? = nil,
+    /// A press outside the panel and this view sets `isPresented` to false, as a menu closes when you click away. The
+    /// press goes on only to a text field under it, which takes it as a click, or to another view with a popover that
+    /// a press outside closes, so a click on another chip switches to its panel. A press on this view goes to it as
+    /// usual, so the view's own tap can close the panel.
+    public func popover<Panel: View>(isPresented: Binding<Bool>, arrowEdge: VerticalEdge = .top,
                                      @ViewBuilder content: () -> Panel) -> some View {
-        Popover(isPresented: isPresented, arrowEdge: arrowEdge, onDismiss: onDismiss, anchor: self,
+        Popover(isPresented: isPresented.wrappedValue, arrowEdge: arrowEdge,
+                onDismiss: { isPresented.wrappedValue = false }, anchor: self,
+                panel: isPresented.wrappedValue ? content() : nil)
+    }
+
+    /// A panel as above that shows while `isPresented`, which the app's model decides, as a mention menu follows the
+    /// caret. A press outside it goes where it lands, and leaves the panel to the model.
+    public func popover<Panel: View>(isPresented: Bool, arrowEdge: VerticalEdge = .top,
+                                     @ViewBuilder content: () -> Panel) -> some View {
+        Popover(isPresented: isPresented, arrowEdge: arrowEdge, onDismiss: nil, anchor: self,
                 panel: isPresented ? content() : nil)
     }
 }
@@ -61,7 +69,7 @@ struct Popover<Anchor: View, Panel: View>: View, Primitive, Dismissible {
     }
 }
 
-/// A popover that a press outside it closes.
+/// A popover, which a press outside closes when it has `onDismiss`.
 @MainActor
 protocol Dismissible {
     var isPresented: Bool { get }

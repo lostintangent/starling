@@ -28,10 +28,10 @@ private let ink = Color.rgb(240, 240, 240), quiet = Color.rgb(130, 130, 130), ac
                         if settings.name == "x" { Text("Too short") }
                     }
                     .focused(settings.field, equals: .name)
-                    LabeledContent("Purpose") {
-                        TextField("What it's for", text: Bindable(settings).purpose, axis: .vertical).lineLimit(2...3)
-                    }
-                    .focused(settings.field, equals: .purpose)
+                    // A field that's a form's row is labeled with its title.
+                    TextField("Purpose", text: Bindable(settings).purpose, prompt: Text("What it's for"), axis: .vertical)
+                        .lineLimit(2...3)
+                        .focused(settings.field, equals: .purpose)
                     Text(" ")
                     Picker("Lead model", selection: Bindable(settings).model) {
                         ForEach(models, id: \.self) { Text($0).tag($0) }
@@ -127,5 +127,24 @@ private let ink = Color.rgb(240, 240, 240), quiet = Color.rgb(130, 130, 130), ac
         host.press(Key(.escape))
         #expect(settings.model == "Sonnet" && !host.screen.contains("╭"))
         #expect(!host.press(Key(.escape)))
+    }
+
+    @Test func aClickOpensAPickersMenuAndChoosesAnOption() {
+        let settings = Settings()
+        let host = form(settings)
+        // A click on the well gives the picker the keyboard and opens its menu, the pointer marks an option, and a click
+        // on one chooses it.
+        let well = Point(column: 20, row: 4)
+        host.click(at: well)
+        #expect(settings.field.current == .model && host.screen.contains("│▌ Opus"))
+        let haiku = host.screen.split(separator: "\n", omittingEmptySubsequences: false).firstIndex { $0.contains("Haiku") }!
+        host.move(to: Point(column: 20, row: haiku))
+        #expect(host.screen.contains("│▌ Haiku"))
+        host.click(at: Point(column: 20, row: haiku))
+        #expect(settings.model == "Haiku" && !host.screen.contains("╭"))
+        // A click away closes the menu and changes nothing.
+        host.click(at: well)
+        host.click(at: Point(column: 2, row: 0))
+        #expect(settings.model == "Haiku" && !host.screen.contains("╭"))
     }
 }

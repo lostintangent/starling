@@ -113,7 +113,7 @@ private final class Channel {
         #expect(host.screen == "edited by vi" && host.frames > frames)
     }
 
-    @Test(.timeLimit(.minutes(1))) func sigtermAndSighupEndTheRunAndAStuckAppEndsASecondLater() async throws {
+    @Test(.timeLimit(.minutes(1))) func sigtermAndSighupEndTheRunAndAStuckAppEndsOnceItsGraceIsUp() async throws {
         let fixture = Bundle(for: Marker.self).bundleURL.deletingLastPathComponent().appending(path: "StarlingFixture").path
         // The run ends and gives the app back its terminal, so it exits on its own.
         for signal in [SIGTERM, SIGHUP] {
@@ -126,7 +126,7 @@ private final class Channel {
         try await stuck.wait(for: "ready")
         let started = ContinuousClock.now
         #expect(try await stuck.quit(with: SIGTERM) & 0x7f == SIGTERM)
-        #expect(started.duration(to: .now) >= .milliseconds(900))
+        #expect(started.duration(to: .now) >= .milliseconds(90))
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: ["exec", "fail"])
@@ -134,14 +134,14 @@ private final class Channel {
         let fixture = Bundle(for: Marker.self).bundleURL.deletingLastPathComponent().appending(path: "StarlingFixture").path
         // It execs itself, or the exec fails and it runs again in its own place.
         let app = try PseudoTerminal(fixture, environment: ["STARLING_FIXTURE_RESTARTS": restart])
-        let entries = Mutex(0)
+        let entries = Mutex((count: 0, isOn: false))
         try await app.wait(for: "the restarted app") { screen in
-            entries.withLock { $0 = screen.alternateScreenEntries }
+            entries.withLock { $0 = (screen.alternateScreenEntries, screen.isOnAlternateScreen) }
             return screen.screen.contains("restarted")
         }
         // The first entered the alternate screen, and the one it became drew there without leaving it or entering it
         // again, so the shell never showed between them.
-        #expect(entries.withLock { $0 } == 1)
+        #expect(entries.withLock { $0.count == 1 && $0.isOn })
         #expect(try await app.quit() == 0)
     }
 

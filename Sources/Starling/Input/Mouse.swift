@@ -1,16 +1,17 @@
-/// What the mouse did, where, and with which modifiers.
+/// What the mouse did, where, and with which modifiers. An app hears it through views, and a test names its wheel's
+/// `Direction`.
 public struct Mouse: Hashable, Sendable {
-    public var action: Action
-    public var position: Point
-    public var modifiers: Key.Modifiers
+    package var action: Action
+    package var position: Point
+    package var modifiers: Key.Modifiers
 
-    public init(_ action: Action, at position: Point, modifiers: Key.Modifiers = []) {
+    package init(_ action: Action, at position: Point, modifiers: Key.Modifiers = []) {
         self.action = action
         self.position = position
         self.modifiers = modifiers
     }
 
-    public enum Action: Hashable, Sendable {
+    package enum Action: Hashable, Sendable {
         case press(Button)
         case release(Button)
         /// A move with a button held.
@@ -20,7 +21,7 @@ public struct Mouse: Hashable, Sendable {
         case scroll(Direction)
     }
 
-    public enum Button: Hashable, Sendable {
+    package enum Button: Hashable, Sendable {
         case left, middle, right
         /// A button a terminal doesn't name, such as one released in the legacy encoding.
         case other(Int)

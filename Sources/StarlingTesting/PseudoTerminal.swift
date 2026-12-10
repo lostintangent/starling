@@ -157,14 +157,16 @@ public final class PseudoTerminal: @unchecked Sendable {
         }
     }
 
-    /// Presses `key`, ⌃C unless it says otherwise, and returns the program's exit status once it exits.
+    /// Presses `key`, ⌃C unless it says otherwise, and returns the program's exit status once it exits, as `waitpid`
+    /// gives it: an exit code shifted left eight bits, so `exit(3)` is `3 << 8`, or the signal that ended it.
     public func quit(with key: Key = Key("c", .control), timeout: Duration = .seconds(15)) async throws(Failure)
         -> Int32 {
         try await press(key)
         return try await waitForExit(within: timeout)
     }
 
-    /// Sends the program `signal`, as `kill` or a closing window does, and returns its exit status once it exits.
+    /// Sends the program `signal`, as `kill` or a closing window does, and returns its exit status once it exits, as
+    /// `waitpid` gives it.
     public func quit(with signal: Int32, timeout: Duration = .seconds(15)) async throws(Failure) -> Int32 {
         guard kill(processIdentifier, signal) == 0 else { throw Failure("Couldn't signal it.") }
         return try await waitForExit(within: timeout)
@@ -225,7 +227,7 @@ public final class PseudoTerminal: @unchecked Sendable {
 
 extension Key {
     /// The bytes a terminal without the kitty keyboard protocol sends for this key.
-    public var legacyBytes: [UInt8] {
+    package var legacyBytes: [UInt8] {
         let shift = modifiers.contains(.shift), alt = modifiers.contains(.alt), control = modifiers.contains(.control)
         // xterm's modifier parameter: one more than a bit for Shift, Alt and Control.
         let parameter = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (control ? 4 : 0)

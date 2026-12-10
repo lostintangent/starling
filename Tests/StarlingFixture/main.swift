@@ -5,8 +5,9 @@ import Starling
 /// `STARLING_FIXTURE_STICKS` set, its main actor then spins for good, as a stuck app's would. With
 /// `STARLING_FIXTURE_RESTARTS` set, it shows "restarting", ends keeping its screen and execs itself, or, set to
 /// "fail", execs what can't run and runs again in its own place. Either way the next shows "restarted". Once its run
-/// ends, it says so.
+/// ends, it says so. A signal gives it a tenth of a second to end, rather than a second.
 let environment = ProcessInfo.processInfo.environment
+endingGrace = .milliseconds(100)
 let restarts = environment["STARLING_FIXTURE_RESTARTS"]
 var isRestarted = CommandLine.arguments.contains("restarted")
 

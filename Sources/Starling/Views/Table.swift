@@ -1,12 +1,13 @@
-/// Rows of text in a table drawn in light box-drawing lines in `rule`, its first row the header in bold. Each column
-/// is as wide as its widest cell, or narrower in proportion when they don't all fit, with its cells wrapped to it.
+/// Rows of text in a table drawn in light box-drawing lines in `rule`, or the secondary ink, its first row the header
+/// in bold. Each column is as wide as its widest cell, or narrower in proportion when they don't all fit, with its
+/// cells wrapped to it.
 public struct Table: View, Primitive, @MainActor Equatable {
     var isHitTestable: Bool { true }
     var readsNothing: Bool { true }
     let rows: [[Text]]
-    let rule: Color
+    let rule: Color?
 
-    public init(_ rows: [[Text]], rule: Color) {
+    public init(_ rows: [[Text]], rule: Color? = nil) {
         self.rows = rows
         self.rule = rule
     }
@@ -79,7 +80,7 @@ public struct Table: View, Primitive, @MainActor Equatable {
 
     func draw(_ node: Node, in region: Region) {
         guard let state = node.cache as? (widths: [Int], heights: [Int]), !state.widths.isEmpty else { return }
-        let style = region.style.foreground(rule)
+        let style = region.style.foreground(rule ?? node.inherited.secondary)
         func line(_ left: String, _ middle: String, _ right: String, at row: Int) {
             var text = left
             for (index, width) in state.widths.enumerated() {

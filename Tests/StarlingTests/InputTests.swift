@@ -273,7 +273,7 @@ private final class Screen {
                 TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor)
                     .focused(screen.focus, equals: .composer)
             }
-            .drawer(isPresented: screen.isDrawerOpen, width: 4, onDismiss: { screen.isDrawerOpen = false }) {
+            .drawer(isPresented: Bindable(screen).isDrawerOpen, width: 4) {
                 Text("list").focused(screen.focus, equals: .list)
             }
         }
@@ -388,8 +388,9 @@ private final class Screen {
                     ForEach(["A", "B"], id: \.self) { chip in
                         Text(chip)
                             .onTapGesture { screen.openChip = screen.openChip == chip ? nil : chip }
-                            .popover(isPresented: screen.openChip == chip, arrowEdge: .bottom,
-                                     onDismiss: { if screen.openChip == chip { screen.openChip = nil } }) {
+                            .popover(isPresented: Binding(get: { screen.openChip == chip },
+                                                          set: { if !$0, screen.openChip == chip { screen.openChip = nil } }),
+                                     arrowEdge: .bottom) {
                                 Text("\(chip)'s list").onTapGesture { screen.taps += 10 }
                             }
                     }

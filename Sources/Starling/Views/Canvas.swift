@@ -27,8 +27,6 @@ public struct Region {
     public let style: Style
     /// How much of its own colors the region shows.
     let opacity: Double
-    /// How far its ink is mixed toward the terminal's foreground.
-    let flash: Double
     /// The terminal's own ink and fill, which a color mixes with when the terminal's own is all that's known.
     let ink: (UInt8, UInt8, UInt8)
     let paper: (UInt8, UInt8, UInt8)
@@ -87,7 +85,6 @@ public struct Region {
 
     func faded(_ style: Style) -> Style {
         var style = style
-        if flash > 0 { style.foreground = Color.mix(style.foreground.components(default: ink), ink, by: flash) }
         guard opacity < 1 else { return style }
         style.foreground = Color.mix(paper, style.foreground.components(default: ink), by: opacity)
         if style.background != .default {

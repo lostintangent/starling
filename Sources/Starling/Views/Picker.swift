@@ -2,9 +2,9 @@ import Observation
 
 /// A choice among `Text` options marked with `.tag`, as SwiftUI's: `Picker("Model", selection: $model) {
 /// ForEach(models) { Text($0.name).tag($0.id) } }`. It's a row whose title is its label, and its well shows the option
-/// chosen, or `currentValueLabel` when none is, with `▾`. ← and → step through the options. Space opens a menu under
-/// the well that keeps the keyboard: typing narrows the options and ranks them as `TextMatch` does, ↑ and ↓ move, ⏎
-/// chooses and ⎋ closes. A tag stands for the selection's value whether or not the selection is optional.
+/// chosen, or `currentValueLabel` when none is, with `▾`. ← and → step through the options. Space or a click opens a
+/// menu under the well that keeps the keyboard: typing narrows the options and ranks them as `TextMatch` does, ↑ and ↓
+/// or the pointer move, ⏎ or a click chooses, and ⎋ or a click away closes. A tag stands for the selection's value whether or not the selection is optional.
 public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, FormRow, FormChoice, InputHandler {
     let title: String
     let selection: Binding<SelectionValue>
@@ -28,7 +28,13 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
             Text("▾ ").foregroundStyle(node.inherited.secondary)
         }
         .background(.default)
-        .popover(isPresented: state.isOpen, arrowEdge: .bottom) { menu(state, node: node) }
+        // A click on the well opens the menu or closes it, and one outside it closes it.
+        .onTapGesture {
+            if state.isOpen { state.isOpen = false } else { open(state) }
+        }
+        .popover(isPresented: Binding(get: { state.isOpen }, set: { state.isOpen = $0 }), arrowEdge: .bottom) {
+            menu(state, node: node)
+        }
         children.append(ChildView(identity: [], view: LabeledContent(title) { well }))
     }
 
@@ -51,12 +57,19 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
                 Text("\(Text(isOn ? "▌" : " ").foregroundStyle(inherited.tint)) \(Text(shown[index].option.label.string, highlighting: shown[index].match))")
                     .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
                     .background(isOn ? colors.selection : colors.fill)
+                    // The pointer moves the one mark the arrows do, and a click chooses.
+                    .onTapGesture {
+                        choose(shown[index].option)
+                        state.isOpen = false
+                    }
+                    .onHover { if $0 { state.highlighted = index } }
+                    .hoverEffectDisabled()
             }
         }
         .padding(1)
         .frame(width: max(24, node.frame.size.columns - label), alignment: .leading)
-        .background(colors.fill)
-        .overlay {
+        // The edge is drawn under the options, so the pointer reaches them through it.
+        .background {
             Canvas { region in
                 let style = region.style.foreground(colors.rule), last = region.size.columns - 1
                 let rule = String(repeating: "─", count: max(0, last - 1))
@@ -68,6 +81,7 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
                 region.draw("╰\(rule)╯", at: Point(column: 0, row: region.size.rows - 1), style: style)
             }
         }
+        .background(colors.fill)
     }
 
     func handle(_ key: Key, node: Node, tree: ViewTree) -> KeyPress.Result {
@@ -93,12 +107,21 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
         guard step != 0 || key == Key(" ") else { return .ignored }
         let options = options, chosen = options.firstIndex(where: isChosen)
         if step == 0 {
-            (state.query, state.highlighted, state.isOpen) = ("", chosen ?? 0, true)
+            open(state, at: chosen)
         } else if !options.isEmpty {
             choose(options[((chosen ?? (step > 0 ? -1 : 0)) + step + options.count) % options.count])
         }
         return .handled
     }
+
+    /// Opens the menu with an empty filter, marking the option chosen, or the first.
+    private func open(_ state: PickerState, at chosen: Int? = nil) {
+        (state.query, state.highlighted, state.isOpen) = ("", (chosen ?? options.firstIndex(where: isChosen)) ?? 0, true)
+    }
+
+    // A click on a picker gives the keyboard to its row, as on any control.
+    func mount(_ node: Node, in tree: ViewTree) { tree.controls.insert(node.id) }
+    func unmount(_ node: Node, from tree: ViewTree) { tree.controls.remove(node.id) }
 
     private func choose(_ option: PickerOption) {
         if let value = option.tag.base as? SelectionValue { selection.wrappedValue = value }
@@ -115,13 +138,8 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
         var views: [ChildView] = []
         collect(content, at: [], into: &views)
         return views.compactMap { child in
-            var view = child.view, tag: AnyHashable?
-            while true {
-                if tag == nil, let tagged = view as? any TaggedView { tag = tagged.tag }
-                if let text = view as? Text { return tag.map { PickerOption(tag: $0, label: text) } }
-                guard let modifier = view as? any Modifier else { return nil }
-                view = modifier.content
-            }
+            guard let tag = Starling.tag(of: child.view), let label = text(in: child.view) else { return nil }
+            return PickerOption(tag: tag, label: label)
         }
     }
 }
@@ -141,6 +159,28 @@ struct Tagged<Content: View>: View, Modifier, TaggedView, Stateless {
 extension Tagged: @MainActor Equatable where Content: Equatable {}
 
 @MainActor protocol TaggedView { var tag: AnyHashable { get } }
+
+/// The tag a view stands for, through the modifiers around it.
+@MainActor
+func tag(of view: any View) -> AnyHashable? {
+    var view = view
+    while true {
+        if let tagged = view as? any TaggedView { return tagged.tag }
+        guard let modifier = view as? any Modifier else { return nil }
+        view = modifier.content
+    }
+}
+
+/// The text a view is, through the modifiers around it.
+@MainActor
+private func text(in view: any View) -> Text? {
+    var view = view
+    while true {
+        if let text = view as? Text { return text }
+        guard let modifier = view as? any Modifier else { return nil }
+        view = modifier.content
+    }
+}
 
 struct PickerOption {
     let tag: AnyHashable

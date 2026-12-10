@@ -68,11 +68,11 @@ struct TallyApp: App {
 try await TallyApp.run { TallyApp() }
 ```
 
-When `count` changes, only the text that reads it evaluates again, and only its two changed cells get written. ⌃C quits and ⌃Z suspends, unless a view handles them, and the terminal comes back however the app exits, even when it crashes.
+When `count` changes, the app's `body` evaluates again, since it read `count`, any view that comes back unchanged skips its subtree, and only the cells that changed get written. ⌃C quits and ⌃Z suspends, unless a view handles them, and the terminal comes back however the app exits, even when it crashes.
 
 ## Lay out a screen
 
-Layout is SwiftUI's, in whole cells: a parent proposes a size, the child picks its own, and stacks, frames, padding, spacers and overlays arrange the rest. A `List` only builds the rows around what it shows, so 10,000 rows cost about what a screenful does, and with a selection, the arrow keys (and `j` and `k`) move through it. `.focused` decides which view the keyboard goes to.
+Layout is SwiftUI's, in whole cells: a parent proposes a size, the child picks its own, and stacks, frames, padding, spacers and overlays arrange the rest. A `List` only builds the rows around what it shows, so 10,000 rows cost about what a screenful does, and with a selection, the arrow keys (and `j` and `k`) move through it. As in SwiftUI, a row is selected by its `ForEach` id, or by its `.tag`. `.focused` decides which view the keyboard goes to.
 
 ```swift
 // Workspace is an @Observable model with the channels, the open one, the draft and a Focus.
@@ -100,7 +100,7 @@ struct ChannelsApp: App {
 }
 ```
 
-`TextEditor` edits the way a terminal person expects, with ⌃A, ⌃E, ⌃W, ⌃U and Alt and the arrows by word, and grows a line at a time before it scrolls. A click puts the caret where you clicked. `Form` lines up labeled `TextField`s and `Picker`s, `.drawer` slides a pane in from the edge, `.popover` floats a menu over whatever's around it, and `.dimmed` dims what's under a panel. Clicking any control gives it the keyboard, just as you'd expect.
+`TextEditor` edits the way a terminal person expects, with ⌃A, ⌃E, ⌃W, ⌃U and Alt and the arrows by word, and grows a line at a time before it scrolls. A click puts the caret where you clicked. `Form` lines up labeled `TextField`s and `Picker`s, `.drawer` slides a pane in from the edge, `.popover` floats a menu over whatever's around it and closes when you click away, and `.dimmed` dims what's under a panel. Clicking any control gives it the keyboard, just as you'd expect.
 
 ## Use the terminal's features
 
@@ -129,6 +129,8 @@ struct Status: View {
 - **Other programs:** `@Environment(\.runInTerminal)` hands the terminal to a program like `$EDITOR` and takes it back when it exits. `quitKeepingScreen` lets an app exec its next version without the shell ever flashing in between.
 - **tmux:** Starling asks tmux what terminal it's drawing for, passes images and notifications through to it, and learns your prefix keys so you can show them.
 
+A view reads what Starling knows about the terminal with `@Environment`: its size, colors and capabilities, a cell's pixels, and actions such as `quit`. The environment is the terminal's alone, so an app hands its own models to its views as values.
+
 ## Make it move
 
 Every motion reads the same clock, so every spinner turns in step, and the clock only ticks while something is moving. Under `--reduce-motion`, or while the terminal isn't focused, each one simply shows where it ends.
@@ -139,8 +141,6 @@ Every motion reads the same clock, so every spinner turns in step, and the clock
 | A highlight sweeping along a status | `.shimmer()` |
 | A list springing to where you scrolled | `List` with a `ScrollPosition` |
 | A pane sliding in, and the screen dimming | `.drawer(isPresented:edge:width:)` and `.dimmed(_:)` |
-| A new row fading in | `.fadesIn(from:)` |
-| A count ticking up | `Count(_:label:)` |
 | Anything on a schedule | `TimelineView` |
 
 ## Test what it draws
@@ -186,10 +186,11 @@ Starling works in any terminal that speaks xterm, and takes advantage of what ea
 
 | Measure | Result |
 | --- | --- |
-| Build and diff a full 200 × 60 frame | 0.46 ms, 13 KB written |
-| The same frame, scrolled by a line | 0.45 ms, 94 bytes written |
-| Scroll a list of 5,000 messages by a line | 0.54 ms |
-| Lay out and draw a 200 × 60 screen of views | 0.74 ms |
+| Build and diff a full 200 × 60 frame that scrolled | 0.24 ms, 6.8 KB written |
+| The same, where the terminal scrolls a band | 0.23 ms, 94 bytes written |
+| Scroll a transcript of 5,000 messages by a line | 0.36 ms |
+| Lay out and draw a 200 × 60 screen of views from scratch | 0.45 ms |
+| Evaluate every view on that screen again | 1.3 ms |
 | A frame where nothing changed | Under 1 µs, nothing written |
 | Idle | Zero frames |
 

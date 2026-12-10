@@ -93,8 +93,6 @@ struct Inherited: Equatable {
     var opacity = 1.0
     /// The opacity an image shows, which a fade steps in quarters, since each is an image of its own to send.
     var imageOpacity = 1.0
-    /// How far text's ink is mixed toward the terminal's foreground, as a count flashes when it changes.
-    var flash = 0.0
     /// Where a shimmer's highlight is, for the text inside it.
     var shimmer: Shimmer?
     /// Whether the mouse passes over the node, as it does over what a drawer dims.

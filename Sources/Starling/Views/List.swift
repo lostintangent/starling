@@ -6,10 +6,12 @@ import Observation
 /// rows that don't show. The wheel scrolls it, and `.scrollPosition` lets the app read and move where it is.
 ///
 /// While the view it's in has the keyboard, Page Up and Page Down, and Space, scroll a list with rows out of view a page
-/// of its height less a line. A list with a selection, by its rows' ids, steps it instead: ↑, ↓, j and k to the next row that can be
+/// of its height less a line. A list with a selection steps it instead: ↑, ↓, j and k to the next row that can be
 /// selected, which `.selectionDisabled` keeps a row from being, and the page keys a page along. A click selects a row
 /// that doesn't take the click itself. The list scrolls the least that shows the selection whenever it changes, and
 /// each row draws whether it's the one selected, as the app knows.
+///
+/// A row's selection value is its id: a `ForEach` row's by its `id`, and any other row's by its `.tag`, as in SwiftUI.
 public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
     var isHitTestable: Bool { true }
     let content: Content
@@ -35,15 +37,15 @@ public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
         self.selection = ListSelection(selection)
     }
 
-    public init<Data, ID, Row: View, SelectionValue: Hashable>(
-        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<SelectionValue?>,
+    public init<Data, ID, Row: View>(
+        _ data: Data, id: KeyPath<Data.Element, ID>, selection: Binding<ID?>,
         @ViewBuilder rowContent: @escaping (Data.Element) -> Row) where Content == ForEach<Data, ID, Row> {
         content = ForEach(data, id: id, content: rowContent)
         self.selection = ListSelection(selection)
     }
 
-    public init<Data, Row: View, SelectionValue: Hashable>(
-        _ data: Data, selection: Binding<SelectionValue?>, @ViewBuilder rowContent: @escaping (Data.Element) -> Row)
+    public init<Data, Row: View>(
+        _ data: Data, selection: Binding<Data.Element.ID?>, @ViewBuilder rowContent: @escaping (Data.Element) -> Row)
         where Data.Element: Identifiable, Content == ForEach<Data, Data.Element.ID, Row> {
         content = ForEach(data, content: rowContent)
         self.selection = ListSelection(selection)
@@ -407,7 +409,8 @@ struct Rows {
         } else if let list = view as? any ViewList {
             for element in list.elements(at: path) { gather(element.view, at: element.identity) }
         } else {
-            segments.append(.view(AnyHashable(path), view))
+            // A row tagged for selection is known by its tag, and any other by where it is.
+            segments.append(.view(tag(of: view) ?? AnyHashable(path), view))
             count += 1
         }
     }

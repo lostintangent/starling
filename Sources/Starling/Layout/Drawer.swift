@@ -1,12 +1,12 @@
 extension View {
-    /// A pane `width` columns wide that slides in from `edge` over this view, which dims to 45% of its color while
-    /// the pane is out. It slides in over 180 ms and out over 140 ms, or appears at once under reduced motion. A click
-    /// on the dimmed view calls `onDismiss`, and when it lands on a text editor, the editor takes it too.
-    public func drawer<Drawer: View>(isPresented: Bool, edge: HorizontalEdge = .leading, width: Int,
-                                     onDismiss: (@MainActor () -> Void)? = nil,
+    /// A pane `width` columns wide that slides in from `edge` over this view while `isPresented`, and this view dims to
+    /// 45% of its color while the pane is out. It slides in over 180 ms and out over 140 ms, or appears at once under
+    /// reduced motion. A click on the dimmed view sets `isPresented` to false, and when it lands on a text editor, the
+    /// editor takes it too.
+    public func drawer<Drawer: View>(isPresented: Binding<Bool>, edge: HorizontalEdge = .leading, width: Int,
                                      @ViewBuilder content: () -> Drawer) -> some View {
-        DrawerView(isPresented: isPresented, edge: edge, width: width, onDismiss: onDismiss, base: self,
-                   drawer: content())
+        DrawerView(isPresented: isPresented.wrappedValue, edge: edge, width: width,
+                   onDismiss: { isPresented.wrappedValue = false }, base: self, drawer: content())
     }
 }
 
@@ -15,7 +15,7 @@ struct DrawerView<Base: View, Drawer: View>: View, Primitive, InputHandler {
     let isPresented: Bool
     let edge: HorizontalEdge
     let width: Int
-    let onDismiss: (@MainActor () -> Void)?
+    let onDismiss: @MainActor () -> Void
     let base: Base
     let drawer: Drawer
 
@@ -50,7 +50,7 @@ struct DrawerView<Base: View, Drawer: View>: View, Primitive, InputHandler {
         guard isPresented, case .press = mouse.action else { return .ignored }
         let pane = node.children.dropFirst().first?.frame
         guard pane.map({ !$0.contains(mouse.position) }) ?? true else { return .ignored }
-        onDismiss?()
+        onDismiss()
         if let base = node.children.first { tree.passClickToField(mouse, in: base) }
         return .handled
     }

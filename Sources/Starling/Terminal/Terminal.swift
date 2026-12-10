@@ -1,10 +1,15 @@
 import Darwin
 import Dispatch
+import Foundation
 import Synchronization
 
 /// The terminal Starling draws into and reads from: the process's controlling terminal, taken over in raw mode on
 /// the alternate screen with the best modes it has, and put back exactly as it was however the app exits, crashes
 /// included.
+/// How long a signal gives the app to end before the terminal goes back and the process ends anyway: a second, which
+/// a test's app shortens.
+package nonisolated(unsafe) var endingGrace = Duration.seconds(1)
+
 final class Terminal: Sendable {
     /// What the probe at launch found: what the terminal can do, and its colors, which seed the environment.
     let probe: Probe
@@ -218,9 +223,15 @@ final class Terminal: Sendable {
 }
 
 /// Why a terminal can't be opened.
-public enum TerminalError: Error, Hashable, Sendable {
+public enum TerminalError: LocalizedError, Hashable, Sendable {
     /// The process has no terminal, as when its input and output are both redirected.
     case notATerminal
+
+    public var errorDescription: String? {
+        switch self {
+        case .notATerminal: "This app runs in a terminal, and its input and output aren't one."
+        }
+    }
 }
 
 /// Reads the terminal's input on a queue of its own: its bytes, the resizes SIGWINCH announces, and SIGCONT after a
@@ -339,13 +350,13 @@ private final class Reader: @unchecked Sendable {
         }
     }
 
-    /// Asks the app to end. If it hasn't ended a second later, as when its main actor is stuck, the terminal goes
+    /// Asks the app to end. If it hasn't ended `endingGrace` later, as when its main actor is stuck, the terminal goes
     /// back and the process ends as the signal would have ended it.
     private func ended(by signal: Int32) {
         continuation.yield(.terminate)
         guard !isEnding else { return }
         isEnding = true
-        DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(Int(endingGrace / .milliseconds(1)))) {
             RawMode.restore()
             Darwin.signal(signal, SIG_DFL)
             kill(getpid(), signal)

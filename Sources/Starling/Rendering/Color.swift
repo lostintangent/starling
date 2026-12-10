@@ -32,7 +32,7 @@ public enum ColorScheme: Hashable, Sendable {
     case dark, light
 
     /// Light or dark as a background is: light when it's lighter than middle gray.
-    public init(background: Color) {
+    package init(background: Color) {
         guard case .rgb(let red, let green, let blue) = background else {
             self = .dark
             return
@@ -50,7 +50,7 @@ public enum ColorScheme: Hashable, Sendable {
 
 extension Color {
     /// The nearest color a terminal of `depth` draws, or the terminal's own where it draws none.
-    public func reduced(to depth: ColorDepth) -> Color {
+    package func reduced(to depth: ColorDepth) -> Color {
         switch (self, depth) {
         case (.default, _), (_, .truecolor): self
         case (_, .none): .default

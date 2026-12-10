@@ -105,9 +105,12 @@ public struct LabeledContent<Content: View>: View, Primitive, FormRow {
 }
 
 /// A field for a line of text, or with a vertical axis, for lines that wrap and grow within `.lineLimit`'s range. It
-/// edits as a `TextEditor` does, in a well of the terminal's own background, and its title is its prompt when it has
-/// none, as in SwiftUI.
-public struct TextField: View {
+/// edits as a `TextEditor` does, in a well of the terminal's own background. As in SwiftUI, a field that's a form's
+/// row is labeled with its title, and anywhere else its title is its prompt when it has none.
+public struct TextField: View, Primitive, FormRow {
+    // It reads only what it inherits, and its editor reads the text.
+    var readsNothing: Bool { true }
+
     let title: String
     let text: Binding<String>
     let prompt: Text?
@@ -120,14 +123,20 @@ public struct TextField: View {
         self.axis = axis
     }
 
-    public var body: some View {
-        var editor = TextEditor(text: text, prompt: prompt ?? Text(title))
+    func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
+        let isRow = node.inherited.formLabelWidth != nil
+        var editor = TextEditor(text: text, prompt: isRow ? prompt : prompt ?? Text(title))
         editor.allowsNewlines = axis == .vertical
-        return HStack(spacing: 0) {
+        let field = HStack(spacing: 0) {
             Text(" ")
             if axis == .vertical { editor } else { editor.lineLimit(1) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.default)
+        if isRow {
+            children.append(ChildView(identity: [.first], view: LabeledContent(title) { field }))
+        } else {
+            children.append(ChildView(identity: [.second], view: field))
+        }
     }
 }

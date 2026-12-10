@@ -48,7 +48,7 @@ public struct Capabilities: Hashable, Sendable {
 
     /// The same terminal inside tmux, as tmux draws for `client`: it draws images only if that terminal draws kitty's
     /// placeholders through tmux.
-    public func attached(to client: TmuxClient?) -> Capabilities {
+    package func attached(to client: TmuxClient?) -> Capabilities {
         Capabilities(synchronizedOutput: synchronizedOutput, colorSchemeReports: colorSchemeReports,
                      inBandResize: inBandResize, leftRightMargins: leftRightMargins, kittyKeyboard: kittyKeyboard,
                      kittyGraphics: client?.drawsPlaceholders ?? false, inlineImages: false, progressReports: false,

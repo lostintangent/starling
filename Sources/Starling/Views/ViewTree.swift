@@ -462,7 +462,7 @@ package final class ViewTree {
         if node.isHovered, node.inherited.isLit { buffer.fill(visible, style: Style(background: node.inherited.style.background)) }
         node.primitive?.draw(node, in: Region(buffer: buffer, bounds: node.frame, clip: visible,
                                               style: node.inherited.style, opacity: node.inherited.opacity,
-                                              flash: node.inherited.flash, ink: drawing.ink, paper: drawing.paper,
+                                              ink: drawing.ink, paper: drawing.paper,
                                               node: node.id, reducesMotion: drawing.reducesMotion,
                                               imagePlaceholders: drawing.imagePlaceholders))
         for child in node.children where !child.isFloating { draw(child, clip: visible, drawing) }
