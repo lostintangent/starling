@@ -242,7 +242,9 @@ extension ViewTree {
         default: hover(at: mouse.position)
         }
         let hit = node(at: mouse.position)
-        if case .press = mouse.action, dismissPopovers(for: mouse), !takesPressPastPopover(hit) { return true }
+        if case .press = mouse.action, dismissPopovers(for: mouse), !takesPressPastPopover(hit, at: mouse.position) {
+            return true
+        }
         if mouse.action == .press(.left), let hit, !hit.inherited.isInert { focusControl(around: hit) }
         return bubble(from: hit) { $0.handle(mouse, node: $1, tree: self) }
     }

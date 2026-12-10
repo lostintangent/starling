@@ -378,7 +378,7 @@ private final class Screen {
         #expect(!host.screen.hasSuffix("row 0") && host.terminal.style(at: Point(column: 10, row: 1)).background != unlit)
     }
 
-    @Test func aClickOutsideAGlancePopoverClosesItAndReachesOnlyAFieldOrAnotherChip() {
+    @Test func aClickOutsideABoundPopoverClosesItAndReachesOnlyAFieldOrAnotherChip() {
         let screen = Screen()
         screen.draft = "hello world"
         let host = TestHost(size: Size(columns: 20, rows: 6)) {
@@ -386,13 +386,19 @@ private final class Screen {
                 Text("transcript").onTapGesture { screen.taps += 1 }
                 HStack(spacing: 1) {
                     ForEach(["A", "B"], id: \.self) { chip in
-                        Text(chip)
-                            .onTapGesture { screen.openChip = screen.openChip == chip ? nil : chip }
-                            .popover(isPresented: Binding(get: { screen.openChip == chip },
-                                                          set: { if !$0, screen.openChip == chip { screen.openChip = nil } }),
-                                     arrowEdge: .bottom) {
-                                Text("\(chip)'s list").onTapGesture { screen.taps += 10 }
-                            }
+                        let isOpen = Binding(get: { screen.openChip == chip },
+                                             set: { if !$0, screen.openChip == chip { screen.openChip = nil } })
+                        let tap: @MainActor () -> Void = { screen.openChip = screen.openChip == chip ? nil : chip }
+                        let list = Text("\(chip)'s list").onTapGesture { screen.taps += 10 }
+                        // A's popover holds its tap, as a reaction chip's does, and B's tap holds its popover, over
+                        // blank cells beside its text, as a row's does.
+                        if chip == "A" {
+                            Text(chip).onTapGesture(perform: tap).popover(isPresented: isOpen, arrowEdge: .bottom) { list }
+                        } else {
+                            Text(chip).frame(width: 3, alignment: .leading)
+                                .popover(isPresented: isOpen, arrowEdge: .bottom) { list }
+                                .onTapGesture(perform: tap)
+                        }
                     }
                 }
                 Spacer().frame(height: 3)
@@ -412,10 +418,12 @@ private final class Screen {
         host.click(at: Point(column: 0, row: 1))
         host.click(at: Point(column: 2, row: 0))
         #expect(screen.openChip == nil && screen.taps == 10)
-        // A click on another chip switches to its list.
+        // A click on another chip switches to its list, whichever way round it holds its tap.
         host.click(at: Point(column: 0, row: 1))
-        host.click(at: Point(column: 2, row: 1))
+        host.click(at: Point(column: 4, row: 1))
         #expect(screen.openChip == "B")
+        host.click(at: Point(column: 0, row: 1))
+        #expect(screen.openChip == "A")
         // A click on a field closes it and lands there.
         host.click(at: Point(column: 6, row: 5))
         #expect(screen.openChip == nil && screen.focus.current == .composer && screen.cursor == 6)

@@ -91,16 +91,19 @@ extension ViewTree {
         return dismissed
     }
 
-    /// Whether a press that closed a popover still reaches `hit`: a text field, or the anchor of a popover that a
-    /// press outside it closes.
-    func takesPressPastPopover(_ hit: Node?) -> Bool {
-        var current = hit, child: Node?
+    /// Whether a press at `point` that closed a popover still reaches `hit`: a text field, or the anchor of a popover
+    /// that a press outside it closes, wherever the view that takes the press is around it.
+    func takesPressPastPopover(_ hit: Node?, at point: Point) -> Bool {
+        var current = hit
         while let next = current {
             if next.view is TextEditor { return true }
-            if let popover = next.primitive as? any Dismissible, popover.onDismiss != nil,
-               child?.identity.first == .first { return true }
-            child = next
             current = next.parent
+        }
+        for id in dismissibles {
+            guard let node = nodes[id], (node.primitive as? any Dismissible)?.onDismiss != nil else { continue }
+            if node.children.contains(where: { $0.identity.first == .first && $0.isPlaced && $0.frame.contains(point) }) {
+                return true
+            }
         }
         return false
     }
