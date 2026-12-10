@@ -43,6 +43,8 @@ package struct Renderer {
     /// The title the terminal shows, or nil for its own, and whether it shows progress.
     private var title: String?
     private var showsProgress = false
+    /// The shape the terminal shows the pointer in, or nil for its own.
+    private var pointerStyle: PointerStyle?
 
     package init(capabilities: Capabilities) {
         self.capabilities = capabilities
@@ -56,6 +58,7 @@ package struct Renderer {
         // Leaving puts back the terminal's own title and clears its progress.
         title = nil
         showsProgress = false
+        pointerStyle = nil
         for id in storedImages.keys { storedImages[id]!.isSent = false }
     }
 
@@ -117,6 +120,7 @@ package struct Renderer {
         placeCursor(buffer.cursor, size: size, start: start, into: &output)
         if output.count > start, capabilities.synchronizedOutput { output.append("\u{1b}[?2026l") }
         writeTitleAndProgress(of: buffer, into: &output)
+        writePointerStyle(of: buffer, into: &output)
         postNotifications(of: buffer, into: &output)
         if buffer.compact(alongside: &front) {
             sequences = []
@@ -128,6 +132,7 @@ package struct Renderer {
     /// test terminal that takes the cells straight from the buffer.
     package mutating func renderTerminalState(of buffer: Buffer, into output: inout [UInt8]) {
         writeTitleAndProgress(of: buffer, into: &output)
+        writePointerStyle(of: buffer, into: &output)
         postNotifications(of: buffer, into: &output)
     }
 
@@ -383,6 +388,13 @@ package struct Renderer {
             buffer.dirtyRows[row] = true
         }
         if shift > 0 { for row in rows { move(row) } } else { for row in rows.reversed() { move(row) } }
+    }
+
+    /// Tells the terminal the pointer's shape, when it changed and the terminal draws it.
+    private mutating func writePointerStyle(of buffer: Buffer, into output: inout [UInt8]) {
+        guard let names = capabilities.pointerShapeNames, buffer.pointerStyle != pointerStyle else { return }
+        pointerStyle = buffer.pointerStyle
+        output.append(contentsOf: PointerStyle.sequence(pointerStyle, in: names).utf8)
     }
 
     /// Tells the terminal the buffer's title and progress, when they changed. A title that goes puts back the

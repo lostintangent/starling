@@ -11,6 +11,8 @@ package final class Buffer {
     package var title: String?
     /// Whether the terminal's progress indicator shows, one that never ends.
     package var showsProgress = false
+    /// The shape of the mouse pointer, or nil for the terminal's own.
+    var pointerStyle: PointerStyle?
     /// The notifications to post with the next frame.
     var notifications: [TerminalNotification] = []
     /// The images the frame's placeholders show, which the renderer sends the terminal before any of their cells.

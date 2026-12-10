@@ -46,6 +46,14 @@ public struct Capabilities: Hashable, Sendable {
         self.tmux = tmux
     }
 
+    /// The names the terminal reads a pointer's shape by, or nil where it doesn't draw one. Inside tmux it's nil,
+    /// since tmux would keep the shape over its other panes.
+    var pointerShapeNames: PointerStyle.Names? {
+        guard tmux == nil, let name = name?.lowercased() else { return nil }
+        if name.hasPrefix("ghostty") || name.hasPrefix("kitty") { return .css }
+        return Probe.isITerm2(from: (3, 7), name: name) ? .x11 : nil
+    }
+
     /// The same terminal inside tmux, as tmux draws for `client`: it draws images only if that terminal draws kitty's
     /// placeholders through tmux.
     package func attached(to client: TmuxClient?) -> Capabilities {
@@ -86,7 +94,7 @@ struct Probe {
     ).utf8)
 
     /// Whether `name` is iTerm2 at `version` or later, as "iTerm2 3.7.9" or "iTerm.app 3.7.9" names it.
-    private static func isITerm2(from version: (Int, Int), name: String?) -> Bool {
+    static func isITerm2(from version: (Int, Int), name: String?) -> Bool {
         guard let name, name.lowercased().hasPrefix("iterm"), let number = name.split(separator: " ").last else {
             return false
         }

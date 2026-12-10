@@ -192,6 +192,7 @@ final class Terminal: Sendable {
         if capabilities?.kittyKeyboard ?? false { text += "\u{1b}[<u" }
         text += "\u{1b}[?1004l\u{1b}[?2004l\u{1b}[?1006l\u{1b}[?1003l\u{1b}[?1002l\u{1b}[?1000l"
         if capabilities?.progressReports ?? false { text += "\u{1b}]9;4;0\u{1b}\\" }
+        if let names = capabilities?.pointerShapeNames { text += PointerStyle.sequence(nil, in: names) }
         // An empty title before the saved one comes back leaves the terminal's own where it keeps no saved title.
         text += "\u{1b}]8;;\u{1b}\\\u{1b}[0m\u{1b}[0 q\u{1b}[?7h"
         if !keepingScreen { text += "\u{1b}[?25h\u{1b}[?1049l\u{1b}]2;\u{1b}\\\u{1b}[23;0t" }

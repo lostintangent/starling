@@ -40,12 +40,17 @@ struct HoverHandler<Content: View>: View, Modifier, Stateless {
 
 extension ViewTree {
     /// Lights what's under the pointer at `point`, the nearest view the pointer lights, and unlights what was, or
-    /// unlights it with no point, as a key or the window losing focus does. It returns whether that changed.
+    /// unlights it with no point, as a key or the window losing focus does, and shows the pointer style of what's under
+    /// it. It returns whether either changed.
     @discardableResult
     func hover(at point: Point?) -> Bool {
         pointer = point
-        let target = point.flatMap { hoverTarget(from: node(at: $0)) }
-        guard target?.id != hovered?.id else { return false }
+        let hit = point.flatMap { node(at: $0) }
+        let style = pointerStyle(from: hit)
+        let styleChanged = style != buffer.pointerStyle
+        buffer.pointerStyle = style
+        let target = hoverTarget(from: hit)
+        guard target?.id != hovered?.id else { return styleChanged }
         let left = hovered
         hovered = target
         if let left { light(left, false) }

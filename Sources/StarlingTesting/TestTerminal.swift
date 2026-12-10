@@ -30,6 +30,9 @@ public struct TestTerminal {
     private var savedTitles: [String?] = []
     /// Whether its progress indicator shows, as OSC 9;4 sets it.
     public private(set) var showsProgress = false
+    /// The pointer's shape as OSC 22 last named it, which is empty for the terminal's own, or nil if nothing has
+    /// named one.
+    public private(set) var pointerShape: String?
     /// The desktop notifications it posted, from OSC 9, 99 or 777, as its title and body.
     public private(set) var notifications: [(title: String, body: String)] = []
     /// An OSC 99 notification still being written, by its identifier.
@@ -546,6 +549,10 @@ public struct TestTerminal {
         if sequence.starts(with: "]2;".utf8) {
             let text = String(decoding: sequence.dropFirst(3), as: UTF8.self)
             title = text.isEmpty ? nil : text
+            return
+        }
+        if sequence.starts(with: "]22;".utf8) {
+            pointerShape = String(decoding: sequence.dropFirst(4), as: UTF8.self)
             return
         }
         if sequence.starts(with: "]9;4;".utf8) {

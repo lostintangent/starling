@@ -381,6 +381,32 @@ private final class Screen {
         #expect(host.terminal.style(at: edge).foreground == rule)
     }
 
+    @Test(arguments: [("ghostty 1.2.3", "ew-resize", ""), ("iTerm2 3.7.0", "sb_h_double_arrow", ""),
+                      ("Apple_Terminal 470", nil, nil)])
+    func aPaneEdgeShowsAResizePointerWhereTheTerminalDrawsOne(name: String, shape: String?, reset: String?) {
+        let host = TestHost(size: Size(columns: 6, rows: 2), capabilities: Capabilities(colorDepth: .truecolor, name: name)) {
+            HStack(spacing: 0) {
+                Text("list")
+                Text("│\n│").pointerStyle(.columnResize)
+                Text("x")
+            }
+        }
+        host.move(to: Point(column: 4, row: 1))
+        #expect(host.terminal.pointerShape == shape)
+        host.move(to: .zero)
+        #expect(host.terminal.pointerShape == reset)
+    }
+
+    @Test func insideTmuxThePointerKeepsItsShape() {
+        let client = TmuxClient(terminal: "ghostty", passesThrough: true)
+        let capabilities = Capabilities(colorDepth: .truecolor, name: "tmux 3.5").attached(to: client)
+        let host = TestHost(size: Size(columns: 4, rows: 1), capabilities: capabilities) {
+            Text("│").pointerStyle(.columnResize)
+        }
+        host.move(to: .zero)
+        #expect(host.terminal.pointerShape == nil)
+    }
+
     @Test func aQuietControlBrightensWhileLitAndTheWheelLightsWhatItBrings() {
         let host = TestHost(size: Size(columns: 12, rows: 2)) {
             VStack(alignment: .leading, spacing: 0) {

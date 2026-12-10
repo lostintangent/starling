@@ -175,9 +175,9 @@ Starling works in any terminal that speaks xterm, and takes advantage of what ea
 | Terminal | Pictures | Keys | Extras |
 | --- | --- | --- | --- |
 | [Mutation](https://github.com/lostintangent/mutation) | kitty graphics | kitty keyboard | Synchronized frames, progress, notifications, and the same character widths as Starling |
-| Ghostty | kitty graphics | kitty keyboard | Synchronized frames, progress, notifications |
-| kitty | kitty graphics | kitty keyboard | Synchronized frames, notifications |
-| iTerm2 | kitty graphics from 3.7.10, inline images before | kitty keyboard | Synchronized frames, progress, notifications |
+| Ghostty | kitty graphics | kitty keyboard | Synchronized frames, progress, notifications, pointer shapes |
+| kitty | kitty graphics | kitty keyboard | Synchronized frames, notifications, pointer shapes |
+| iTerm2 | kitty graphics from 3.7.10, inline images before | kitty keyboard | Synchronized frames, progress, notifications, pointer shapes from 3.7 |
 | WezTerm | Inline images | kitty keyboard where configured | Synchronized frames, notifications |
 | VS Code | Inline images with its image addon, half blocks otherwise | Legacy | Synchronized frames |
 | Terminal.app | Half blocks | Legacy | |
