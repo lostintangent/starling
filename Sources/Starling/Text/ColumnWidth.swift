@@ -14,6 +14,18 @@ public enum ColumnWidth {
     /// columns after the character's.
     public static func of(_ character: Character) -> Int { of(scalars: character.unicodeScalars) }
 
+    /// The columns a string takes on one line, or nil when it breaks the line.
+    static func ofLine(_ text: some StringProtocol) -> Int? {
+        text.readingCharacters { reader in
+            var columns = reader.readPrintableASCII()
+            while let (character, _) = reader.next() {
+                if character.isNewline { return nil }
+                columns += character.width + reader.readPrintableASCII()
+            }
+            return columns
+        }
+    }
+
     /// The columns the scalars of one character take.
     static func of(scalars: some Sequence<Unicode.Scalar>) -> Int {
         var iterator = scalars.makeIterator()

@@ -96,6 +96,11 @@ public struct Text: View, Primitive, Equatable {
     // MARK: Layout
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
+        // With no columns, a text is a line of nothing, which a stack asks for to learn the least it needs.
+        if proposal.columns == 0 {
+            let isEmpty = runs.allSatisfy(\.string.isEmpty)
+            return Size(columns: 0, rows: max(isEmpty ? 0 : 1, node.inherited.minimumLines))
+        }
         let lines = layout(of: node, width: proposal.columns, rows: proposal.rows)
         var width = 0
         for line in lines { width = max(width, line.width) }
@@ -105,8 +110,9 @@ public struct Text: View, Primitive, Equatable {
 
     func draw(_ node: Node, in region: Region) {
         let lines = layout(of: node, width: region.size.columns, rows: region.size.rows)
-        let shimmer = node.inherited.shimmer
-        for (row, line) in lines.enumerated() where row < region.size.rows {
+        let shimmer = node.inherited.shimmer, shown = region.shown
+        for row in shown.minRow..<min(lines.count, shown.maxRow) {
+            let line = lines[row]
             var column = 0
             for piece in line.pieces {
                 let style = runs[piece.run].emphasis.applied(to: region.style, isHovered: node.inherited.isHovered)
@@ -129,8 +135,7 @@ public struct Text: View, Primitive, Equatable {
 
     /// The lines the text takes at a width, which a node keeps for the width it was last laid out at.
     private func layout(of node: Node, width: Int?, rows: Int?) -> [Line] {
-        // No rows lays out as one, which is all a text shows of itself at any height.
-        let key = TextLayout.Key(width: width, rows: rows.map { max(1, $0) }, lineLimit: node.inherited.lineLimit,
+        let key = TextLayout.Key(width: width, rows: rows, lineLimit: node.inherited.lineLimit,
                                  truncationMode: node.inherited.truncationMode)
         // A text's lines hold until its node is given a different text.
         let cache = (node.cache as? TextLayout).flatMap { $0.version == node.version ? $0 : nil }
@@ -177,9 +182,9 @@ public struct Text: View, Primitive, Equatable {
             }
             return pieces
         }
-        let maximum = max(1, min(key.lineLimit ?? .max, key.rows ?? .max))
+        let maximum = key.maximum
         var ranges: [Range<String.Index>]
-        if let width = key.width, key.lineLimit != 1 {
+        if let width = key.width, key.wraps {
             ranges = string.wrapped(toWidth: width).map { $0.startIndex..<$0.endIndex }
         } else {
             ranges = string.split(separator: "\n", omittingEmptySubsequences: false).map { $0.startIndex..<$0.endIndex }
@@ -249,11 +254,21 @@ public struct Text: View, Primitive, Equatable {
 
 /// A text's lines at the widths it was last laid out at.
 final class TextLayout {
+    /// What decides a text's lines: its width, how many lines it may take, whether it wraps, and how it's cut.
     struct Key: Hashable {
         var width: Int?
-        var rows: Int?
-        var lineLimit: Int?
+        var maximum: Int
+        var wraps: Bool
         var truncationMode: Text.TruncationMode
+
+        /// The key for a proposal of `width` and `rows` under a line limit. No rows lays out as one, which is all a
+        /// text shows of itself at any height, so proposals that leave the same lines share one key.
+        init(width: Int?, rows: Int?, lineLimit: Int?, truncationMode: Text.TruncationMode) {
+            self.width = width
+            maximum = max(1, min(lineLimit ?? .max, rows ?? .max))
+            wraps = lineLimit != 1
+            self.truncationMode = truncationMode
+        }
     }
 
     /// The value of its node the lines are for.
@@ -266,12 +281,12 @@ final class TextLayout {
         self.version = version
         var pieces: [Text.Piece] = [], width = 0
         for (index, run) in runs.enumerated() where !run.string.isEmpty {
-            guard !run.string.contains(where: \.isNewline) else {
+            guard let runWidth = ColumnWidth.ofLine(run.string) else {
                 line = []
                 return
             }
             pieces.append(Text.Piece(text: run.string[...], run: index))
-            width += ColumnWidth.of(run.string)
+            width += runWidth
         }
         line = pieces.isEmpty ? [] : [Text.Line(pieces: pieces, width: width)]
     }

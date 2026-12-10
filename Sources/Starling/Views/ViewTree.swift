@@ -54,6 +54,7 @@ package final class ViewTree {
         buffer.resize(to: size)
         environment.size = size
         root.needsLayout = true
+        placesEverything = true
         damage = [buffer.bounds]
     }
 
@@ -137,6 +138,9 @@ package final class ViewTree {
     var timelines: Set<Int> = []
     /// The nodes that move, and want the next frame.
     private var animating: Set<Int> = []
+    /// Whether the next layout places every node, as after a resize, when what a panel floats beside has room to change
+    /// though the panel's anchor doesn't move.
+    private var placesEverything = false
     /// The tree that last drew, for `Clipboard.copy`, which an app calls from wherever it is.
     static weak var current: ViewTree?
     /// How often a motion that moves every frame draws: 60 times a second.
@@ -219,6 +223,8 @@ package final class ViewTree {
     }
 
     private func reconcile(_ node: Node, with views: [ChildView]) {
+        // A leaf, as most text is, has no children to pass anything to.
+        if views.isEmpty, node.children.isEmpty { return }
         var inherited = node.inherited
         node.primitive?.inherit(&inherited, from: node)
         // Most often the children come back as they were, in order, and each keeps its node.
@@ -319,6 +325,11 @@ package final class ViewTree {
         if !node.needsLayout { node.staleSizes = node.sizes }
         node.needsLayout = true
         changed.append(node)
+        var current: Node? = node
+        while let next = current, !next.needsPlacing {
+            next.needsPlacing = true
+            current = next.parent
+        }
     }
 
     /// Lays out what changed. A node that's still every size it was asked for is placed again in its own frame, and
@@ -359,6 +370,7 @@ package final class ViewTree {
             let bounds = buffer.bounds
             _ = size(of: root, for: ProposedViewSize(bounds.size))
             place(root, in: bounds)
+            placesEverything = false
         }
     }
 
@@ -409,7 +421,11 @@ package final class ViewTree {
             damage(bounds)
             node.frame = bounds
             node.isPlaced = true
+        } else if !node.needsPlacing, !placesEverything {
+            // Nothing inside changed and it stays where it was, so neither does anything inside it.
+            return
         }
+        node.needsPlacing = false
         if let primitive = node.primitive {
             primitive.placeSubviews(of: node, in: bounds, tree: self)
         } else {

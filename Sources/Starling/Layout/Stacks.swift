@@ -142,10 +142,10 @@ enum Stack {
             // When every view fits at the most it could be offered, with room left for the spacers' least, none
             // competes for space: each takes that, and the spacers share what's left.
             offer[axis] = remaining
-            var along = 0, spacersLeast = 0, spacers: [Int] = []
+            var along = 0, spacersLeast = 0, spacerCount = 0
             for index in children.indices {
                 if let spacer = children[index].view as? Spacer {
-                    spacers.append(index)
+                    spacerCount += 1
                     spacersLeast += spacer.minLength
                 } else {
                     sizes[index] = tree.size(of: children[index], for: offer)
@@ -153,19 +153,26 @@ enum Stack {
                 }
             }
             if along + spacersLeast <= remaining {
-                var left = remaining - along, peers = spacers.count
-                // The spacer that needs the most is offered its share first, as below.
-                if peers > 1 {
-                    spacers.sort { (children[$0].view as! Spacer).minLength > (children[$1].view as! Spacer).minLength }
-                }
-                for index in spacers {
+                var left = remaining - along, peers = spacerCount
+                func share(_ index: Int) {
                     offer[axis] = left / peers
                     sizes[index] = tree.size(of: children[index], for: offer)
                     left -= sizes[index][axis]
                     peers -= 1
                 }
+                if spacerCount == 1 {
+                    for index in children.indices where children[index].view is Spacer { share(index) }
+                } else if spacerCount > 1 {
+                    // The spacer that needs the most is offered its share first, as below.
+                    let spacers = children.indices.filter { children[$0].view is Spacer }
+                    for index in spacers.sorted(by: {
+                        (children[$0].view as! Spacer).minLength > (children[$1].view as! Spacer).minLength
+                    }) { share(index) }
+                }
             } else {
-                for index in spacers { sizes[index] = tree.size(of: children[index], for: offer) }
+                for index in children.indices where children[index].view is Spacer {
+                    sizes[index] = tree.size(of: children[index], for: offer)
+                }
                 var smallest = [Int](repeating: 0, count: children.count)
                 var flexibility = [Int](repeating: 0, count: children.count)
                 offer[axis] = 0

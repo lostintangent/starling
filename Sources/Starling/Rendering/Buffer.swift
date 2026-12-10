@@ -94,6 +94,16 @@ package final class Buffer {
     /// A wide character that would cross the clip's edge draws as a blank.
     @discardableResult
     package func draw(_ text: some StringProtocol, at point: Point, style: Style = .plain, clip: Rect? = nil) -> Int {
+        drawText(text, at: point, style: style, clip: clip)
+    }
+
+    /// Draws a string as above, which a caller in another module reaches without going through generics.
+    @discardableResult
+    package func draw(_ text: String, at point: Point, style: Style = .plain, clip: Rect? = nil) -> Int {
+        drawText(text, at: point, style: style, clip: clip)
+    }
+
+    private func drawText(_ text: some StringProtocol, at point: Point, style: Style, clip: Rect?) -> Int {
         let clip = (clip ?? bounds).intersection(bounds)
         guard point.row >= clip.minRow, point.row < clip.maxRow else {
             return point.column + ColumnWidth.of(text)

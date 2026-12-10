@@ -37,6 +37,9 @@ final class Node {
     var staleSizes: [(proposal: ProposedViewSize, size: Size)] = []
     /// The layout pass that last placed the node.
     var placedInPass = 0
+    /// Whether it or a node inside it changed since it was last placed, so its children are placed again even where
+    /// it stays.
+    var needsPlacing = true
     /// What a primitive keeps between frames, such as a text's wrapped lines or a list's row heights.
     var cache: Any?
     /// Counts the node's tracked evaluations, so a change to what an earlier one read is ignored.
