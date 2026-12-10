@@ -6,8 +6,6 @@
 /// or one that forgot a height, learns them again.
 public struct Viewport<Data: RandomAccessCollection, ID: Hashable, Row: View>: View, Primitive, InputHandler {
     var isHitTestable: Bool { true }
-    public var body: Never { fatalError() }
-
     let items: Data
     let id: KeyPath<Data.Element, ID>
     let top: KeyPath<Data.Element, Int>

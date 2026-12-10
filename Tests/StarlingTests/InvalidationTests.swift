@@ -140,14 +140,19 @@ private struct Status: View {
     @Test func aChangeHandlerRunsWithTheOldAndNewValuesOnceTheFrameIsDone() {
         let roster = Roster()
         var seen: [String] = []
+        // An optional value, which is nil while idle, counts as seen too.
         let host = TestHost(size: Size(columns: 20, rows: 1)) {
-            StatusLine(roster: roster).onChange(of: roster.status, initial: true) { seen.append("\($0) → \($1)") }
+            StatusLine(roster: roster).onChange(of: roster.status.hasPrefix("idle") ? nil : roster.status, initial: true) {
+                seen.append("\($0 ?? "nil") → \($1 ?? "nil")")
+            }
         }
-        #expect(seen == ["idle → idle"])
+        #expect(seen == ["nil → nil"])
+        roster.status = "idle still"
+        host.update()
         roster.status = "working"
         host.update()
         host.update()
-        #expect(seen == ["idle → idle", "idle → working"])
+        #expect(seen == ["nil → nil", "nil → working"])
     }
 
     @Test func aTaskStartsOnceItsViewsFirstFrameIsOutAndIsCancelledWhenTheViewGoes() async {

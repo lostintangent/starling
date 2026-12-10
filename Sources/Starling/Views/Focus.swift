@@ -90,11 +90,6 @@ public enum KeyPress {
     }
 }
 
-/// Whether a `.focused` view had the keyboard when it was last evaluated.
-final class FocusState {
-    var isFocused = false
-}
-
 /// A view that may take the keyboard.
 @MainActor
 protocol FocusTarget {
@@ -132,17 +127,16 @@ struct Focused<Value: Hashable, Content: View>: View, Modifier, FocusTarget {
     func takeFocus() { focus.current = value }
 
     // Reading the focus while the node is evaluated tracks it, so the views inside learn when they gain or lose it.
+    // The node keeps whether it was focused then.
     func children(of node: Node, into children: inout [ChildView]) {
-        let state = node.cache as? FocusState ?? FocusState()
-        state.isFocused = isFocused
-        node.cache = state
+        node.cache = isFocused
         collect(content, at: [], into: &children)
     }
 
     // The nearest `.focused` decides for the views inside, as a field's does inside its form. A view inside another
     // focus's view, as a form's row is inside the form the app focuses, has the keyboard only while that view does.
     func hasKeyboard(in node: Node) -> Bool {
-        (node.cache as? FocusState)?.isFocused == true && isHeld(by: node.inherited)
+        node.cache as? Bool == true && isHeld(by: node.inherited)
     }
 
     private func isHeld(by inherited: Inherited) -> Bool {
@@ -152,7 +146,7 @@ struct Focused<Value: Hashable, Content: View>: View, Modifier, FocusTarget {
 
     func inherit(_ inherited: inout Inherited, from node: Node) {
         let isHeld = isHeld(by: node.inherited)
-        inherited.hasFocus = (node.cache as? FocusState)?.isFocused == true && isHeld
+        inherited.hasFocus = node.cache as? Bool == true && isHeld
         inherited.isFocusHeld = isHeld
         inherited.focusOwner = ObjectIdentifier(focus)
     }

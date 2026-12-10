@@ -4,8 +4,6 @@ import Foundation
 /// that reads "Yesterday". A schedule of motion holds still while the terminal isn't focused and under reduced
 /// motion, and nothing on a schedule costs anything between its moments.
 public struct TimelineView<Content: View>: View, Primitive {
-    public var body: Never { fatalError() }
-
     let schedule: TimelineSchedule
     let content: (Context) -> Content
 

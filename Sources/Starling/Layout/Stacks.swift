@@ -1,6 +1,5 @@
 /// Views side by side, left to right.
 public struct HStack<Content: View>: View, Primitive, Stateless {
-    public var body: Never { fatalError() }
     /// A stack's children compete for its space among themselves, so a priority inside doesn't reach past it.
     var layoutPriority: Double? { 0 }
 
@@ -29,7 +28,6 @@ public struct HStack<Content: View>: View, Primitive, Stateless {
 
 /// Views one above another, top to bottom.
 public struct VStack<Content: View>: View, Primitive, Stateless {
-    public var body: Never { fatalError() }
     /// A stack's children compete for its space among themselves, so a priority inside doesn't reach past it.
     var layoutPriority: Double? { 0 }
 
@@ -58,7 +56,6 @@ public struct VStack<Content: View>: View, Primitive, Stateless {
 
 /// Views on top of one another, the last on top.
 public struct ZStack<Content: View>: View, Primitive, Stateless {
-    public var body: Never { fatalError() }
     /// A stack's children compete for its space among themselves, so a priority inside doesn't reach past it.
     var layoutPriority: Double? { 0 }
 
@@ -93,8 +90,6 @@ public struct ZStack<Content: View>: View, Primitive, Stateless {
 /// Space that grows along its stack's axis to take what the other views leave.
 public struct Spacer: View, Primitive, Equatable {
     var readsNothing: Bool { true }
-    public var body: Never { fatalError() }
-
     let minLength: Int
 
     public init(minLength: Int = 0) {
@@ -113,8 +108,6 @@ public struct Spacer: View, Primitive, Equatable {
 public struct Divider: View, Primitive, Equatable {
     var isHitTestable: Bool { true }
     var readsNothing: Bool { true }
-    public var body: Never { fatalError() }
-
     public init() {}
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {

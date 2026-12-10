@@ -12,8 +12,6 @@ import Observation
 /// each row draws whether it's the one selected, as the app knows.
 public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
     var isHitTestable: Bool { true }
-    public var body: Never { fatalError() }
-
     let content: Content
     var selection: ListSelection?
 

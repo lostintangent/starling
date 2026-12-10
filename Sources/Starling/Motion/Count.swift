@@ -4,8 +4,6 @@
 ///
 ///     Count(needsYou) { Text("? \($0)").bold().foregroundStyle(amber) }
 public struct Count<Label: View>: View, Primitive {
-    public var body: Never { fatalError() }
-
     let value: Int
     let label: @MainActor (Int) -> Label
 

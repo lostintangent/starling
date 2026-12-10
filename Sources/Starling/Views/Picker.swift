@@ -6,8 +6,6 @@ import Observation
 /// the well that keeps the keyboard: typing narrows the options and ranks them as `TextMatch` does, ↑ and ↓ move, ⏎
 /// chooses and ⎋ closes. A tag stands for the selection's value whether or not the selection is optional.
 public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, FormRow, FormChoice, InputHandler {
-    public var body: Never { fatalError() }
-
     let title: String
     let selection: Binding<SelectionValue>
     let content: Content

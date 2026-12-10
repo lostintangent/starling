@@ -2,8 +2,6 @@
 public struct Canvas: View, Primitive {
     var isHitTestable: Bool { true }
     var readsNothing: Bool { true }
-    public var body: Never { fatalError() }
-
     let draw: (Region) -> Void
 
     public init(_ draw: @escaping (Region) -> Void) {
@@ -38,6 +36,9 @@ public struct Region {
     let node: Int
     /// Whether motion is reduced, which holds the cursor steady.
     let reducesMotion: Bool
+    /// Whether images draw as placeholders, where the terminal draws kitty graphics or inline images. When the
+    /// terminal's capabilities change, every view draws again.
+    let imagePlaceholders: Bool
 
     public var size: Size { bounds.size }
 

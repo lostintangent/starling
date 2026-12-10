@@ -5,8 +5,7 @@
 /// half-block thumbnail.
 public struct Image: View, Primitive {
     var isHitTestable: Bool { true }
-    public var body: Never { fatalError() }
-
+    var readsNothing: Bool { true }
     let image: TerminalImage
     let faded: (@MainActor (Double) -> TerminalImage)?
 
@@ -17,16 +16,8 @@ public struct Image: View, Primitive {
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size { image.size }
 
-    // Reading the capabilities while the node is evaluated keeps how it draws with it.
-    func children(of node: Node, into children: inout [ChildView]) {
-        let capabilities = EnvironmentValues.current.capabilities
-        let state = node.cache as? ImageState ?? ImageState()
-        state.usesPlaceholders = capabilities.kittyGraphics || capabilities.inlineImages
-        node.cache = state
-    }
-
     func draw(_ node: Node, in region: Region) {
-        guard (node.cache as? ImageState)?.usesPlaceholders ?? false else {
+        guard region.imagePlaceholders else {
             if let pixels = image.halfBlocks { HalfBlocks.draw(pixels, size: image.size, in: region) }
             return
         }
@@ -42,9 +33,4 @@ public struct Image: View, Primitive {
     }
 
     func drawsDifferently(from old: any View) -> Bool { (old as? Image)?.image != image }
-}
-
-/// Whether an image draws with placeholders, as the terminal's capabilities said when it was last evaluated.
-final class ImageState {
-    var usesPlaceholders = false
 }

@@ -11,8 +11,6 @@ public struct Table: View, Primitive, @MainActor Equatable {
         self.rule = rule
     }
 
-    public var body: Never { fatalError() }
-
     private var columnCount: Int { rows.map(\.count).max() ?? 0 }
 
     func children(into children: inout [ChildView]) {
@@ -64,10 +62,8 @@ public struct Table: View, Primitive, @MainActor Equatable {
         let widths = widths(of: node, available: bounds.size.columns, in: tree)
         guard !widths.isEmpty else { return }
         let heights = heights(of: node, widths: widths, in: tree)
-        let state = node.cache as? TableState ?? TableState()
-        state.widths = widths
-        state.heights = heights
-        node.cache = state
+        // The node keeps the columns' widths and the rows' heights, to draw the lines between them.
+        node.cache = (widths: widths, heights: heights)
         // Cells go a row at a time, each after the line to its left, and the body under the header's line.
         var index = 0, y = bounds.minRow + 1
         for (row, height) in heights.enumerated() {
@@ -82,7 +78,7 @@ public struct Table: View, Primitive, @MainActor Equatable {
     }
 
     func draw(_ node: Node, in region: Region) {
-        guard let state = node.cache as? TableState, !state.widths.isEmpty else { return }
+        guard let state = node.cache as? (widths: [Int], heights: [Int]), !state.widths.isEmpty else { return }
         let style = region.style.foreground(rule)
         func line(_ left: String, _ middle: String, _ right: String, at row: Int) {
             var text = left
@@ -114,7 +110,3 @@ public struct Table: View, Primitive, @MainActor Equatable {
     func drawsDifferently(from old: any View) -> Bool { (old as? Table) != self }
 }
 
-final class TableState {
-    var widths: [Int] = []
-    var heights: [Int] = []
-}

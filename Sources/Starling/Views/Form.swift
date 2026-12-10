@@ -4,8 +4,6 @@
 /// are in the secondary ink. ⇥ and ⇧⇥ move the keyboard through the rows `.focused` marks, ↑ and ↓ do too from a
 /// picker, and a click gives it to the row clicked.
 public struct Form<Content: View>: View, Primitive, InputHandler {
-    public var body: Never { fatalError() }
-
     let labels: [String]
     let content: Content
 
@@ -17,12 +15,11 @@ public struct Form<Content: View>: View, Primitive, InputHandler {
     func children(of node: Node, into children: inout [ChildView]) {
         collect(content, at: [], into: &children)
         let titles = labels + children.compactMap { formTitle(of: $0.view) }
-        node.cache = FormLayout(labelWidth: (titles.map { ColumnWidth.of($0) }.max() ?? 0) + 2)
+        // The node keeps the width of the labels' column.
+        node.cache = (titles.map { ColumnWidth.of($0) }.max() ?? 0) + 2
     }
 
-    func inherit(_ inherited: inout Inherited, from node: Node) {
-        inherited.formLabelWidth = (node.cache as? FormLayout)?.labelWidth
-    }
+    func inherit(_ inherited: inout Inherited, from node: Node) { inherited.formLabelWidth = node.cache as? Int }
 
     func handle(_ key: Key, node: Node, tree: ViewTree) -> KeyPress.Result {
         let rows = node.children.compactMap(Self.focusable)
@@ -61,12 +58,6 @@ public struct Form<Content: View>: View, Primitive, InputHandler {
     }
 }
 
-/// The width of a form's labels' column.
-final class FormLayout {
-    let labelWidth: Int
-    init(labelWidth: Int) { self.labelWidth = labelWidth }
-}
-
 /// A view whose title a form's labels' column fits, and a picker, which ↑ and ↓ leave.
 @MainActor protocol FormRow { var title: String { get } }
 @MainActor protocol FormChoice {}
@@ -85,7 +76,6 @@ func formTitle(of view: any View) -> String? {
 /// A row with a label: the label in the form's labels' column, or as wide as it needs outside a form, and beside it
 /// its content, one view under another, so a note on a field sits under the field.
 public struct LabeledContent<Content: View>: View, Primitive, FormRow {
-    public var body: Never { fatalError() }
     // It reads only what it inherits, and its content is gathered by the stack it builds around it.
     var readsNothing: Bool { true }
 

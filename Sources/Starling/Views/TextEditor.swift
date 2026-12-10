@@ -7,8 +7,6 @@
 /// its own, which goes to the end when the text changes from outside, as when the app clears it.
 public struct TextEditor: View, Primitive, InputHandler {
     var isHitTestable: Bool { true }
-    public var body: Never { fatalError() }
-
     let text: Binding<String>
     let cursor: Binding<Int>?
     let prompt: Text?

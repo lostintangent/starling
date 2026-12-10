@@ -38,7 +38,7 @@ final class Node {
     /// The layout pass that last placed the node.
     var placedInPass = 0
     /// What a primitive keeps between frames, such as a text's wrapped lines or a list's row heights.
-    var cache: AnyObject?
+    var cache: Any?
     /// Counts the node's tracked evaluations, so a change to what an earlier one read is ignored.
     var generation = 0
     /// Counts the values the node's parent has given it, so what a primitive derives from its value, such as a
@@ -155,7 +155,7 @@ protocol Primitive: View where Body == Never {
 }
 
 extension Primitive {
-    var body: Never { fatalError("A primitive view has no body.") }
+    public var body: Never { fatalError("A primitive view has no body.") }
     func children(into children: inout [ChildView]) {}
     func children(of node: Node, into children: inout [ChildView]) { self.children(into: &children) }
     func inherit(_ inherited: inout Inherited) {}

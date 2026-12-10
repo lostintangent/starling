@@ -2,7 +2,6 @@
 /// view inherits, so `Text("\(Text(name).bold()) → \(Text(addressee).dim())")` keeps both.
 public struct Text: View, Primitive, Equatable {
     var readsNothing: Bool { true }
-    public var body: Never { fatalError() }
     var isHitTestable: Bool { true }
 
     var runs: [Run]

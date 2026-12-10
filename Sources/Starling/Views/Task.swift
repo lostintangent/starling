@@ -13,17 +13,7 @@ struct TaskHandler<Content: View>: View, Modifier {
     let action: @MainActor () async -> Void
     let content: Content
 
-    func mount(_ node: Node, in tree: ViewTree) {
-        node.cache = ViewTask(Task(priority: priority) { await action() })
-    }
-
-    func unmount(_ node: Node, from tree: ViewTree) {
-        (node.cache as? ViewTask)?.task.cancel()
-    }
-}
-
-/// The task a view runs while it's shown.
-final class ViewTask {
-    let task: Task<Void, Never>
-    init(_ task: Task<Void, Never>) { self.task = task }
+    // The node keeps the task, to cancel it.
+    func mount(_ node: Node, in tree: ViewTree) { node.cache = Task(priority: priority) { await action() } }
+    func unmount(_ node: Node, from tree: ViewTree) { (node.cache as? Task<Void, Never>)?.cancel() }
 }

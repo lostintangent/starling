@@ -425,11 +425,13 @@ package final class ViewTree {
         (environment.background ?? .default).components(default: environment.colorScheme.paper)
     }
 
-    /// The terminal's own ink and fill, and whether motion is reduced, which every view a frame draws reads.
+    /// The terminal's own ink and fill, whether motion is reduced, and whether images draw as placeholders, which
+    /// every view a frame draws reads.
     private struct Drawing {
         let ink: (UInt8, UInt8, UInt8)
         let paper: (UInt8, UInt8, UInt8)
         let reducesMotion: Bool
+        let imagePlaceholders: Bool
     }
 
     func damage(_ rect: Rect) {
@@ -441,7 +443,9 @@ package final class ViewTree {
     private func drawDamage() -> Bool {
         guard !damage.isEmpty else { return false }
         let floating = floating.isEmpty ? [] : floatingNodes
-        let drawing = Drawing(ink: ink, paper: paper, reducesMotion: environment.reduceMotion)
+        let capabilities = environment.capabilities
+        let drawing = Drawing(ink: ink, paper: paper, reducesMotion: environment.reduceMotion,
+                              imagePlaceholders: capabilities.kittyGraphics || capabilities.inlineImages)
         for rect in Self.merge(damage) {
             buffer.fill(rect)
             draw(root, clip: rect, drawing)
@@ -459,7 +463,8 @@ package final class ViewTree {
         node.primitive?.draw(node, in: Region(buffer: buffer, bounds: node.frame, clip: visible,
                                               style: node.inherited.style, opacity: node.inherited.opacity,
                                               flash: node.inherited.flash, ink: drawing.ink, paper: drawing.paper,
-                                              node: node.id, reducesMotion: drawing.reducesMotion))
+                                              node: node.id, reducesMotion: drawing.reducesMotion,
+                                              imagePlaceholders: drawing.imagePlaceholders))
         for child in node.children where !child.isFloating { draw(child, clip: visible, drawing) }
     }
 
