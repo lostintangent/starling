@@ -4,6 +4,12 @@ extension View {
         Inherit(.style(Emphasis(foreground: color)), content: self)
     }
 
+    /// The ink of what the view draws, and its ink while the view it's in is lit under the pointer, as a pane's edge
+    /// takes the accent while the pointer's over it, to show it can be dragged.
+    public func foregroundStyle(_ color: Color, hovered: Color) -> some View {
+        Inherit(.style(Emphasis(foreground: color, hoveredForeground: hovered)), content: self)
+    }
+
     /// The ink of the text inside, and the quieter ink the controls inside draw their labels and hints in, as
     /// SwiftUI's primary and secondary levels.
     public func foregroundStyle(_ primary: Color, _ secondary: Color) -> some View {
@@ -93,7 +99,7 @@ struct Inherit<Content: View>: View, Modifier, Stateless {
     func inherit(_ inherited: inout Inherited) {
         switch change {
         case .style(let emphasis):
-            inherited.style = emphasis.applied(to: inherited.style)
+            inherited.style = emphasis.applied(to: inherited.style, isHovered: inherited.isHovered)
         case .text(let lineLimit, let minimumLines, let truncationMode):
             if let lineLimit { inherited.lineLimit = lineLimit }
             if let minimumLines { inherited.minimumLines = minimumLines }

@@ -36,7 +36,7 @@ extension View {
 
     /// Follows a drag with the left button that starts on the view, as SwiftUI's drag gesture does. The view keeps the
     /// mouse from the press until the button comes up, wherever the pointer goes, as a pane's edge does while it's
-    /// dragged.
+    /// dragged. It lights under the pointer, as a button does, so `foregroundStyle(_:hovered:)` can show it's a handle.
     public func gesture(_ gesture: DragGesture) -> some View {
         DragHandler(gesture: gesture, content: self)
     }
@@ -170,6 +170,7 @@ struct PasteHandler<Content: View>: View, Modifier, InputHandler, Stateless {
 }
 
 struct DragHandler<Content: View>: View, Modifier, InputHandler, Stateless {
+    var lightsUnderPointer: Bool { true }
     let gesture: DragGesture
     let content: Content
 

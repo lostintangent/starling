@@ -359,6 +359,28 @@ private final class Screen {
         #expect(hovering == [true, false, true, false, true, false])
     }
 
+    @Test func aDragHandleTakesItsHoveredInkUnderThePointer() {
+        let rule = Color.rgb(90, 90, 90), accent = Color.rgb(250, 200, 40)
+        let host = TestHost(size: Size(columns: 6, rows: 2)) {
+            HStack(spacing: 0) {
+                Text("list")
+                Canvas { region in
+                    for row in 0..<region.size.rows { _ = region.draw("│", at: Point(column: 0, row: row)) }
+                }
+                .foregroundStyle(rule, hovered: accent)
+                .frame(width: 1)
+                .gesture(DragGesture())
+                Text("x")
+            }
+        }
+        let edge = Point(column: 4, row: 1)
+        #expect(host.terminal.style(at: edge).foreground == rule)
+        host.move(to: edge)
+        #expect(host.terminal.style(at: edge).foreground == accent)
+        host.move(to: .zero)
+        #expect(host.terminal.style(at: edge).foreground == rule)
+    }
+
     @Test func aQuietControlBrightensWhileLitAndTheWheelLightsWhatItBrings() {
         let host = TestHost(size: Size(columns: 12, rows: 2)) {
             VStack(alignment: .leading, spacing: 0) {
