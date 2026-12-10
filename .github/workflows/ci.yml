@@ -33,8 +33,6 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       SWIFT_BUILD_FLAGS: -Xswiftc -enable-incremental-file-hashing
-      # One cooperative thread, so a task that blocks it hangs the tests rather than passing by luck.
-      LIBDISPATCH_COOPERATIVE_POOL_STRICT: "1"
     steps:
       # A fresh runner reads the toolchain from a cold disk, which costs a build half a minute before it compiles, so a
       # build of an empty package reads it while the checkout and the cache come down.
@@ -66,6 +64,10 @@ jobs:
         run: swift build --target StarlingTests --quiet $SWIFT_BUILD_FLAGS
       - name: Test
         run: scripts/test.sh --skip-build
+        env:
+          # One cooperative thread, so a task that blocks it hangs the tests rather than passing by luck. Only the
+          # tests run with it, since it slows SwiftPM's own work too.
+          LIBDISPATCH_COOPERATIVE_POOL_STRICT: "1"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         with:
