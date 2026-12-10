@@ -1,0 +1,41 @@
+# Starling
+
+Starling is a Swift framework for terminal apps, with SwiftUI's vocabulary and a renderer that writes only what changed. [The README](README.md) tours what it does, and [How Starling works](docs/starling.md) is the source of truth for how: the loop, layout, input, the renderer, the probe and every terminal's quirks. When a change alters a decision it records, update it in the same change.
+
+## Layout
+
+- [`Sources/Starling`](Sources/Starling) is the framework, in folders for its parts: `Terminal`, `Input`, `Text`, `Rendering`, `Images`, `Layout`, `Views` and `Motion`.
+- [`Sources/StarlingTesting`](Sources/StarlingTesting) is its test kit: the test terminal, the test host and the pseudo-terminal.
+- [`Tests/StarlingTests`](Tests/StarlingTests) proves the framework, and [`Tests/StarlingFixture`](Tests/StarlingFixture) is a small app the tests run in a terminal of their own.
+- [`Benchmarks/StarlingBench`](Benchmarks/StarlingBench) measures what a frame costs.
+
+## Principles
+
+- Starling imports only the system's own libraries. Anything an app needs from elsewhere stays in the app.
+- Use SwiftUI's names wherever the behavior matches, and a new concept only where a terminal needs one. Each concept has one word across the code and the docs.
+- Smart defaults in the higher-level views, with a modifier for the special case: a `List` scrolls, selects and lights on hover with nothing to wire up.
+- Each piece of state lives in one place, and nothing is left over from an approach the code moved past.
+- Write the newest Swift: Swift 6.4 with the Swift 6 language mode, macOS 27 and nothing older, with no availability checks. Observation for state, structured concurrency with views on the main actor, value types first, and Swift Testing.
+- Speed is a feature. Nothing runs while nothing changes, and a change made for speed shows StarlingBench against main.
+- Status never relies on color alone, and motion always respects reduced motion.
+
+## Building and testing
+
+Build and test with Xcode 27's full toolchain, since Command Line Tools lack Swift Testing's macros.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+swift build
+swift test
+swift run -c release StarlingBench
+```
+
+Tests wait on signals and the test clock, never on elapsed time. A test earns its place by catching what none of the others would, and its name says what. A property test checks that every diff the renderer writes, applied to the test terminal, equals a full redraw.
+
+The width table in `Sources/Starling/Text/ColumnWidth+Table.swift` is generated: `bun Tests/StarlingTests/Fixtures/generate-widths.mjs`.
+
+## Shipping a change
+
+- Work on `main` in small commits, each as soon as it builds and passes, and push it at once.
+- Apps take Starling from `main`, pinned in their own `Package.resolved`. A change that alters a public API says so in its message, so an app's bump knows what to change.
+- Commit messages use the imperative mood and say what changed and why.

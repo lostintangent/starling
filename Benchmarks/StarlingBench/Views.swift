@@ -46,7 +46,7 @@ struct ScreenView: View {
     }
 }
 
-/// A channel of 5,000 messages, placed as toy places TranscriptKit's rows: the model keeps where each row starts
+/// A channel of 5,000 messages, placed as toy places its transcript's rows: the model keeps where each row starts
 /// from the heights the viewport measures, and gives the viewport only the rows that show.
 @MainActor
 @Observable

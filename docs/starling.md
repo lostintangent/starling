@@ -1,6 +1,6 @@
-# Starling
+# How Starling works
 
-**Starling turns state into bytes and bytes into events, and does nothing in between.** A terminal is a grid of cells that two byte streams reach: bytes in say what the person did, and bytes out say what to draw. Starling makes those streams feel like a modern UI toolkit, with SwiftUI's vocabulary where it fits (views, stacks, modifiers, `@Environment`, Observation) and none of its machinery, and it spends nothing while nothing changes. It imports only the system's own libraries, Observation, Dispatch, Synchronization, Foundation and, for pictures, ImageIO and CoreGraphics, so it can leave `toy` for a repository of its own. [The spec](README.md) says what `toy` asks of it, and [Measuring toy](../Benchmarks/README.md) keeps its numbers.
+**Starling turns state into bytes and bytes into events, and does nothing in between.** A terminal is a grid of cells that two byte streams reach: bytes in say what the person did, and bytes out say what to draw. Starling makes those streams feel like a modern UI toolkit, with SwiftUI's vocabulary where it fits (views, stacks, modifiers, `@Environment`, Observation) and none of its machinery, and it spends nothing while nothing changes. It imports only the system's own libraries: Observation, Dispatch, Synchronization, Foundation and, for pictures, ImageIO and CoreGraphics. [`toy`](https://github.com/lostintangent/toy-box-cli) is the app it was built for, and the examples here are drawn from it.
 
 ## The loop
 
@@ -120,7 +120,7 @@ Every terminal takes the title. A band scrolls within margins in a terminal that
 
 ## Text
 
-**Widths** come from a table generated to Thrush's rules, Unicode 11 widths with the emoji from U+1F000 to U+1FFFF wide, so `toy` and the terminal it most often runs in agree on every cell. A character of several scalars is one cluster, as terminals with grapheme clustering place it. Wrapping breaks at spaces, keeps a wide character whole, and caches a text's lines by its node's version and width.
+**Widths** come from a table generated to Thrush's rules, Unicode 11 widths with the emoji from U+1F000 to U+1FFFF wide, so an app and the terminal it most often runs in, [Mutation](https://github.com/lostintangent/mutation), agree on every cell. A character of several scalars is one cluster, as terminals with grapheme clustering place it. Wrapping breaks at spaces, keeps a wide character whole, and caches a text's lines by its node's version and width.
 
 **Styled text** joins with `+`, or by interpolating one `Text` in another, each piece keeping its own styles, so an app draws Markdown, highlighted code or a match's letters from its own parsing without Starling knowing their rules. A `Table` draws rows of text in light lines.
 
@@ -161,4 +161,4 @@ Each one shows where it ends under reduced motion and while motion is paused.
 
 ## Benchmarks
 
-StarlingBench measures what a frame costs on release builds: widths, wrapping, building and diffing a full 200-by-60 frame, the same frame scrolling a band, a frame drawn whole, a shimmer's frame, an unchanged frame, laying out and drawing a screen of views after a resize, scrolling a viewport over 5,000 messages by a line, as `toy`'s transcript scrolls, evaluating every view again, and turning a screen of spinners. Each measure judges the 99th percentile of the thread's CPU time against the spec's bar where it sets one, with the wall clock beside it, and reports the bytes a frame writes. [Measuring toy](../Benchmarks/README.md) keeps today's numbers.
+StarlingBench measures what a frame costs on release builds: widths, wrapping, building and diffing a full 200-by-60 frame, the same frame scrolling a band, a frame drawn whole, a shimmer's frame, an unchanged frame, laying out and drawing a screen of views after a resize, scrolling a viewport over 5,000 messages by a line, as `toy`'s transcript scrolls, evaluating every view again, and turning a screen of spinners. Each measure judges the 99th percentile of the thread's CPU time, with the wall clock beside it, against a bar where one is set, and reports the bytes a frame writes. [The README](../README.md#benchmarks) keeps today's numbers.
