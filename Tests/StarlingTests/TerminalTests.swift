@@ -3,6 +3,7 @@ import Observation
 import Testing
 @testable import Starling
 import StarlingTesting
+import Synchronization
 
 @MainActor
 @Observable
@@ -126,6 +127,20 @@ private final class Channel {
         let started = ContinuousClock.now
         #expect(try await stuck.quit(with: SIGTERM) & 0x7f == SIGTERM)
         #expect(started.duration(to: .now) >= .milliseconds(900))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func anAppThatKeepsItsScreenHandsItToTheNextWhichTakesItOver() async throws {
+        let fixture = Bundle(for: Marker.self).bundleURL.deletingLastPathComponent().appending(path: "StarlingFixture").path
+        let app = try PseudoTerminal(fixture, environment: ["STARLING_FIXTURE_RESTARTS": "1"])
+        let entries = Mutex(0)
+        try await app.wait(for: "the restarted app") { screen in
+            entries.withLock { $0 = screen.alternateScreenEntries }
+            return screen.screen.contains("restarted")
+        }
+        // The first entered the alternate screen, and the one it became drew there without leaving it or entering it
+        // again, so the shell never showed between them.
+        #expect(entries.withLock { $0 } == 1)
+        #expect(try await app.quit() == 0)
     }
 
     @Test func aCommandBesideTheTerminalReadsItsInputAndAnswersWithALine() {

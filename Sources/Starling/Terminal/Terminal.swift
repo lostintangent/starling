@@ -17,6 +17,8 @@ final class Terminal: Sendable {
     /// The terminal device's path, for a program the terminal is handed to.
     private let path: String
     private let environment: [String: String]
+    /// What undoes the app's modes but keeps its screen, for a program that takes it over.
+    private let handOff: [UInt8]
 
     /// The terminal's size in cells.
     var size: Size { reader.size }
@@ -32,6 +34,9 @@ final class Terminal: Sendable {
     static func open(environment: [String: String]) async throws(TerminalError)
         -> Terminal {
         guard let path = devicePath() else { throw .notATerminal }
+        // A screen an app kept for this one is taken over as it is, and the programs this one starts don't inherit it.
+        let isKept = environment[keptScreen] != nil
+        if isKept { unsetenv(keptScreen) }
         let input = Darwin.open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY)
         let descriptor = Darwin.open(path, O_WRONLY | O_CLOEXEC | O_NOCTTY)
         do throws(TerminalError) {
@@ -44,7 +49,7 @@ final class Terminal: Sendable {
         }
         let output = TerminalOutput(descriptor)
         let reader = Reader(input: input, output: output)
-        output.write(enterScreen + Probe.query)
+        output.write((isKept ? keptScreenModes : enterScreen) + Probe.query)
         let replies = await reader.probe(timeoutMilliseconds: 500)
         let probe = Probe(replies: replies.replies, colorScheme: replies.colorScheme, environment: environment)
         RawMode.setLeave(leaveSequence(for: probe.capabilities))
@@ -60,6 +65,7 @@ final class Terminal: Sendable {
         self.output = output
         self.path = path
         self.environment = environment
+        handOff = Self.leaveSequence(for: probe.capabilities, keepingScreen: true)
         events = reader.events
     }
 
@@ -133,18 +139,31 @@ final class Terminal: Sendable {
         kill(0, SIGTSTP)
     }
 
-    /// Puts the terminal back as it was, finishes `events`, and closes the terminal's files.
-    func close() {
+    /// Puts the terminal back as it was, finishes `events`, and closes the terminal's files. Keeping the screen, it
+    /// puts back all but the screen, the title saved for it and the hidden cursor, and marks the environment so the
+    /// Starling app run next takes that screen over.
+    func close(keepingScreen: Bool = false) {
         reader.stop()
-        RawMode.restore()
+        if keepingScreen {
+            RawMode.restore(writing: handOff)
+            setenv(Self.keptScreen, "1", 1)
+        } else {
+            RawMode.restore()
+        }
         output.close()
     }
+
+    /// The environment variable that marks a screen kept for the next Starling app.
+    private static let keptScreen = "STARLING_KEPT_SCREEN"
 
     // MARK: Modes
 
     /// The alternate screen, the title saved to be put back, a hidden cursor, and no autowrap, so writing the last
     /// cell never scrolls.
     private static let enterScreen: [UInt8] = Array("\u{1b}[?1049h\u{1b}[22;0t\u{1b}[?25l\u{1b}[?7l".utf8)
+
+    /// What taking over a kept screen sets: the alternate screen and its title are already there.
+    private static let keptScreenModes: [UInt8] = Array("\u{1b}[?25l\u{1b}[?7l".utf8)
 
     /// The mouse's buttons and drags in SGR's encoding, bracketed paste, focus, and the modes the terminal has.
     private static func enterModes(for capabilities: Capabilities) -> [UInt8] {
@@ -157,8 +176,9 @@ final class Terminal: Sendable {
     }
 
     /// What undoes the modes `capabilities` turns on, or every mode any terminal might have when it's nil. A cancel
-    /// first ends any sequence a crash cut short.
-    private static func leaveSequence(for capabilities: Capabilities?) -> [UInt8] {
+    /// first ends any sequence a crash cut short. Keeping the screen, it leaves the alternate screen, the title saved
+    /// for it and the hidden cursor for the program that takes it over.
+    private static func leaveSequence(for capabilities: Capabilities?, keepingScreen: Bool = false) -> [UInt8] {
         var text = "\u{18}\u{1b}[?2026l"
         if capabilities?.inBandResize ?? true { text += "\u{1b}[?2048l" }
         if capabilities?.colorSchemeReports ?? true { text += "\u{1b}[?2031l" }
@@ -166,7 +186,8 @@ final class Terminal: Sendable {
         text += "\u{1b}[?1004l\u{1b}[?2004l\u{1b}[?1006l\u{1b}[?1002l\u{1b}[?1000l"
         if capabilities?.progressReports ?? false { text += "\u{1b}]9;4;0\u{1b}\\" }
         // An empty title before the saved one comes back leaves the terminal's own where it keeps no saved title.
-        text += "\u{1b}]8;;\u{1b}\\\u{1b}[0m\u{1b}[0 q\u{1b}[?7h\u{1b}[?25h\u{1b}[?1049l\u{1b}]2;\u{1b}\\\u{1b}[23;0t"
+        text += "\u{1b}]8;;\u{1b}\\\u{1b}[0m\u{1b}[0 q\u{1b}[?7h"
+        if !keepingScreen { text += "\u{1b}[?25h\u{1b}[?1049l\u{1b}]2;\u{1b}\\\u{1b}[23;0t" }
         return Array(text.utf8)
     }
 

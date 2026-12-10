@@ -15,7 +15,8 @@ extension App {
     /// gives the terminal back, however it ends. An app that can't be made throws, with the terminal as it was, so
     /// the shell shows why. SIGTERM, or SIGHUP as a terminal's closing window sends, ends the run too, so the caller
     /// can save what it holds before the process exits. Starling gives it a second, then ends the process as the
-    /// signal would have.
+    /// signal would have. After `quitKeepingScreen`, the terminal stays on the app's screen, and a Starling app run
+    /// next, by this process again or by the program it execs, takes that screen over.
     ///
     /// With `opensEarly`, the terminal opens while `make` runs, off the main actor, which hides the probe's round
     /// trip to the terminal behind making the app. Then `make` mustn't print, since the terminal is already taken.
@@ -31,8 +32,9 @@ extension App {
             throw error
         }
         let terminal = if let opening { try await opening.value } else { try await Terminal.open(environment: environment) }
-        defer { terminal.close() }
-        await FrameLoop(terminal: terminal, content: AppRoot(app: app), reduceMotion: reduceMotion).run()
+        let loop = FrameLoop(terminal: terminal, content: AppRoot(app: app), reduceMotion: reduceMotion)
+        defer { terminal.close(keepingScreen: loop.keepsScreen) }
+        await loop.run()
     }
 }
 
@@ -92,6 +94,8 @@ final class FrameLoop {
     private var pacing = FramePacing()
     /// When the changes waiting draw, if pacing holds them.
     private var frameDeadline: Duration?
+    /// Whether the app ended keeping its screen, for a program that takes the terminal over at once.
+    private(set) var keepsScreen = false
 
     init(terminal: Terminal, content: some View, reduceMotion: Bool) {
         self.terminal = terminal
@@ -116,6 +120,11 @@ final class FrameLoop {
         let (wakes, wake) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         tree.onInvalidate { wake.yield() }
         tree.environment.quit = { [unowned self] in
+            isRunning = false
+            wake.yield()
+        }
+        tree.environment.quitKeepingScreen = { [unowned self] in
+            keepsScreen = true
             isRunning = false
             wake.yield()
         }
@@ -153,6 +162,8 @@ final class FrameLoop {
             }
             schedule(wake)
         }
+        // A screen kept for the next program shows what the app last drew, such as that it's restarting.
+        if keepsScreen { draw(at: start.duration(to: clock.now)) }
     }
 
     /// Lets the work already queued on the main actor run before a frame, such as a store's change reaching the

@@ -16,6 +16,10 @@ public struct TestTerminal {
     public private(set) var autowrap = true
     /// Whether a frame is being held with synchronized output.
     public private(set) var isSynchronizing = false
+    /// Whether the program is on the alternate screen, and how many times it entered it, with `CSI ? 1049 h`. The
+    /// test terminal keeps one screen's cells for both.
+    public private(set) var isOnAlternateScreen = false
+    public private(set) var alternateScreenEntries = 0
     /// Every byte the terminal has read, for a test that measures what a frame costs.
     public private(set) var bytesRead = 0
     /// The title its tab shows, which OSC 2 sets, or nil for its own, and the titles `CSI 22 t` saved.
@@ -383,6 +387,9 @@ public struct TestTerminal {
                 case 7: autowrap = on
                 case 25: isCursorVisible = on
                 case 2026: isSynchronizing = on
+                case 1049:
+                    if on { alternateScreenEntries += 1 }
+                    isOnAlternateScreen = on
                 case 69:
                     hasLeftRightMargins = on
                     if !on { scrollColumns = nil }

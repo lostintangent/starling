@@ -35,6 +35,16 @@ enum RawMode {
         leaveCount = count
     }
 
+    /// Puts back the terminal's own settings, writing `bytes` rather than the whole sequence that undoes the app's
+    /// modes, as handing its screen on does.
+    static func restore(writing bytes: [UInt8]) {
+        guard isActive else { return }
+        isActive = false
+        _ = bytes.withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
+        var settings = original
+        tcsetattr(descriptor, TCSANOW, &settings)
+    }
+
     /// Writes the bytes that undo the app's modes and puts back the terminal's own settings. It uses only calls
     /// that are safe in a signal handler, and does nothing once the terminal is back.
     static func restore() {

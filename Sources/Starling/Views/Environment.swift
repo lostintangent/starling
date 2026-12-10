@@ -19,6 +19,10 @@ public final class EnvironmentValues {
     public package(set) var cellPixels: Size?
     /// Ends the app and gives the terminal back: `quit()`.
     public package(set) var quit: @MainActor () -> Void = {}
+    /// Ends the app as `quit` does, but leaves its screen showing its last frame, for a program that takes the
+    /// terminal over at once, such as the app's next version, which it execs once `App.run` returns. A Starling app
+    /// started next takes that screen over as it is, so the shell never shows between them.
+    public package(set) var quitKeepingScreen: @MainActor () -> Void = {}
     /// Copies text to the clipboard of the person at the terminal, which `Clipboard.copy` calls.
     package var copy: @MainActor (String) -> Void = { _ in }
     /// Hands the terminal to a program, such as an editor, until it exits, then draws every view again, and returns
