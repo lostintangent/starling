@@ -4,7 +4,7 @@
 
 Starling is a Swift framework for building terminal apps that feel as polished as a native app. You write views the way you would in SwiftUI, with stacks, lists, modifiers, `@Observable` models and `@Environment`, and Starling turns them into a full-screen TUI that's fast, mouse-friendly and as good-looking as your terminal allows.
 
-Under the hood, Starling turns your state into the cells a terminal draws, and the terminal's input into events, and between frames it does nothing at all. Only the views whose data changed evaluate again, only the cells that changed get written, and while nothing moves, it draws nothing at all. It's written in Swift 6 with zero dependencies, beyond the system's own libraries.
+Under the hood, Starling turns your state into the cells a terminal draws, and the terminal's input into events, and between frames it does nothing at all. It's written in Swift 6 with no dependencies beyond the system's own libraries.
 
 <p>
 <picture>
@@ -17,13 +17,13 @@ Under the hood, Starling turns your state into the cells a terminal draws, and t
 
 ## Features
 
-- **SwiftUI's vocabulary:** `Text`, `HStack`, `List`, `Form`, `TextEditor`, `.padding`, `.popover`, `@Environment`, `.task` and `.onChange` all work the way you'd expect, and Observation tracks what each view reads, so there's nothing to wire up.
-- **Keyboard and mouse, both first class:** Focus moves between views as in SwiftUI. Clicks hit-test the view under the pointer, list rows and anything tappable light up on hover, drags follow the pointer, and the wheel scrolls with a spring.
-- **Real pictures:** Images draw with kitty's graphics protocol or iTerm2's inline images, and fall back to half blocks everywhere else, so avatars and attachments look right in Ghostty, iTerm2, kitty, WezTerm and Terminal.app alike.
-- **Motion that costs nothing at rest:** Spinners, shimmers, drawers, fades and springs all run off one clock, which ticks only while something moves, and every one of them respects reduced motion.
-- **Everything a terminal can do:** Links, the clipboard (even over SSH and tmux), the tab's title and progress, desktop notifications, light and dark detection, and handing the terminal to `$EDITOR` and back.
-- **Fast:** Building and diffing a full 200 by 60 frame takes under half a millisecond, a scroll writes a hundred bytes instead of thirteen thousand, and an idle app draws zero frames.
-- **Testable:** StarlingTesting renders your views into a test terminal you can read cell by cell, with a test clock, and runs whole apps in a pseudo-terminal, so you can test what people actually see.
+- **SwiftUI, for the terminal:** If you've written SwiftUI, you already know how to write a Starling app. `Text`, `HStack`, `List`, `Form`, `TextEditor`, `.padding`, `.popover`, `@Environment`, `.task` and `.onChange` all work the way you'd expect, and Observation tracks what each view reads, so there's nothing to wire up.
+- **Fast by design:** Starling apps feel instant, because work happens only when something changes, and only for what changed: the views whose data changed evaluate again, and the cells that changed get written. A full 200 by 60 frame builds and diffs in under half a millisecond, a scroll writes about a hundred bytes, and an idle app draws no frames at all.
+- **Keyboard and mouse, both first class:** Your app feels at home whether people type or point. Focus moves between views as in SwiftUI, clicks land on the view under the pointer, list rows and anything tappable light up on hover, drags follow the pointer, and the wheel scrolls with a spring.
+- **Real pictures:** Avatars and attachments show up as real images. Starling draws them with kitty's graphics protocol or iTerm2's inline images, and falls back to half blocks everywhere else, so they look right in Ghostty, iTerm2, kitty, WezTerm and Terminal.app alike.
+- **Everything a terminal can do:** Starling finds out what your terminal supports and quietly uses the best of it: links, the clipboard (even over SSH and tmux), the tab's title and progress, desktop notifications, light and dark detection, and handing the terminal to `$EDITOR` and back.
+- **Motion that costs nothing at rest:** Spinners, shimmers, drawers, fades and springs give an app life, and they all run off one clock that ticks only while something moves. Every one of them respects reduced motion.
+- **Testable:** You can test what people actually see. StarlingTesting renders your views into a test terminal you can read cell by cell, with a test clock, and runs whole apps in a pseudo-terminal.
 
 ## Build your first app
 
@@ -194,16 +194,8 @@ Starling works in any terminal that speaks xterm, and takes advantage of what ea
 
 [How Starling works](docs/starling.md) covers the loop, the renderer, the probe and every terminal's quirks in depth.
 
-## Develop
-
-[AGENTS.md](AGENTS.md) lists the build and test commands. `swift test` runs every test, including a property test that checks every diff Starling writes against a full redraw.
-
 ## Why Starling?
 
 Starling is part of a little family of terminal projects, alongside [Thrush](https://github.com/lostintangent/thrush), a terminal emulator for Swift and web apps, and [Mutation](https://github.com/lostintangent/mutation), the Mac terminal built on it. They're all named for birds, as a nod to the language they're written in: Swift.
 
 Starlings also happen to fit a TUI framework rather well. Their feathers are iridescent, shimmering violet and green in the light, a lot like the colors of a good terminal app. And they fly in murmurations, thousands of birds wheeling through the sky as one shape, which is what it looks like when a few thousand cells redraw in perfect step.
-
-## License
-
-Starling is available under the [MIT License](LICENSE).
