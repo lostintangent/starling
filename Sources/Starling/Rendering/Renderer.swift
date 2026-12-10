@@ -1,3 +1,5 @@
+import Darwin
+
 /// Turns a buffer into the bytes that make a terminal show it. It keeps the cells the terminal shows, and each frame
 /// writes only the cells that changed, in as few bytes as it can, inside synchronized output where the terminal
 /// has it.
@@ -268,8 +270,10 @@ package struct Renderer {
                     }
                     return hash
                 }
+                // A cell is two plain numbers, so rows compare as bytes.
                 func matches(_ row: Int, _ source: Int) -> Bool {
-                    (left...right).allSatisfy { cells[row * columns + $0] == front[source * columns + $0] }
+                    memcmp(cells.baseAddress! + row * columns + left, front.baseAddress! + source * columns + left,
+                           (right - left + 1) * MemoryLayout<Cell>.stride) == 0
                 }
                 // Each row the terminal shows, by what it shows, where only one row shows that, as a line moved
                 // from one place to another is.
@@ -317,11 +321,12 @@ package struct Renderer {
                     if left > 0 && splits(base + left) || right + 1 < columns && splits(base + right + 1) {
                         return (before, .max)
                     }
-                    let source = rows.contains(row + shift) ? (row + shift) * columns : nil
+                    // A row of the band shows after the scroll just what it should.
+                    let source = band.contains(row) ? nil : rows.contains(row + shift) ? (row + shift) * columns : -1
                     for column in left...right {
                         let cell = cells[base + column]
                         if cell != front[base + column] { before += 1 }
-                        if cell != source.map({ front[$0 + column] }) ?? .blank { after += 1 }
+                        if let source, cell != (source < 0 ? .blank : front[source + column]) { after += 1 }
                     }
                 }
                 return (before, after)
@@ -359,8 +364,15 @@ package struct Renderer {
         position = nil
         // The terminal's copy moves as its screen did, each row taken before it's overwritten.
         func move(_ row: Int) {
-            let source = rows.contains(row + shift) ? (row + shift) * columns : nil
-            for column in left...right { front[row * columns + column] = source.map { front[$0 + column] } ?? .blank }
+            let count = right - left + 1
+            front.withUnsafeMutableBufferPointer { front in
+                let target = front.baseAddress! + row * columns + left
+                if rows.contains(row + shift) {
+                    target.update(from: front.baseAddress! + (row + shift) * columns + left, count: count)
+                } else {
+                    target.update(repeating: .blank, count: count)
+                }
+            }
             buffer.dirtyRows[row] = true
         }
         if shift > 0 { for row in rows { move(row) } } else { for row in rows.reversed() { move(row) } }

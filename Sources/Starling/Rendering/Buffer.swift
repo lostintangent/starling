@@ -84,8 +84,10 @@ package final class Buffer {
         for row in rect.minRow..<rect.maxRow {
             dirtyRows[row] = true
             prepare(row: row, from: rect.minColumn, to: rect.maxColumn)
-            let start = row * size.columns
-            for column in rect.minColumn..<rect.maxColumn { cells[start + column] = cell }
+            let start = row * size.columns + rect.minColumn
+            cells.withUnsafeMutableBufferPointer { cells in
+                (cells.baseAddress! + start).update(repeating: cell, count: rect.size.columns)
+            }
         }
     }
 
