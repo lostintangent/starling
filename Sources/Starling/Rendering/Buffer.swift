@@ -102,43 +102,38 @@ package final class Buffer {
         dirtyRows[point.row] = true
         let row = point.row * size.columns
         var column = point.column
-        let utf8 = text.utf8
-        let drewBytes = utf8.withContiguousStorageIfAvailable { bytes in
-            var offset = 0
-            while offset < bytes.count {
-                // Printable ASCII is one cell a byte, so a run of it is written without forming characters.
-                var end = offset
-                while end < bytes.count, bytes.isLoneASCII(at: end) { end += 1 }
-                if end > offset {
-                    let first = max(column, clip.minColumn), last = min(column + end - offset, clip.maxColumn)
-                    if first < last {
-                        prepare(row: point.row, from: first, to: last)
-                        for target in first..<last {
-                            let byte = bytes[offset + target - column]
-                            cells[row + target] = Cell(glyph: Glyph(scalar: UInt32(byte), isWide: false), style: style)
-                        }
+        return text.utf8.withContiguousStorageIfAvailable { bytes in
+            // Printable ASCII is one cell a byte, so a run of it is written without forming characters.
+            func write(_ count: Int, from start: Int) {
+                let first = max(column, clip.minColumn), last = min(column + count, clip.maxColumn)
+                if first < last {
+                    prepare(row: point.row, from: first, to: last)
+                    for target in first..<last {
+                        let byte = bytes[start + target - column]
+                        cells[row + target] = Cell(glyph: Glyph(scalar: UInt32(byte), isWide: false), style: style)
                     }
-                    column += end - offset
-                    offset = end
-                    continue
                 }
-                let index = utf8.index(utf8.startIndex, offsetBy: offset), next = text.index(after: index)
-                column += draw(text[index], at: Point(column: column, row: point.row), style: style, clip: clip)
-                offset += utf8.distance(from: index, to: next)
+                column += count
             }
-            return true
-        } ?? false
-        if !drewBytes {
-            for character in text {
-                column += draw(character, at: Point(column: column, row: point.row), style: style, clip: clip)
+            // Most text is ASCII throughout, which needs no reader at all.
+            let ascii = CharacterReader.printableASCII(in: bytes, from: 0)
+            write(ascii, from: 0)
+            guard ascii < bytes.count else { return column }
+            var reader = CharacterReader(text.substring, utf8: bytes, at: ascii)
+            while let (character, _) = reader.next() {
+                column += draw(character, of: reader.text, at: Point(column: column, row: point.row), style: style,
+                               clip: clip)
+                let start = reader.offset
+                write(reader.readPrintableASCII(), from: start)
             }
-        }
-        return column
+            return column
+        } ?? draw(String(text), at: point, style: styles[Int(style)], clip: clip)
     }
 
     /// Draws one character at `point` within `clip`, and returns its width.
-    private func draw(_ character: Character, at point: Point, style: UInt32, clip: Rect) -> Int {
-        let width = ColumnWidth.of(character), column = point.column
+    private func draw(_ character: TerminalCharacter, of text: Substring, at point: Point, style: UInt32,
+                      clip: Rect) -> Int {
+        let width = character.width, column = point.column
         guard width > 0, column < clip.maxColumn else { return width }
         if column < clip.minColumn {
             // The right half of a wide character that starts left of the clip shows as a blank.
@@ -146,7 +141,12 @@ package final class Buffer {
         } else if column + width > clip.maxColumn {
             put(.space, width: 1, style: style, at: column, row: point.row)
         } else {
-            put(glyph(for: character, isWide: width == 2), width: width, style: style, at: column, row: point.row)
+            let glyph = switch character {
+            case .ascii(let byte): Glyph(scalar: UInt32(byte), isWide: false)
+            case .scalar(let scalar): Glyph(scalar: scalar.value, isWide: width == 2)
+            case .cluster(let range, _): glyph(interning: String(text[range]), isWide: width == 2)
+            }
+            put(glyph, width: width, style: style, at: column, row: point.row)
         }
         return width
     }
@@ -163,7 +163,7 @@ package final class Buffer {
                 let key = row << 16 | column
                 var glyph = placeholders[key]
                 if glyph == nil {
-                    glyph = self.glyph(for: Character(TerminalImage.placeholder(row: row, column: column)), isWide: false)
+                    glyph = self.glyph(interning: TerminalImage.placeholder(row: row, column: column), isWide: false)
                     placeholders[key] = glyph
                 }
                 self.cells[bufferRow * size.columns + origin.column + column] = Cell(glyph: glyph!, style: style)
@@ -204,10 +204,8 @@ package final class Buffer {
         return index
     }
 
-    private func glyph(for character: Character, isWide: Bool) -> Glyph {
-        let scalars = character.unicodeScalars
-        if scalars.count == 1 { return Glyph(scalar: scalars.first!.value, isWide: isWide) }
-        let text = String(character)
+    /// The glyph of a character of several scalars, which the buffer interns.
+    private func glyph(interning text: String, isWide: Bool) -> Glyph {
         if let index = graphemeIndices[text] { return Glyph(internedAt: Int(index), isWide: isWide) }
         let index = graphemes.count
         graphemes.append(text)

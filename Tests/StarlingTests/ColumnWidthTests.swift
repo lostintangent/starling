@@ -18,6 +18,26 @@ import Testing
         #expect(ColumnWidth.of(character) == columns)
     }
 
+    @Test func textReadFromItsBytesMeasuresAndBreaksAsItsCharactersDo() {
+        // Pieces that join what's before or after them, or end a line, beside ones that never do.
+        let pieces = ["a", " ", "\r\n", "\n", "\r", "\u{85}", "\u{2028}", "\t", "é", "e\u{301}", "\u{301}", "日", "本",
+                      "か", "\u{3099}", "カ", "─", "·", "ﬁ", "🚀", "👍🏽", "\u{1f3fd}", "🇯🇵", "\u{1f1ef}", "❤️", "\u{fe0f}",
+                      "👩‍💻", "\u{200d}", "\u{600}", "1", "\u{ac00}", "\u{11a8}", "\u{1100}", "\u{1161}", "क", "\u{94d}", "ष"]
+        var seed: UInt64 = 42
+        func random(_ bound: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int(seed >> 33) % bound
+        }
+        for _ in 0..<2000 {
+            let text = (0..<(1 + random(10))).map { _ in pieces[random(pieces.count)] }.joined()
+            #expect(ColumnWidth.of(text) == text.reduce(0) { $0 + ColumnWidth.of($1) }, "\(text.unicodeScalars.map(\.value))")
+            // A line that a newline ends doesn't keep the spaces before it.
+            var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            for index in lines.indices.dropLast() { while lines[index].last == " " { lines[index].removeLast() } }
+            #expect(text.wrapped(toWidth: 1000) == lines, "\(text.unicodeScalars.map(\.value))")
+        }
+    }
+
     @Test func textTakesItsCharactersColumns() {
         #expect(ColumnWidth.of("hello") == 5)
         #expect(ColumnWidth.of("") == 0)

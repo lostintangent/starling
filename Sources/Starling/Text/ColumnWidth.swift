@@ -12,8 +12,10 @@ public enum ColumnWidth {
     /// indicator joins a lone one into a flag, a skin tone modifier joins an emoji, and an emoji joins an emoji that
     /// ends in a zero-width joiner. Each of those makes a character two columns wide. Any other scalar takes its own
     /// columns after the character's.
-    public static func of(_ character: Character) -> Int {
-        let scalars = character.unicodeScalars
+    public static func of(_ character: Character) -> Int { of(scalars: character.unicodeScalars) }
+
+    /// The columns the scalars of one character take.
+    static func of(scalars: some Sequence<Unicode.Scalar>) -> Int {
         var iterator = scalars.makeIterator()
         guard let first = iterator.next() else { return 0 }
         // Most characters are one scalar, and most of those are ASCII.
@@ -27,26 +29,16 @@ public enum ColumnWidth {
 
     /// The columns a string takes, the sum of its characters'.
     public static func of(_ text: some StringProtocol) -> Int {
-        let utf8 = text.utf8
-        return utf8.withContiguousStorageIfAvailable { bytes in
-            // Printable ASCII is one column a byte, so it's measured without forming characters.
-            var columns = 0, offset = 0
-            while offset < bytes.count {
-                if bytes.isLoneASCII(at: offset) {
-                    columns += 1
-                    offset += 1
-                    continue
-                }
-                let index = utf8.index(utf8.startIndex, offsetBy: offset), next = text.index(after: index)
-                columns += of(text[index])
-                offset += utf8.distance(from: index, to: next)
-            }
+        text.readingCharacters { reader in
+            // Printable ASCII is one column a byte.
+            var columns = reader.readPrintableASCII()
+            while let (character, _) = reader.next() { columns += character.width + reader.readPrintableASCII() }
             return columns
-        } ?? text.reduce(0) { $0 + of($1) }
+        }
     }
 
     private static func width(of first: Unicode.Scalar, then second: Unicode.Scalar,
-                              rest: inout String.UnicodeScalarView.Iterator) -> Int {
+                              rest: inout some IteratorProtocol<Unicode.Scalar>) -> Int {
         if isControl(first.value) { return 0 }
         // A cluster opens with its first scalar's cell, and each scalar after it joins that cell or opens another.
         var start = first.value
@@ -122,13 +114,5 @@ public enum ColumnWidth {
         let page = Int(pageIndices[code >> 8])
         let word = widthWords[page * 8 + (code & 255) / 32]
         return Int((word >> ((code & 31) * 2)) & 3)
-    }
-}
-
-extension UnsafeBufferPointer<UInt8> {
-    /// Whether the UTF-8 byte at `offset` is printable ASCII that's a character of its own, one column wide. One
-    /// followed by a non-ASCII byte may begin a longer character, as `e` and a combining accent do.
-    func isLoneASCII(at offset: Int) -> Bool {
-        self[offset] &- 0x20 < 0x5f && (offset + 1 == count || self[offset + 1] < 0x80)
     }
 }
