@@ -76,7 +76,7 @@ public struct TextEditor: View, Primitive, InputHandler {
             let layout = state.layout(width: node.frame.size.columns)
             let row = mouse.position.row - node.frame.minRow + state.scroll
             text.cursor = row < layout.lines.count
-                ? layout.offset(row: row, column: mouse.position.column - node.frame.minColumn) : text.text.count
+                ? layout.offset(row: row, column: mouse.position.column - node.frame.minColumn) : text.count
             return .handled
         }
     }
@@ -114,7 +114,7 @@ public struct TextEditor: View, Primitive, InputHandler {
             case (.backspace, .alt), (.backspace, .control), (.character("w"), .control):
                 text.replace(Self.wordStart(before: cursor, in: characters())..<cursor, with: "")
             case (.delete, []), (.character("d"), .control):
-                guard cursor < text.text.count else { return .handled }
+                guard cursor < text.count else { return .handled }
                 text.replace(cursor..<(cursor + 1), with: "")
             case (.character("d"), .alt), (.delete, .alt):
                 text.replace(cursor..<Self.wordEnd(after: cursor, in: characters()), with: "")
@@ -124,7 +124,7 @@ public struct TextEditor: View, Primitive, InputHandler {
             case (.left, []):
                 text.cursor = max(0, cursor - 1)
             case (.right, []):
-                text.cursor = min(text.text.count, cursor + 1)
+                text.cursor = min(text.count, cursor + 1)
             case (.left, .alt), (.left, .control), (.character("b"), .alt):
                 text.cursor = Self.wordStart(before: cursor, in: characters())
             case (.right, .alt), (.right, .control), (.character("f"), .alt):
@@ -154,12 +154,11 @@ public struct TextEditor: View, Primitive, InputHandler {
         let state = node.cache as? EditorState ?? EditorState()
         node.cache = state
         state.read(text.wrappedValue, cursor: cursor?.wrappedValue)
-        var edited = EditedText(text: state.text, cursor: state.cursor)
+        var edited = EditedText(text: state.text, count: state.count, cursor: state.cursor)
         let result = change(&edited)
         guard result == .handled else { return result }
         let changed = edited.text != state.text
-        state.text = edited.text
-        state.cursor = edited.cursor
+        state.take(edited)
         if changed { text.wrappedValue = edited.text }
         if let cursor, cursor.wrappedValue != edited.cursor { cursor.wrappedValue = edited.cursor }
         tree.invalidate(node)
@@ -197,16 +196,26 @@ public struct TextEditor: View, Primitive, InputHandler {
 /// how far it's scrolled.
 @MainActor
 final class EditorState {
-    var text = ""
+    private(set) var text = ""
+    /// How many characters the text has, counted once for each text, since counting walks all of it.
+    private(set) var count = 0
     var cursor = 0
     var prompt: Text?
 
     /// Takes the app's text, and its cursor where it keeps one. The editor's own cursor goes to the end when the text
     /// changed from outside, and otherwise stays within it.
     func read(_ text: String, cursor bound: Int?) {
-        if text != self.text { cursor = text.count }
-        self.text = text
-        cursor = min(max(0, bound ?? cursor), text.count)
+        if text != self.text {
+            self.text = text
+            count = text.count
+            cursor = count
+        }
+        cursor = min(max(0, bound ?? cursor), count)
+    }
+
+    /// Takes an edit the editor made.
+    func take(_ edited: EditedText) {
+        (text, count, cursor) = (edited.text, edited.count, edited.cursor)
     }
     var scroll = 0
     private var cached: (width: Int, text: String, layout: EditorLayout)?
@@ -233,7 +242,9 @@ final class EditorState {
 
 /// Text being edited, with its cursor, which an edit changes as a value before the editor writes it back.
 struct EditedText {
-    var text: String
+    private(set) var text: String
+    /// How many characters the text has.
+    private(set) var count: Int
     var cursor: Int
 
     /// Puts `string` at the cursor and moves the cursor past it.
@@ -243,11 +254,13 @@ struct EditedText {
 
     /// Replaces the characters in `range` with `string`, and puts the cursor after it.
     mutating func replace(_ range: Range<Int>, with string: String) {
-        let range = range.clamped(to: 0..<text.count)
+        let range = range.clamped(to: 0..<count)
         let start = text.index(text.startIndex, offsetBy: range.lowerBound)
         let end = text.index(start, offsetBy: range.count)
         text.replaceSubrange(start..<end, with: string)
-        cursor = range.lowerBound + string.count
+        let inserted = string.count
+        count += inserted - range.count
+        cursor = range.lowerBound + inserted
     }
 }
 
