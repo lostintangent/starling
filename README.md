@@ -13,7 +13,7 @@ Under the hood, Starling turns your state into the cells a terminal draws, and t
 </picture>
 </p>
 
-> That's [`toy`](https://github.com/lostintangent/toy-box-cli), the terminal client for [Toy Box](https://github.com/lostintangent/toy-box), running in [Mutation](https://github.com/lostintangent/mutation), a Mac terminal built on [Thrush](https://github.com/lostintangent/thrush). Starling was originally built for `toy`.
+> That's [`toy`](https://github.com/lostintangent/toy-box-cli), the terminal client for [Toy Box](https://github.com/lostintangent/toy-box), running in [Mutation](https://github.com/lostintangent/mutation) (a Mac terminal built on [Thrush](https://github.com/lostintangent/thrush)). Starling was originally built for `toy`, but seemed useful enough to publish on its own 💪
 
 ## Features
 
