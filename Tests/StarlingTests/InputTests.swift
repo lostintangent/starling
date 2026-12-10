@@ -381,8 +381,8 @@ private final class Screen {
         #expect(host.terminal.style(at: edge).foreground == rule)
     }
 
-    @Test(arguments: [("ghostty 1.2.3", "ew-resize", ""), ("iTerm2 3.7.0", "sb_h_double_arrow", ""),
-                      ("Apple_Terminal 470", nil, nil)])
+    @Test(arguments: [("ghostty 1.2.3", "ew-resize", ""), ("Thrush", "ew-resize", ""),
+                      ("iTerm2 3.7.0", "sb_h_double_arrow", ""), ("Apple_Terminal 470", nil, nil)])
     func aPaneEdgeShowsAResizePointerWhereTheTerminalDrawsOne(name: String, shape: String?, reset: String?) {
         let host = TestHost(size: Size(columns: 6, rows: 2), capabilities: Capabilities(colorDepth: .truecolor, name: name)) {
             HStack(spacing: 0) {

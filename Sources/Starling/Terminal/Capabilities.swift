@@ -47,10 +47,11 @@ public struct Capabilities: Hashable, Sendable {
     }
 
     /// The names the terminal reads a pointer's shape by, or nil where it doesn't draw one. Inside tmux it's nil,
-    /// since tmux would keep the shape over its other panes.
+    /// since tmux would keep the shape over its other panes. Thrush names no version, so every Thrush is sent CSS
+    /// names: from 0.16 it draws them, and before it passes over them.
     var pointerShapeNames: PointerStyle.Names? {
         guard tmux == nil, let name = name?.lowercased() else { return nil }
-        if name.hasPrefix("ghostty") || name.hasPrefix("kitty") { return .css }
+        if name.hasPrefix("ghostty") || name.hasPrefix("kitty") || name.hasPrefix("thrush") { return .css }
         return Probe.isITerm2(from: (3, 7), name: name) ? .x11 : nil
     }
 
