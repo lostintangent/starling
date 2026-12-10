@@ -33,7 +33,7 @@ swift run -c release StarlingBench           # 200 samples, for the numbers to p
 
 `scripts/test.sh` builds StarlingTests alone and runs them through Swift Testing's helper directly, without `swift test`'s second and a half of starting up. CI restores each job's build folder from the last run and gives every file the time of the commit that last changed it, so a push compiles only what it changed.
 
-The loop has bars of its own, held like the benchmarks' and judged on a quiet reference M1 Max: a one-line edit in `Sources/Starling` to green tests in 4 s, and a push to `main` to the test job's result in 45 s once CI's cache is warm. The bench job runs beside it and isn't judged.
+The loop has bars of its own, held like the benchmarks' and judged on a quiet reference M1 Max: a one-line edit in `Sources/Starling` to green tests in 4 s, and a push to `main` to the test job's result in 45 s once CI's cache is warm. That bar needs SwiftPM's native build system, which the test job uses because it starts 20 s sooner on a fresh runner than Swift Build, though SwiftPM has deprecated it. Once SwiftPM removes it, the job goes back to Swift Build and the bar to 60 s. The bench job runs beside it on Swift Build and isn't judged.
 
 Tests wait on signals and the test clock, never on elapsed time, and run in parallel, so a slow case that can stand alone is a test or an argument of its own. A test earns its place by catching what none of the others would, and its name says what. A property test checks that every diff the renderer writes, applied to the test terminal, equals a full redraw.
 

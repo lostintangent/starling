@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds StarlingTests alone, without the benchmarks, and runs them through Swift Testing's helper directly, which
-# starts in a twentieth of a second where `swift test` takes a second and a half. `--skip-build` runs what's built.
+# starts in a twentieth of a second where `swift test` takes a second and a half. `--skip-build` runs what's built,
+# by SwiftPM's Swift Build or, as CI builds them, by its native build system.
 # Other arguments go to Swift Testing, such as `--filter ListTests`. SCRATCH_PATH picks the build folder, and
 # SWIFT_BUILD_FLAGS adds to the build's.
 set -eu
@@ -16,6 +17,8 @@ fi
 
 helper=$developer/Toolchains/XcodeDefault.xctoolchain/usr/libexec/swift/pm/swiftpm-testing-helper
 tests=$scratch/out/Products/Debug/StarlingTests.xctest/Contents/MacOS/StarlingTests
+native=$scratch/debug/StarlingPackageTests.xctest/Contents/MacOS/StarlingPackageTests
+if [ ! -f "$tests" ] && [ -f "$native" ]; then tests=$native; fi
 platform=$developer/Platforms/MacOSX.platform/Developer
 # Where a toolchain keeps either somewhere else, `swift test` finds them itself.
 if [ ! -x "$helper" ] || [ ! -f "$tests" ]; then

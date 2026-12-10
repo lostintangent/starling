@@ -66,10 +66,13 @@ jobs:
           path: |
             .build
             ~/Library/Caches/org.swift.swiftpm/manifests
-          key: test-${{ steps.toolchain.outputs.xcode }}-${{ github.sha }}
-          restore-keys: test-${{ steps.toolchain.outputs.xcode }}-
+          key: test-native-${{ steps.toolchain.outputs.xcode }}-${{ github.sha }}
+          restore-keys: test-native-${{ steps.toolchain.outputs.xcode }}-
+      # SwiftPM's native build system starts in 15 s on a fresh runner where Swift Build takes 35 s, though SwiftPM
+      # says it's deprecated. Swift Build still builds Starling in the bench job and in every app's CI. Once SwiftPM
+      # removes it, the test job goes back to Swift Build: `swift build --target StarlingTests`, and a new cache key.
       - name: Build
-        run: $STABLE swift build --target StarlingTests --quiet $SWIFT_BUILD_FLAGS
+        run: $STABLE swift build --build-system native --product StarlingPackageTests --quiet $SWIFT_BUILD_FLAGS
       - name: Test
         run: scripts/test.sh --skip-build
         env:
@@ -82,7 +85,7 @@ jobs:
           path: |
             .build
             ~/Library/Caches/org.swift.swiftpm/manifests
-          key: test-${{ steps.toolchain.outputs.xcode }}-${{ github.sha }}
+          key: test-native-${{ steps.toolchain.outputs.xcode }}-${{ github.sha }}
 
   bench:
     name: Play StarlingBench
