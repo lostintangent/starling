@@ -73,6 +73,15 @@ measurements.append(measure("Measure 1,000 characters' widths", unit: "µs", per
 measurements.append(measure("Wrap 1,000 characters at 80 columns", unit: "µs", per: thousands) {
     precondition(!corpus.wrapped(toWidth: 80).isEmpty)
 })
+// Text in one script throughout, measured and wrapped.
+for (name, text) in [("Japanese", Corpus.text(characters: 16_000, of: Corpus.japanese, separator: "")),
+                     ("emoji", Corpus.text(characters: 16_000, of: Corpus.emoji)),
+                     ("mixed text", Corpus.text(characters: 16_000, of: Corpus.mixed))] {
+    measurements.append(measure("Measure and wrap 1,000 characters of \(name)", unit: "µs",
+                                per: Double(text.count) / 1000) {
+        precondition(ColumnWidth.of(text) > 0 && !text.wrapped(toWidth: 80).isEmpty)
+    })
+}
 
 let size = Size(columns: 200, rows: 60)
 let buffer = Buffer(size: size)

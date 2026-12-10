@@ -8,13 +8,18 @@ enum Corpus {
         "main", "日本語", "テキスト", "with", "benchmarks", "under", "their", "bars", "—", "see", "#42", "thanks!",
     ]
 
-    static func text(characters: Int) -> String {
+    /// Text in one script at a time, which the mixed corpus above could hide a cost in.
+    static let japanese = ["日本語", "の", "テキスト", "を", "折り返す", "。", "漢字", "かな", "カナ", "、", "表示"]
+    static let emoji = ["🧑🏽‍🚀", "🇯🇵", "❤️", "👍🏽", "👩‍💻", "🚀", "🎉", "✨"]
+    static let mixed = ["hello", "界", "world", "café", "→", "日本", "✓", "naïve", "—", "ok", "ﬁle"]
+
+    static func text(characters: Int, of words: [String] = words, separator: String = " ") -> String {
         var text = ""
         var index = 7
         while text.count < characters {
             index = (index &* 1_103_515_245 &+ 12345) & 0x7fff_ffff
             text += words[index % words.count]
-            text += index % 23 == 0 ? "\n" : " "
+            text += index % 23 == 0 ? "\n" : separator
         }
         return text
     }
