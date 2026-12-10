@@ -321,12 +321,12 @@ private final class Screen {
         #expect(screen.isPanelOpen && screen.focus.current == .list && screen.cursor == 6)
     }
 
-    @Test func listRowsAndTappableViewsLightUnderThePointerOnlyWhenItCrossesOntoAnother() {
+    @Test func listRowsAndButtonsLightUnderThePointerOnlyWhenItCrossesOntoAnother() {
         var hovering: [Bool] = []
         let host = TestHost(size: Size(columns: 8, rows: 6), foreground: .rgb(200, 200, 200), background: .rgb(0, 0, 0)) {
             VStack(alignment: .leading, spacing: 0) {
                 List(["one", "two"], id: \.self) { Text($0) }.frame(height: 2)
-                Text("tap").onTapGesture {}
+                Button("tap") {}
                 Text("plain")
                 Text("picture").onTapGesture {}.hoverEffectDisabled()
                 Text("follow").onHover { hovering.append($0) }
@@ -335,7 +335,7 @@ private final class Screen {
         }
         let lit = Color.rgb(100, 100, 100)
         func fill(_ row: Int, _ column: Int = 1) -> Color { host.terminal.style(at: Point(column: column, row: row)).background }
-        // A list's row lights at its full width, and a tappable view its own cells.
+        // A list's row lights at its full width, and a button its own cells.
         host.move(to: Point(column: 1, row: 1))
         #expect(fill(1, 6) == lit && fill(0) == .default)
         // Moving within it draws nothing.

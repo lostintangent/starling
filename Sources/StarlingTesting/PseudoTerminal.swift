@@ -6,7 +6,8 @@ import Starling
 /// frame by frame, and types keys as a terminal without the kitty keyboard protocol sends them, so a test or a
 /// benchmark can press keys and wait for what a person would see.
 ///
-/// Its state is only touched on its queue, where it reads and waits off the caller's threads.
+/// Its state is only touched on its queue, where it reads whenever the program writes, and a test waiting on the
+/// program is woken by what it writes rather than by checking on a timer.
 public final class PseudoTerminal: @unchecked Sendable {
     /// How a plain terminal with synchronized output answers the probe: it has mode 2026, so the test terminal knows
     /// where each frame ends, then DA1. It answers nothing else, which leaves a program on its fallbacks.
@@ -16,14 +17,20 @@ public final class PseudoTerminal: @unchecked Sendable {
     private let terminal: Int32
     private let answers: [UInt8]
     private var screen: TestTerminal
+    /// The program's exit status once it has exited, as a shell reports it.
     private var exitStatus: Int32?
-    /// What the program wrote since its last probe was answered, for finding a query that two reads split.
-    private var recent: [UInt8] = []
-    /// Reads between waits too, as a terminal never stops reading, so a program never blocks on a full terminal while
-    /// a test does something else. It pauses once the program's side closes.
+    /// How much of a DA1 query the program's last bytes began, for a query that two reads split.
+    private var queryMatched = 0
+    /// Reads whenever the program writes, as a terminal never stops reading, so a program never blocks on a full
+    /// terminal while a test does something else. It pauses once the program's side closes.
     private var reader: DispatchSourceRead?
     private var isReading = true
+    /// Hears the program exit, which it may do while something it started still holds the terminal open.
+    private var exits: DispatchSourceProcess?
     private var bytes = [UInt8](repeating: 0, count: 1 << 16)
+    /// The tests waiting on the program, each settled once what it waits for shows, can't, or its time is up.
+    private var waiters: [Waiter] = []
+    private var waitersMade = 0
 
     /// Why the program didn't do what a test waited for.
     public struct Failure: Error, CustomStringConvertible {
@@ -87,10 +94,22 @@ public final class PseudoTerminal: @unchecked Sendable {
         self.answers = Array(answers.utf8)
         screen = TestTerminal(size: size)
         let reader = DispatchSource.makeReadSource(fileDescriptor: terminal, queue: queue)
-        reader.setEventHandler { [weak self] in self?.readOnce(waiting: 0) }
+        reader.setEventHandler { [weak self] in
+            guard let self else { return }
+            _ = readChunk()
+            if !isReading { reap() }
+            settle()
+        }
         reader.setCancelHandler { close(terminal) }
-        reader.resume()
+        let exits = DispatchSource.makeProcessSource(identifier: process, eventMask: .exit, queue: queue)
+        exits.setEventHandler { [weak self] in
+            self?.reap()
+            self?.settle()
+        }
         self.reader = reader
+        self.exits = exits
+        reader.resume()
+        exits.resume()
     }
 
     /// The highest file this process has open. A process may open thousands, so the child marks only those up to a
@@ -108,31 +127,36 @@ public final class PseudoTerminal: @unchecked Sendable {
             kill(processIdentifier, SIGKILL)
             waitpid(processIdentifier, nil, 0)
         }
+        exits?.cancel()
         // Ending the reader closes the terminal, once it's done with it.
         if !isReading { reader?.resume() }
         reader?.cancel()
     }
 
     /// Waits until a whole frame shows what `condition` looks for, and returns the screen's text. It fails if the
-    /// program exits or draws nothing that matches before `timeout`.
+    /// program exits or draws nothing that matches before `timeout`. The condition is checked whenever the program
+    /// writes, and every 20 ms besides, for one that waits on time.
     @discardableResult
     public func wait(for what: String, timeout: Duration = .seconds(15),
                      until condition: @escaping @Sendable (TestTerminal) -> Bool) async throws(Failure) -> String {
-        try await onQueue { [self] () throws(Failure) in
-            let deadline = ContinuousClock.now.advanced(by: timeout)
-            while !(!screen.isSynchronizing && condition(screen)) {
-                guard exitStatus == nil else { throw Failure("It exited with status \(exitStatus!) before it showed \(what):\n\(screen.screen)") }
-                guard ContinuousClock.now < deadline else { throw Failure("It never showed \(what):\n\(screen.screen)") }
-                readOnce()
-            }
-            return screen.screen
-        }
+        try await wait(for: what, timeout: timeout, rechecking: .milliseconds(20), until: condition)
     }
 
-    /// Waits until the screen's text shows `text`.
+    /// Waits until the screen's text shows `text`, which only what the program writes can bring.
     @discardableResult
     public func wait(for text: String, timeout: Duration = .seconds(15)) async throws(Failure) -> String {
-        try await wait(for: "“\(text)”", timeout: timeout) { $0.screen.contains(text) }
+        try await wait(for: "“\(text)”", timeout: timeout, rechecking: nil) { $0.screen.contains(text) }
+    }
+
+    private func wait(for what: String, timeout: Duration, rechecking interval: Duration?,
+                      until condition: @escaping @Sendable (TestTerminal) -> Bool) async throws(Failure) -> String {
+        try await waiting(timeout: timeout, rechecking: interval) { [self] timedOut in
+            if !screen.isSynchronizing, condition(screen) { return .success(screen.screen) }
+            if let exitStatus {
+                return .failure(Failure("It exited with status \(exitStatus) before it showed \(what):\n\(screen.screen)"))
+            }
+            return timedOut ? .failure(Failure("It never showed \(what):\n\(screen.screen)")) : nil
+        }
     }
 
     /// Presses keys as a terminal without the kitty keyboard protocol sends them, and returns the moment the program
@@ -157,30 +181,69 @@ public final class PseudoTerminal: @unchecked Sendable {
         }
     }
 
-    /// Presses `key`, ⌃C unless it says otherwise, and returns the program's exit status once it exits, as `waitpid`
-    /// gives it: an exit code shifted left eight bits, so `exit(3)` is `3 << 8`, or the signal that ended it.
+    /// Presses `key`, ⌃C unless it says otherwise, and returns the program's exit status once it exits, as a shell
+    /// reports it: its exit code, or 128 and the signal that ended it.
     public func quit(with key: Key = Key("c", .control), timeout: Duration = .seconds(15)) async throws(Failure)
         -> Int32 {
         try await press(key)
         return try await waitForExit(within: timeout)
     }
 
-    /// Sends the program `signal`, as `kill` or a closing window does, and returns its exit status once it exits, as
-    /// `waitpid` gives it.
+    /// Sends the program `signal`, as `kill` or a closing window does, and returns its exit status once it exits, as a
+    /// shell reports it.
     public func quit(with signal: Int32, timeout: Duration = .seconds(15)) async throws(Failure) -> Int32 {
         guard kill(processIdentifier, signal) == 0 else { throw Failure("Couldn't signal it.") }
         return try await waitForExit(within: timeout)
     }
 
     private func waitForExit(within timeout: Duration) async throws(Failure) -> Int32 {
-        try await onQueue { [self] () throws(Failure) in
-            let deadline = ContinuousClock.now.advanced(by: timeout)
-            while exitStatus == nil {
-                guard ContinuousClock.now < deadline else { throw Failure("It didn't quit:\n\(screen.screen)") }
-                readOnce()
-            }
-            return exitStatus ?? -1
+        try await waiting(timeout: timeout) { [self] timedOut in
+            if let exitStatus { return .success(exitStatus) }
+            return timedOut ? .failure(Failure("It didn't quit:\n\(screen.screen)")) : nil
         }
+    }
+
+    /// A test waiting on the program. Given whether its time is up, `settle` resumes the test and returns true once
+    /// the wait is over.
+    private struct Waiter {
+        let id: Int
+        let settle: (_ timedOut: Bool) -> Bool
+    }
+
+    /// Waits until `outcome` has one, which it's asked for now, whenever the program writes or exits, every
+    /// `interval` if there's one, and when `timeout` is up, when it must give one.
+    private func waiting<T: Sendable>(timeout: Duration, rechecking interval: Duration? = nil,
+                                      until outcome: @escaping @Sendable (_ timedOut: Bool) -> Result<T, Failure>?)
+        async throws(Failure) -> T {
+        let result = await withCheckedContinuation { (continuation: CheckedContinuation<Result<T, Failure>, Never>) in
+            queue.async { [self] in
+                waitersMade += 1
+                let id = waitersMade
+                let waiter = Waiter(id: id) { timedOut in
+                    guard let result = outcome(timedOut) else { return false }
+                    continuation.resume(returning: result)
+                    return true
+                }
+                guard !waiter.settle(false) else { return }
+                waiters.append(waiter)
+                queue.asyncAfter(deadline: .now() + timeout.dispatched) { [weak self] in self?.settle(timingOut: id) }
+                if let interval { recheck(id, every: interval) }
+            }
+        }
+        return try result.get()
+    }
+
+    private func recheck(_ id: Int, every interval: Duration) {
+        queue.asyncAfter(deadline: .now() + interval.dispatched) { [weak self] in
+            guard let self, waiters.contains(where: { $0.id == id }) else { return }
+            settle()
+            recheck(id, every: interval)
+        }
+    }
+
+    /// Settles each waiting test whose wait is over, and the one with `id` whose time is up.
+    private func settle(timingOut id: Int? = nil) {
+        waiters.removeAll { $0.settle($0.id == id) }
     }
 
     private func send(_ bytes: [UInt8]) async throws(Failure) -> ContinuousClock.Instant {
@@ -190,29 +253,56 @@ public final class PseudoTerminal: @unchecked Sendable {
         }
     }
 
-    /// Reads what the program wrote within `milliseconds`, answering its probe, and notes when it exits.
-    private func readOnce(waiting milliseconds: Int32 = 20) {
-        var poll = pollfd(fd: terminal, events: Int16(POLLIN), revents: 0)
-        if Darwin.poll(&poll, 1, milliseconds) > 0 {
-            let count = read(terminal, &bytes, bytes.count)
-            // Once the program's side closes, there's nothing more to read between waits.
-            if count <= 0, errno != EAGAIN, errno != EINTR, isReading {
+    /// Reads what the program wrote, which the reader knows is there, answering its probe, and reports whether there
+    /// was any. Once the program's side closes, there's nothing more to read.
+    private func readChunk() -> Bool {
+        let count = read(terminal, &bytes, bytes.count)
+        guard count > 0 else {
+            if count == 0 || (errno != EAGAIN && errno != EINTR), isReading {
                 reader?.suspend()
                 isReading = false
             }
-            if count > 0 {
-                let bytes = bytes[..<count]
-                screen.read(bytes)
-                recent = Array((recent + bytes).suffix(64 + bytes.count))
-                // DA1 ends the probe, so answering it is all a plain terminal does.
-                if recent.contains(Self.deviceAttributes) {
-                    _ = write(terminal, answers, answers.count)
-                    recent.removeAll()
+            return false
+        }
+        screen.read(bytes[..<count])
+        answerQueries(among: count)
+        return true
+    }
+
+    /// Answers each DA1 query among the first `count` bytes, since DA1 ends the probe and answering it is all a plain
+    /// terminal does.
+    private func answerQueries(among count: Int) {
+        let query = Self.deviceAttributes
+        bytes.withUnsafeBufferPointer { bytes in
+            var index = 0
+            while index < count {
+                if queryMatched == 0 {
+                    guard let escape = memchr(bytes.baseAddress! + index, 0x1b, count - index) else { return }
+                    index = UnsafeRawPointer(bytes.baseAddress!).distance(to: escape) + 1
+                    queryMatched = 1
+                } else if bytes[index] == query[queryMatched] {
+                    index += 1
+                    queryMatched += 1
+                    if queryMatched == query.count {
+                        _ = write(terminal, answers, answers.count)
+                        queryMatched = 0
+                    }
+                } else {
+                    queryMatched = 0
                 }
             }
         }
+    }
+
+    /// Notes the program's exit status once it has exited, after reading what it wrote before it did.
+    private func reap() {
         var status: Int32 = 0
-        if exitStatus == nil, waitpid(processIdentifier, &status, WNOHANG) == processIdentifier { exitStatus = status }
+        guard exitStatus == nil, waitpid(processIdentifier, &status, WNOHANG) == processIdentifier else { return }
+        var ready = pollfd(fd: terminal, events: Int16(POLLIN), revents: 0)
+        while isReading, poll(&ready, 1, 0) > 0, readChunk() {}
+        let signal = status & 0x7f
+        exitStatus = signal == 0 ? (status >> 8) & 0xff : 128 + signal
+        exits?.cancel()
     }
 
     private func onQueue<T: Sendable>(_ work: @escaping @Sendable () throws(Failure) -> T) async throws(Failure) -> T {
@@ -223,6 +313,10 @@ public final class PseudoTerminal: @unchecked Sendable {
     }
 
     private static let deviceAttributes = Array("\u{1b}[c".utf8)
+}
+
+extension Duration {
+    fileprivate var dispatched: DispatchTimeInterval { .nanoseconds(Int(self / .nanoseconds(1))) }
 }
 
 extension Key {

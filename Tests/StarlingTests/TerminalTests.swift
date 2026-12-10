@@ -99,6 +99,13 @@ private final class Channel {
         #expect(host.copied == ["Ship B"])
     }
 
+    @Test(arguments: [false, true]) func anAppQuitsLeavingOrKeepingItsScreen(keepsScreen: Bool) {
+        let host = TestHost(size: Size(columns: 10, rows: 1)) { Quitting(keepsScreen: keepsScreen) }
+        #expect(!host.didQuit)
+        host.press(Key("q"))
+        #expect(host.didQuit && host.didKeepScreen == keepsScreen)
+    }
+
     @Test(.timeLimit(.minutes(1))) func aProgramTheTerminalIsHandedToRunsThenEveryViewDrawsAgain() async {
         let channel = Channel()
         let host = TestHost(size: Size(columns: 20, rows: 1)) { Editing(channel: channel) }
@@ -125,7 +132,7 @@ private final class Channel {
         let stuck = try PseudoTerminal(fixture, environment: ["STARLING_FIXTURE_STICKS": "1"])
         try await stuck.wait(for: "ready")
         let started = ContinuousClock.now
-        #expect(try await stuck.quit(with: SIGTERM) & 0x7f == SIGTERM)
+        #expect(try await stuck.quit(with: SIGTERM) == 128 + SIGTERM)
         #expect(started.duration(to: .now) >= .milliseconds(90))
     }
 
@@ -158,6 +165,18 @@ private struct CopyButton: View {
     var body: some View {
         Text("copy").onKeyPress { _ in
             Clipboard.copy("Ship B")
+            return .handled
+        }
+    }
+}
+
+private struct Quitting: View {
+    let keepsScreen: Bool
+    @Environment(\.quit) var quit
+    @Environment(\.quitKeepingScreen) var quitKeepingScreen
+    var body: some View {
+        Text("q quits").onKeyPress(Key("q")) {
+            keepsScreen ? quitKeepingScreen() : quit()
             return .handled
         }
     }

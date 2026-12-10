@@ -70,9 +70,11 @@ try await TallyApp.run { TallyApp() }
 
 When `count` changes, the app's `body` evaluates again, since it read `count`, any view that comes back unchanged skips its subtree, and only the cells that changed get written. ⌃C quits and ⌃Z suspends, unless a view handles them, and the terminal comes back however the app exits, even when it crashes.
 
+There's no `@State`, so keep state, even a toggle's, in an `@Observable` model like `Tally`, and hand it to the views that need it.
+
 ## Lay out a screen
 
-Layout is SwiftUI's, in whole cells: a parent proposes a size, the child picks its own, and stacks, frames, padding, spacers and overlays arrange the rest. A `List` only builds the rows around what it shows, so 10,000 rows cost about what a screenful does, and with a selection, the arrow keys (and `j` and `k`) move through it. As in SwiftUI, a row is selected by its `ForEach` id, or by its `.tag`. `.focused` decides which view the keyboard goes to.
+Layout is SwiftUI's, in whole cells: a parent proposes a size, the child picks its own, and stacks, frames, padding, spacers and overlays arrange the rest. A `List` only builds the rows around what it shows, so 10,000 rows cost about what a screenful does, and with a selection, the arrow keys (and `j` and `k`) move through it. As in SwiftUI, a `ForEach` row is selected by its id, and any other row by its `.tag`. `.focused` decides which view the keyboard goes to.
 
 ```swift
 // Workspace is an @Observable model with the channels, the open one, the draft and a Focus.
@@ -100,7 +102,7 @@ struct ChannelsApp: App {
 }
 ```
 
-`TextEditor` edits the way a terminal person expects, with ⌃A, ⌃E, ⌃W, ⌃U and Alt and the arrows by word, and grows a line at a time before it scrolls. A click puts the caret where you clicked. `Form` lines up labeled `TextField`s and `Picker`s, `.drawer` slides a pane in from the edge, `.popover` floats a menu over whatever's around it and closes when you click away, and `.dimmed` dims what's under a panel. Clicking any control gives it the keyboard, just as you'd expect.
+`TextEditor` edits the way a terminal person expects, with ⌃A, ⌃E, ⌃W, ⌃U and Alt and the arrows by word, and grows a line at a time before it scrolls. A click puts the caret where you clicked. `Button` runs its action when it's clicked, and lights under the pointer. `Form` lines up labeled `TextField`s and `Picker`s, `.drawer` slides a pane in from the edge, `.popover` floats a menu over whatever's around it and closes when you click away, and `.dimmed` dims what's under a panel. Clicking any control gives it the keyboard, just as you'd expect.
 
 ## Use the terminal's features
 
@@ -115,7 +117,7 @@ struct Status: View {
         HStack(spacing: 1) {
             if isWorking { ProgressView() }
             Text("docs").link("https://github.com/lostintangent/starling").underline()
-            Text("copy").onTapGesture { Clipboard.copy("Hello from Starling") }
+            Button("copy") { Clipboard.copy("Hello from Starling") }
         }
         .terminalTitle(unread > 0 ? "(\(unread)) Channels" : "Channels")
         .terminalProgress(isWorking)
@@ -153,13 +155,14 @@ import StarlingTesting
 import Testing
 
 @MainActor
-@Test func theArrowsCount() {
+@Test func theArrowsCount() throws {
     let app = TallyApp()
     let host = TestHost(size: Size(columns: 30, rows: 5)) { app.body }
     host.press(.up)
     host.press(.up)
     #expect(host.screen.contains("Count: 2"))
-    #expect(host.terminal.style(at: Point(column: 8, row: 1)).attributes.contains(.bold))
+    let count = try #require(host.point(of: "2"))
+    #expect(host.terminal.style(at: count).attributes.contains(.bold))
 }
 ```
 

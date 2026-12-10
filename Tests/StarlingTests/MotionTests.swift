@@ -39,7 +39,7 @@ private final class Panel {
 
     @Test func everyMinuteWakesOnceAMinuteOnTheWallClock() {
         var evaluations = 0
-        let host = TestHost(size: Size(columns: 10, rows: 1), wallClock: 30) {
+        let host = TestHost(size: Size(columns: 10, rows: 1), wallClock: Date(timeIntervalSince1970: 30)) {
             TimelineView(.everyMinute) { _ in
                 let _ = evaluations += 1
                 Text("\(evaluations)")
@@ -53,7 +53,7 @@ private final class Panel {
     @Test func explicitMomentsWakeOnceEachEvenUnderReducedMotion() {
         var evaluations = 0
         let began = Date(timeIntervalSince1970: 1000)
-        let host = TestHost(size: Size(columns: 10, rows: 1), reduceMotion: true, wallClock: 1000) {
+        let host = TestHost(size: Size(columns: 10, rows: 1), reduceMotion: true, wallClock: Date(timeIntervalSince1970: 1000)) {
             TimelineView(.explicit([began + 1])) { context in
                 let _ = evaluations += 1
                 Text(context.date.timeIntervalSince(began) >= 1 ? "slow" : "quick")

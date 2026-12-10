@@ -108,6 +108,36 @@ public struct TestTerminal {
         cells[point.row * size.columns + point.column].style
     }
 
+    /// Where `text` first shows, reading from the top, as the cell its first character starts in.
+    public func point(of text: String) -> Point? { points(of: text, first: true).first }
+
+    /// Everywhere `text` shows, reading from the top.
+    public func points(of text: String) -> [Point] { points(of: text, first: false) }
+
+    private func points(of text: String, first: Bool) -> [Point] {
+        let wanted = Array(text)
+        guard !wanted.isEmpty else { return [] }
+        var found: [Point] = []
+        var row: [(character: Character, column: Int)] = []
+        for line in 0..<size.rows {
+            row.removeAll(keepingCapacity: true)
+            for column in 0..<size.columns {
+                if let character = character(at: Point(column: column, row: line)) { row.append((character, column)) }
+            }
+            var start = 0
+            while start + wanted.count <= row.count {
+                if row[start].character == wanted[0], (1..<wanted.count).allSatisfy({ row[start + $0].character == wanted[$0] }) {
+                    found.append(Point(column: row[start].column, row: line))
+                    if first { return found }
+                    start += wanted.count
+                } else {
+                    start += 1
+                }
+            }
+        }
+        return found
+    }
+
     /// The characters of a row, with each wide one once.
     public func text(ofRow row: Int) -> String {
         String((0..<size.columns).compactMap { character(at: Point(column: $0, row: row)) })

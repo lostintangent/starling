@@ -24,7 +24,7 @@ import StarlingTesting
         try await terminal.type("hello")
         try await terminal.press(.enter)
         try await terminal.wait(for: "you typed hello")
-        #expect(try await terminal.quit(with: Key("d", .control)) >> 8 == 3)
+        #expect(try await terminal.quit(with: Key("d", .control)) == 3)
     }
 
     @Test func aResizeReachesTheProgramThroughItsControllingTerminal() async throws {
@@ -41,6 +41,14 @@ import StarlingTesting
         var terminal = TestTerminal(size: Size(columns: 10, rows: 1))
         for byte in "⏎ send 🏃".utf8 { terminal.read([byte]) }
         #expect(terminal.text(ofRow: 0) == "⏎ send 🏃 ")
+    }
+
+    @Test func findsTextByTheCellItStartsIn() {
+        var terminal = TestTerminal(size: Size(columns: 16, rows: 2))
+        terminal.read(Array("🏃 run\r\nrun 🏃 run".utf8))
+        #expect(terminal.point(of: "run") == Point(column: 3, row: 0))
+        #expect(terminal.points(of: "run") == [Point(column: 3, row: 0), Point(column: 0, row: 1), Point(column: 7, row: 1)])
+        #expect(terminal.point(of: "walk") == nil)
     }
 
     @Test func followsTheCharacterSetsTmuxDrawsWith() {
