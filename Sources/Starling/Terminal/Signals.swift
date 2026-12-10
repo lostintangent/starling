@@ -30,14 +30,19 @@ enum Signals {
         sigaction(signal, &action, previous + Int(signal))
     }
 
-    /// Leaves SIGTERM and SIGHUP to the reader, which asks the app to end, rather than ending the process at once,
-    /// so the app can finish what it's doing. Their handler does nothing, so a program the app starts gets their
-    /// default actions back, as it wouldn't if they were ignored.
-    static func deferTerminations() {
+    /// Leaves SIGTERM and SIGHUP to the reader while it runs, which asks the app to end, rather than ending the
+    /// process at once, so the app can finish what it's doing. Their handler then does nothing, so a program the app
+    /// starts gets their default actions back, as it wouldn't if they were ignored. Once the reader stops, they end
+    /// the process again.
+    static func deferTerminations(_ isDeferred: Bool) {
         for signal in [SIGTERM, SIGHUP] {
             var action = sigaction()
-            action.__sigaction_u.__sa_handler = { _ in }
-            action.sa_flags = SA_RESTART
+            if isDeferred {
+                action.__sigaction_u.__sa_handler = { _ in }
+            } else {
+                action.__sigaction_u.__sa_handler = { Signals.terminate($0) }
+            }
+            action.sa_flags = isDeferred ? SA_RESTART : 0
             sigemptyset(&action.sa_mask)
             sigaction(signal, &action, nil)
         }

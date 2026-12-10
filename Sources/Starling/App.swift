@@ -131,12 +131,14 @@ final class FrameLoop {
         let terminal = terminal
         tree.environment.copy = { terminal.copy($0) }
         tree.environment.runInTerminal = { await terminal.run($0) }
-        let reading = Task { [unowned self] in
+        // The loop can go before the reading does, once its run ends, as when the app runs again after an exec fails.
+        let reading = Task { [weak self] in
             for await event in terminal.events {
+                guard let self else { return }
                 events.append(event)
                 wake.yield()
             }
-            isRunning = false
+            self?.isRunning = false
             wake.yield()
         }
         defer {

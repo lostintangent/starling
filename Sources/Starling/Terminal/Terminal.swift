@@ -35,7 +35,8 @@ final class Terminal: Sendable {
         -> Terminal {
         guard let path = devicePath() else { throw .notATerminal }
         // A screen an app kept for this one is taken over as it is, and the programs this one starts don't inherit it.
-        let isKept = environment[keptScreen] != nil
+        // The mark is the process's own, whatever environment the app passes.
+        let isKept = getenv(keptScreen) != nil
         if isKept { unsetenv(keptScreen) }
         let input = Darwin.open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY)
         let descriptor = Darwin.open(path, O_WRONLY | O_CLOEXEC | O_NOCTTY)
@@ -331,7 +332,7 @@ private final class Reader: @unchecked Sendable {
                 source.resume()
                 sources.append(source)
             }
-            Signals.deferTerminations()
+            Signals.deferTerminations(true)
             if environment["TMUX"] != nil { tmux = (capabilities, environment) }
             askTmux()
         }
@@ -366,6 +367,7 @@ private final class Reader: @unchecked Sendable {
 
     func stop() {
         queue.sync {
+            Signals.deferTerminations(false)
             for source in sources { source.cancel() }
             sources.removeAll()
             continuation.finish()

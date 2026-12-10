@@ -129,9 +129,11 @@ private final class Channel {
         #expect(started.duration(to: .now) >= .milliseconds(900))
     }
 
-    @Test(.timeLimit(.minutes(1))) func anAppThatKeepsItsScreenHandsItToTheNextWhichTakesItOver() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: ["exec", "fail"])
+    func anAppThatKeepsItsScreenHandsItToTheNextWhichTakesItOver(restart: String) async throws {
         let fixture = Bundle(for: Marker.self).bundleURL.deletingLastPathComponent().appending(path: "StarlingFixture").path
-        let app = try PseudoTerminal(fixture, environment: ["STARLING_FIXTURE_RESTARTS": "1"])
+        // It execs itself, or the exec fails and it runs again in its own place.
+        let app = try PseudoTerminal(fixture, environment: ["STARLING_FIXTURE_RESTARTS": restart])
         let entries = Mutex(0)
         try await app.wait(for: "the restarted app") { screen in
             entries.withLock { $0 = screen.alternateScreenEntries }
