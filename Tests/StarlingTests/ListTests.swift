@@ -99,6 +99,10 @@ private final class Picking {
         model.rows = Array(rows.prefix(6))
         host.advance(by: .milliseconds(300))
         #expect(host.screen == "row 1        row 4\nrow 2        row 5\nrow 3        row 6")
+        // At its end, it follows the rows that come.
+        model.rows.append("row 7")
+        host.advance(by: .milliseconds(300))
+        #expect(host.screen == "row 1        row 5\nrow 2        row 6\nrow 3        row 7")
     }
 
     @Test func theWheelReachesAListThroughTheEmptySpaceOfAnOverlay() {
@@ -141,18 +145,6 @@ private final class Picking {
         #expect(host.screen == "row 1\nrow 2\nrow 3")
     }
 
-    @Test func atItsEndItFollowsNewRows() {
-        let model = Rows(items: ["a", "b", "c", "d"])
-        let position = ScrollPosition(edge: .bottom)
-        let host = TestHost(size: Size(columns: 12, rows: 2)) {
-            List(model.items, id: \.self) { Text($0) }.scrollPosition(position)
-        }
-        #expect(host.screen == "c\nd")
-        model.items.append("e")
-        host.advance(by: .milliseconds(300))
-        #expect(host.screen == "d\ne")
-    }
-
     @Test func scrollingSpringsToItsPlaceInWholeRows() {
         let position = ScrollPosition()
         let rows = rows
@@ -187,11 +179,4 @@ private final class Picking {
         host.advance(by: .milliseconds(300))
         #expect(host.screen == "four\nfive\nsix")
     }
-}
-
-@MainActor
-@Observable
-private final class Rows {
-    var items: [String]
-    init(items: [String]) { self.items = items }
 }

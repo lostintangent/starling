@@ -9,7 +9,7 @@ import StarlingTesting
 @Suite struct ImageTests {
     private let png: [UInt8] = Array("not really a png, but bytes all the same".utf8)
 
-    @Test func anImageIsSentOnceThenShownByItsPlaceholders() {
+    @Test func anImageTakesItsCellsBesideTextAsPlaceholdersThatNameIt() {
         let image = TerminalImage(png: png, size: Size(columns: 3, rows: 2))
         let host = TestHost(size: Size(columns: 6, rows: 2),
                             capabilities: Capabilities(kittyGraphics: true, colorDepth: .truecolor)) {

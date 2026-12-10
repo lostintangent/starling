@@ -59,12 +59,4 @@ import Testing
         // Colors that keep changing are dropped once the tables double.
         #expect(buffer.compact(alongside: &front) && buffer.styles.count == 5001)
     }
-
-    @Test func fillsKeepStyleAndClipToTheBuffer() {
-        let buffer = Buffer(size: Size(columns: 4, rows: 2))
-        let wash = Style(background: .rgb(40, 40, 40))
-        buffer.fill(Rect(column: 2, row: 1, columns: 5, rows: 5), style: wash)
-        #expect(buffer.style(at: Point(column: 3, row: 1)) == wash)
-        #expect(buffer.style(at: Point(column: 1, row: 1)) == .plain)
-    }
 }

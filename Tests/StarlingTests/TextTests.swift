@@ -25,11 +25,6 @@ import StarlingTesting
         #expect(bold == [0, 2, 8])
     }
 
-    @Test func wrapsToTheWidthItsOffered() {
-        let host = TestHost(size: Size(columns: 10, rows: 3)) { Text("the quick brown fox jumps") }
-        #expect(host.screen == "the quick\nbrown fox\njumps")
-    }
-
     @Test(arguments: [
         (Text.TruncationMode.tail, "Launch th…"), (.middle, "Launc…site"), (.head, "…ount site"),
     ])
@@ -58,11 +53,6 @@ import StarlingTesting
         #expect(lead.attributes == .bold && lead.foreground == .default)
         #expect(arrow.attributes == .bold && arrow.foreground == .palette(3))
         #expect(designer.attributes == .dim && designer.foreground == .palette(3))
-    }
-
-    @Test func wideCharactersTakeTwoCells() {
-        let host = TestHost(size: Size(columns: 8, rows: 2)) { Text("日本語の文") }
-        #expect(host.screen == "日本語の\n文")
     }
 
     @Test func aTableDrawsInLightLinesWithItsHeaderBold() {

@@ -52,14 +52,6 @@ import StarlingTesting
         }
     }
 
-    @Test func anUnchangedFrameWritesNothing() {
-        let buffer = Buffer(size: Size(columns: 20, rows: 4))
-        buffer.draw("hello", at: .zero, style: Style(foreground: .palette(3)))
-        var renderer = Renderer(capabilities: Capabilities(synchronizedOutput: true, colorDepth: .truecolor))
-        #expect(!render(buffer, with: &renderer).isEmpty)
-        #expect(render(buffer, with: &renderer).isEmpty)
-    }
-
     @Test func aChangeWritesOnlyItsCellsInsideSynchronizedOutput() {
         let buffer = Buffer(size: Size(columns: 20, rows: 4))
         buffer.draw("hello world", at: Point(column: 0, row: 1))

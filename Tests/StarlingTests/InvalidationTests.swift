@@ -222,7 +222,10 @@ private struct Status: View {
 
     @Test func nothingChangedWritesNothing() {
         let roster = Roster()
-        let host = TestHost(size: Size(columns: 30, rows: 5)) { StatusLine(roster: roster) }
+        let host = TestHost(size: Size(columns: 30, rows: 5),
+                            capabilities: Capabilities(synchronizedOutput: true, colorDepth: .truecolor)) {
+            StatusLine(roster: roster)
+        }
         _ = host.screen
         let before = host.terminal.bytesRead, evaluations = roster.evaluations
         host.update()

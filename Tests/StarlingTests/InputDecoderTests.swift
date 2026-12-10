@@ -11,14 +11,6 @@ import Testing
         return inputs
     }
 
-    private func keys(_ chunks: String...) -> [Key] {
-        var decoder = InputDecoder()
-        var inputs: [Input] = []
-        for chunk in chunks { decoder.decode(Array(chunk.utf8), into: &inputs) }
-        decoder.flush(into: &inputs)
-        return inputs.compactMap { if case .event(.key(let key)) = $0 { key } else { nil } }
-    }
-
     @Test(arguments: [
         // Text, and the controls that are keys of their own.
         ("a", Key("a")), ("é", Key("é")), ("👩‍💻", Key("👩‍💻")), ("\r", Key(.enter)), ("\t", Key(.tab)),
@@ -48,19 +40,19 @@ import Testing
         ("\u{1b}[27;2;13~", Key(.enter, .shift)),
     ] as [(String, Key)])
     func readsAKey(bytes: String, key: Key) {
-        #expect(keys(bytes) == [key])
+        #expect(decode(bytes) == [.event(.key(key))])
     }
 
     @Test func readsTwoEscsAsTwoKeys() {
-        #expect(keys("\u{1b}\u{1b}") == [Key(.escape), Key(.escape)])
+        #expect(decode("\u{1b}\u{1b}") == [.event(.key(Key(.escape))), .event(.key(Key(.escape)))])
     }
 
     @Test func ignoresKeyReleasesAndModifiersAlone() {
-        #expect(keys("\u{1b}[97;5:3u", "\u{1b}[57441;2u") == [])
+        #expect(decode("\u{1b}[97;5:3u", "\u{1b}[57441;2u") == [])
     }
 
     @Test func readsSequencesSplitAcrossReads() {
-        #expect(keys("\u{1b}", "[", "1;5", "A") == [Key(.up, .control)])
+        #expect(decode("\u{1b}", "[", "1;5", "A") == [.event(.key(Key(.up, .control)))])
         let split = Array("中".utf8)
         var decoder = InputDecoder()
         var inputs: [Input] = []
@@ -81,7 +73,7 @@ import Testing
     }
 
     @Test func readsTypingAsOneKeyACharacter() {
-        #expect(keys("hi 👋🏽") == [Key("h"), Key("i"), Key(" "), Key("👋🏽")])
+        #expect(decode("hi 👋🏽") == [Key("h"), Key("i"), Key(" "), Key("👋🏽")].map { .event(.key($0)) })
     }
 
     @Test func readsBracketedPasteWholeAcrossReads() {
