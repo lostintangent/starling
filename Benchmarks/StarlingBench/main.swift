@@ -2,7 +2,8 @@ import Foundation
 import Starling
 
 // StarlingBench measures the framework alone: widths, wrapping, and building, diffing and writing a frame. Run it
-// with `scripts/bench.sh StarlingBench`, or `swift run -c release StarlingBench [--report FILE]`.
+// with `swift run -c release StarlingBench [--quick] [--report FILE]`. `--quick` takes a quarter of the samples, for a
+// look while editing, and the full run makes the numbers to publish.
 
 /// What a benchmark measured. Its value, which the bar judges, is the 99th percentile of the thread's CPU time, since
 /// wall time counts whatever else the Mac is running. Wall time's median and 99th percentile stand beside it.
@@ -27,10 +28,12 @@ func threadTime() -> Double {
     return Double(time.tv_sec) + Double(time.tv_nsec) / 1e9
 }
 
+let isQuick = CommandLine.arguments.contains("--quick")
+
 /// Times `body` for `samples` runs after a few to warm up, in `unit`, and divides each time by `per`.
-func measure(_ name: String, unit: String = "ms", bar: Double? = nil, samples: Int = 400, bytes: Int? = nil,
-             per divisor: Double = 1, _ body: () -> Void) -> Measurement {
-    for _ in 0..<20 { body() }
+func measure(_ name: String, unit: String = "ms", bar: Double? = nil, samples: Int = isQuick ? 100 : 400,
+             bytes: Int? = nil, per divisor: Double = 1, _ body: () -> Void) -> Measurement {
+    for _ in 0..<(isQuick ? 5 : 20) { body() }
     let clock = ContinuousClock()
     let scale = (unit == "ms" ? 1e3 : 1e6) / divisor
     var times: [Double] = [], walls: [Double] = []
@@ -59,9 +62,14 @@ func measure(_ name: String, unit: String = "ms", bar: Double? = nil, samples: I
 }
 
 #if DEBUG
-print("Run StarlingBench as a release build: swift run -c release StarlingBench")
-exit(1)
+let isOptimized = false
+#else
+let isOptimized = true
 #endif
+guard isOptimized else {
+    print("Run StarlingBench as a release build: swift run -c release StarlingBench")
+    exit(1)
+}
 
 var measurements: [Measurement] = []
 let corpus = Corpus.text(characters: 64_000)

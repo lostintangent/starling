@@ -13,13 +13,17 @@ enum Corpus {
     static let emoji = ["🧑🏽‍🚀", "🇯🇵", "❤️", "👍🏽", "👩‍💻", "🚀", "🎉", "✨"]
     static let mixed = ["hello", "界", "world", "café", "→", "日本", "✓", "naïve", "—", "ok", "ﬁle"]
 
+    /// At least `characters` characters of `words`, counted as they're added, since counting the text each time
+    /// would take seconds.
     static func text(characters: Int, of words: [String] = words, separator: String = " ") -> String {
-        var text = ""
+        var text = "", count = 0
         var index = 7
-        while text.count < characters {
+        while count < characters {
             index = (index &* 1_103_515_245 &+ 12345) & 0x7fff_ffff
-            text += words[index % words.count]
-            text += index % 23 == 0 ? "\n" : separator
+            let word = words[index % words.count], gap = index % 23 == 0 ? "\n" : separator
+            text += word
+            text += gap
+            count += word.count + gap.count
         }
         return text
     }

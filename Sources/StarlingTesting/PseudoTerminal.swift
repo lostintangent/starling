@@ -103,7 +103,7 @@ public final class PseudoTerminal: @unchecked Sendable {
         reader.setCancelHandler { close(terminal) }
         let exits = DispatchSource.makeProcessSource(identifier: process, eventMask: .exit, queue: queue)
         exits.setEventHandler { [weak self] in
-            self?.reap()
+            self?.reap(waiting: true)
             self?.settle()
         }
         self.reader = reader
@@ -294,10 +294,15 @@ public final class PseudoTerminal: @unchecked Sendable {
         }
     }
 
-    /// Notes the program's exit status once it has exited, after reading what it wrote before it did.
-    private func reap() {
+    /// Notes the program's exit status once it has exited, after reading what it wrote before it did. The process
+    /// source hears it exit a moment before it can be reaped, so it waits for it, while the end of the terminal, which
+    /// a program can close and live on, only looks.
+    private func reap(waiting: Bool = false) {
         var status: Int32 = 0
-        guard exitStatus == nil, waitpid(processIdentifier, &status, WNOHANG) == processIdentifier else { return }
+        guard exitStatus == nil else { return }
+        var reaped: pid_t
+        repeat { reaped = waitpid(processIdentifier, &status, waiting ? 0 : WNOHANG) } while reaped < 0 && errno == EINTR
+        guard reaped == processIdentifier else { return }
         var ready = pollfd(fd: terminal, events: Int16(POLLIN), revents: 0)
         while isReading, poll(&ready, 1, 0) > 0, readChunk() {}
         let signal = status & 0x7f

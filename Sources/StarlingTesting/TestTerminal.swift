@@ -167,9 +167,8 @@ public struct TestTerminal {
         for row in 0..<size.rows {
             for column in 0..<size.columns {
                 let point = Point(column: column, row: row)
-                let mine = cells[row * size.columns + column]
                 let theirs = TestCell(character: buffer.character(at: point), width: 1, style: buffer.style(at: point))
-                if mine.character != theirs.character || mine.visibleStyle != theirs.visibleStyle { return point }
+                if !cells[row * size.columns + column].looksLike(theirs) { return point }
             }
         }
         return nil
@@ -177,9 +176,9 @@ public struct TestTerminal {
 
     /// Whether this terminal shows the same cells as another.
     package func looksLike(_ other: TestTerminal) -> Bool {
-        size == other.size && zip(cells, other.cells).allSatisfy { mine, theirs in
-            mine.character == theirs.character && mine.visibleStyle == theirs.visibleStyle
-        }
+        guard size == other.size else { return false }
+        for index in cells.indices where !cells[index].looksLike(other.cells[index]) { return false }
+        return true
     }
 
     // MARK: Reading
@@ -553,6 +552,11 @@ private struct TestCell: Equatable {
     var style: Style
 
     static let blank = TestCell(character: " ", width: 1, style: .plain)
+
+    /// Whether the cell shows what `other` does: the same character, in a style that shows the same.
+    func looksLike(_ other: TestCell) -> Bool {
+        character == other.character && (style == other.style || visibleStyle == other.visibleStyle)
+    }
 
     /// The parts of the style that show: all of them on a character, and on a blank only the fill, and what
     /// shows on a blank, such as an underline.

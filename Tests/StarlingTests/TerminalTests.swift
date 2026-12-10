@@ -120,14 +120,17 @@ private final class Channel {
         #expect(host.screen == "edited by vi" && host.frames > frames)
     }
 
-    @Test(.timeLimit(.minutes(1))) func sigtermAndSighupEndTheRunAndAStuckAppEndsOnceItsGraceIsUp() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [SIGTERM, SIGHUP])
+    func sigtermAndSighupEndTheRun(signal: Int32) async throws {
         let fixture = Bundle(for: Marker.self).bundleURL.deletingLastPathComponent().appending(path: "StarlingFixture").path
         // The run ends and gives the app back its terminal, so it exits on its own.
-        for signal in [SIGTERM, SIGHUP] {
-            let app = try PseudoTerminal(fixture)
-            try await app.wait(for: "ready")
-            #expect(try await app.quit(with: signal) == 0)
-        }
+        let app = try PseudoTerminal(fixture)
+        try await app.wait(for: "ready")
+        #expect(try await app.quit(with: signal) == 0)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func anAppStuckOnItsMainActorEndsOnceItsGraceIsUp() async throws {
+        let fixture = Bundle(for: Marker.self).bundleURL.deletingLastPathComponent().appending(path: "StarlingFixture").path
         // An app whose main actor never gets there ends as the signal would have ended it.
         let stuck = try PseudoTerminal(fixture, environment: ["STARLING_FIXTURE_STICKS": "1"])
         try await stuck.wait(for: "ready")

@@ -21,6 +21,8 @@ concurrency:
 permissions:
   contents: read
 
+# The tests and the benchmarks run side by side, each on a runner of its own. Starling has no dependencies to cache,
+# and a cached build would compile again anyway, since a checkout gives every file a new time.
 jobs:
   test:
     name: Build and test
@@ -34,10 +36,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build and test
-        run: |
-          swift build --build-tests
-          swift test --skip-build
-      # A hosted Mac judges no bars, so this only checks that the benchmarks build and run.
+      - name: Build
+        run: swift build --build-tests
+      - name: Test
+        run: swift test --skip-build
+
+  bench:
+    name: Play StarlingBench
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: swift build -c release --product StarlingBench
+      # A hosted Mac judges no bars, so this only checks that the benchmarks run, at full length.
       - name: Play StarlingBench
-        run: swift run -c release StarlingBench
+        run: swift run -c release --skip-build StarlingBench

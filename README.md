@@ -185,7 +185,7 @@ Starling works in any terminal that speaks xterm, and takes advantage of what ea
 
 ## Benchmarks
 
-`swift run -c release StarlingBench` measures what a frame costs. These numbers are the 99th percentile on an M1 Max.
+`swift run -c release StarlingBench` measures what a frame costs, and `--quick` takes a quarter of the samples for a look while you edit. These numbers are the 99th percentile on an M1 Max.
 
 | Measure | Result |
 | --- | --- |

@@ -27,10 +27,11 @@ Build and test with Xcode 27's full toolchain, since Command Line Tools lack Swi
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 swift build
 swift test
-swift run -c release StarlingBench
+swift run -c release StarlingBench --quick   # a quarter of the samples, for a look while editing
+swift run -c release StarlingBench           # the full run, for the numbers to publish
 ```
 
-Tests wait on signals and the test clock, never on elapsed time. A test earns its place by catching what none of the others would, and its name says what. A property test checks that every diff the renderer writes, applied to the test terminal, equals a full redraw.
+Tests wait on signals and the test clock, never on elapsed time, and run in parallel, so a slow case that can stand alone is a test or an argument of its own. A test earns its place by catching what none of the others would, and its name says what. A property test checks that every diff the renderer writes, applied to the test terminal, equals a full redraw.
 
 The width table in `Sources/Starling/Text/ColumnWidth+Table.swift` is generated: `bun Tests/StarlingTests/Fixtures/generate-widths.mjs`.
 
