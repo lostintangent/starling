@@ -38,8 +38,8 @@ struct ShimmerView<Content: View>: View {
     var body: some View {
         if isActive && !reduceMotion {
             TimelineView(.periodic(by: Shimmer.interval)) { context in
-                ShimmerPhase(step: Int((context.time / Shimmer.interval).rounded(.down)), highlight: highlight,
-                             content: content)
+                Inherit(.shimmer(Shimmer(step: Int((context.time / Shimmer.interval).rounded(.down)), highlight: highlight)),
+                        content: content)
             }
         } else {
             content
@@ -47,16 +47,4 @@ struct ShimmerView<Content: View>: View {
     }
 }
 
-/// Gives the text inside a shimmer's highlight at one step of its sweep.
-struct ShimmerPhase<Content: View>: View, Modifier {
-    let step: Int
-    let highlight: Color
-    let content: Content
-
-    func inherit(_ inherited: inout Inherited) {
-        inherited.shimmer = Shimmer(step: step, highlight: highlight)
-    }
-}
-
-// A container or modifier is Equatable when what it holds is, so a row that hasn't changed skips its subtree.
-extension ShimmerPhase: @MainActor Equatable where Content: Equatable {}
+extension ShimmerView: @MainActor Equatable where Content: Equatable {}

@@ -58,3 +58,8 @@ public struct Environment<Value> {
         (EnvironmentValues.isEvaluating ? EnvironmentValues.current : madeIn)[keyPath: keyPath]
     }
 }
+
+/// Two reads of one value of one environment are equal, so a view that holds only them is equal to itself.
+extension Environment: Equatable {
+    public static func == (lhs: Self, rhs: Self) -> Bool { lhs.keyPath == rhs.keyPath && lhs.madeIn === rhs.madeIn }
+}

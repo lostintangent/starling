@@ -2,13 +2,13 @@ extension View {
     /// Sets the terminal's title, as its tab or window shows it, while this view is on screen. Where several views
     /// set one, the one that appeared last wins. Starling puts back the terminal's own title when the app quits.
     public func terminalTitle(_ title: String) -> some View {
-        TerminalTitle(title: title, content: self)
+        TerminalClaim(claims: \.titles, value: title, content: self)
     }
 
     /// Shows the terminal's progress indicator, one that never ends, while this view is on screen and `isActive`, as
     /// Ghostty and iTerm2 draw it in their tab. Terminals that don't show progress are left alone.
     public func terminalProgress(_ isActive: Bool) -> some View {
-        TerminalProgress(isActive: isActive, content: self)
+        TerminalClaim(claims: \.progress, value: isActive, content: self)
     }
 
     /// Posts a desktop notification through the terminal when this view first appears while the terminal's window
@@ -37,47 +37,31 @@ struct TerminalNotifying<Content: View>: View, Modifier {
     }
 }
 
-struct TerminalTitle<Content: View>: View, Modifier {
-    let title: String
+extension TerminalNotifying: @MainActor Equatable where Content: Equatable {}
+
+/// A view's claim on a value for the whole terminal, such as its title, while it's on screen.
+struct TerminalClaim<Value: Equatable, Content: View>: View, Modifier, Stateless {
+    let claims: ReferenceWritableKeyPath<ViewTree, TerminalClaims<Value>>
+    let value: Value
     let content: Content
 
     func children(of node: Node, into children: inout [ChildView]) {
-        ViewTree.current?.titles.claim(title, by: node.id)
+        ViewTree.current?[keyPath: claims].claim(value, by: node.id)
         collect(content, at: [], into: &children)
     }
 
-    func unmount(_ node: Node, from tree: ViewTree) { tree.titles.release(by: node.id) }
+    func unmount(_ node: Node, from tree: ViewTree) { tree[keyPath: claims].release(by: node.id) }
 }
 
-struct TerminalProgress<Content: View>: View, Modifier {
-    let isActive: Bool
-    let content: Content
+extension TerminalClaim: @MainActor Equatable where Content: Equatable {}
 
-    func children(of node: Node, into children: inout [ChildView]) {
-        ViewTree.current?.progress.claim(isActive, by: node.id)
-        collect(content, at: [], into: &children)
-    }
-
-    func unmount(_ node: Node, from tree: ViewTree) { tree.progress.release(by: node.id) }
-}
-
-/// Values that views claim for the whole terminal, such as its title, where the view that appeared last wins.
+/// Values that views claim for the whole terminal, such as its title, where the view that appeared last wins. A
+/// node's id counts up as nodes appear, and a view claims as it appears, so the latest claim is the highest id's.
 struct TerminalClaims<Value> {
-    private var claims: [Int: (order: Int, value: Value)] = [:]
-    private var next = 0
+    private var claims: [Int: Value] = [:]
 
-    mutating func claim(_ value: Value, by node: Int) {
-        if let claim = claims[node] {
-            claims[node] = (claim.order, value)
-        } else {
-            claims[node] = (next, value)
-            next += 1
-        }
-    }
+    mutating func claim(_ value: Value, by node: Int) { claims[node] = value }
+    mutating func release(by node: Int) { claims[node] = nil }
 
-    mutating func release(by node: Int) {
-        claims[node] = nil
-    }
-
-    var current: Value? { claims.values.max { $0.order < $1.order }?.value }
+    var current: Value? { claims.max { $0.key < $1.key }?.value }
 }

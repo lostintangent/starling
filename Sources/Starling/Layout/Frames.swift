@@ -51,7 +51,7 @@ extension View {
     }
 }
 
-struct Padding<Content: View>: View, Modifier {
+struct Padding<Content: View>: View, Modifier, Stateless {
     let insets: EdgeInsets
     let content: Content
 
@@ -72,7 +72,7 @@ struct Padding<Content: View>: View, Modifier {
 
 /// A frame around a view: a length between limits on either axis, where a missing limit is the content's own length
 /// and equal limits fix it, with the content aligned within.
-struct Frame<Content: View>: View, Modifier {
+struct Frame<Content: View>: View, Modifier, Stateless {
     let minWidth: Int?, maxWidth: Int?, minHeight: Int?, maxHeight: Int?
     let alignment: Alignment
     let content: Content
@@ -113,12 +113,12 @@ struct Frame<Content: View>: View, Modifier {
     }
 }
 
-struct LayoutPriority<Content: View>: View, Modifier {
+struct LayoutPriority<Content: View>: View, Modifier, Stateless {
     let layoutPriority: Double?
     let content: Content
 }
 
-struct BackgroundColor<Content: View>: View, Modifier {
+struct BackgroundColor<Content: View>: View, Modifier, Stateless {
     var isHitTestable: Bool { true }
     let color: Color
     let content: Content
@@ -138,6 +138,8 @@ struct Decoration<Decorating: View, Content: View>: View, Primitive {
     let isAbove: Bool
     let decoration: Decorating
     let content: Content
+
+    var readsNothing: Bool { !runsAppCode(gathering: decoration) && !runsAppCode(gathering: content) }
 
     // The content comes first, and a background draws before it by being placed first among the children.
     func children(into children: inout [ChildView]) {
@@ -175,7 +177,6 @@ struct Decoration<Decorating: View, Content: View>: View, Primitive {
     }
 }
 
-// A container or modifier is Equatable when what it holds is, so a row that hasn't changed skips its subtree.
 extension Padding: @MainActor Equatable where Content: Equatable {}
 extension Frame: @MainActor Equatable where Content: Equatable {}
 extension LayoutPriority: @MainActor Equatable where Content: Equatable {}

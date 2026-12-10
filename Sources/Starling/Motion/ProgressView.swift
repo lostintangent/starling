@@ -1,6 +1,6 @@
 /// A spinner, for work underway: ten braille frames, one every 150 ms, and every spinner on screen in step. Under
 /// reduced motion it's `⋯`, held still. Its ink is the style it inherits, so `.foregroundStyle` colors it.
-public struct ProgressView: View {
+public struct ProgressView: View, @MainActor Equatable {
     @Environment(\.reduceMotion) private var reduceMotion
 
     public init() {}

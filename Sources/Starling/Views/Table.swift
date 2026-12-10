@@ -2,6 +2,7 @@
 /// is as wide as its widest cell, or narrower in proportion when they don't all fit, with its cells wrapped to it.
 public struct Table: View, Primitive, @MainActor Equatable {
     var isHitTestable: Bool { true }
+    var readsNothing: Bool { true }
     let rows: [[Text]]
     let rule: Color
 

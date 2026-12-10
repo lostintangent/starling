@@ -161,21 +161,21 @@ struct Focused<Value: Hashable, Content: View>: View, Modifier, FocusTarget {
     func unmount(_ node: Node, from tree: ViewTree) { tree.focusTargets.remove(node.id) }
 }
 
-struct KeyHandler<Content: View>: View, Modifier, InputHandler {
+struct KeyHandler<Content: View>: View, Modifier, InputHandler, Stateless {
     let action: @MainActor (Key) -> KeyPress.Result
     let content: Content
 
     func handle(_ key: Key, node: Node, tree: ViewTree) -> KeyPress.Result { action(key) }
 }
 
-struct PasteHandler<Content: View>: View, Modifier, InputHandler {
+struct PasteHandler<Content: View>: View, Modifier, InputHandler, Stateless {
     let action: @MainActor (String) -> KeyPress.Result
     let content: Content
 
     func handle(paste text: String, node: Node, tree: ViewTree) -> KeyPress.Result { action(text) }
 }
 
-struct DragHandler<Content: View>: View, Modifier, InputHandler {
+struct DragHandler<Content: View>: View, Modifier, InputHandler, Stateless {
     let gesture: DragGesture
     let content: Content
 
@@ -197,7 +197,7 @@ struct DragHandler<Content: View>: View, Modifier, InputHandler {
     }
 }
 
-struct TapHandler<Content: View>: View, Modifier, InputHandler, TapHandling {
+struct TapHandler<Content: View>: View, Modifier, InputHandler, TapHandling, Stateless {
     var isHitTestable: Bool { true }
     let action: @MainActor () -> Void
     let content: Content

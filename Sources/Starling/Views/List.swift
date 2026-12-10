@@ -262,10 +262,12 @@ extension View {
     }
 }
 
-struct SelectionDisabled<Content: View>: View, Modifier, SelectionDisabling {
+struct SelectionDisabled<Content: View>: View, Modifier, SelectionDisabling, Stateless {
     let isSelectionDisabled: Bool
     let content: Content
 }
+
+extension SelectionDisabled: @MainActor Equatable where Content: Equatable {}
 
 @MainActor
 protocol SelectionDisabling {
@@ -329,7 +331,7 @@ struct ScrollSpring {
 /// it stays as rows arrive. The app moves it with `scrollTo` and `scroll(by:)`, and the list settles it as it lays out.
 @Observable
 @MainActor
-public final class ScrollPosition {
+public final class ScrollPosition: Equatable {
     /// The id of the row at the top of the list.
     public private(set) var id: AnyHashable?
     /// How many of that row's lines are above the top.
@@ -372,18 +374,16 @@ public final class ScrollPosition {
     }
 }
 
+extension ScrollPosition {
+    /// A position is only ever equal to itself.
+    public nonisolated static func == (lhs: ScrollPosition, rhs: ScrollPosition) -> Bool { lhs === rhs }
+}
+
 extension View {
     /// Lets the app read and move where a list inside is scrolled.
     public func scrollPosition(_ position: ScrollPosition) -> some View {
-        Scrolled(position: position, content: self)
+        Inherit(.scrollPosition(position), content: self)
     }
-}
-
-struct Scrolled<Content: View>: View, Modifier {
-    let position: ScrollPosition
-    let content: Content
-
-    func inherit(_ inherited: inout Inherited) { inherited.scrollPosition = position }
 }
 
 /// A list's rows, flattened from its content. A `ForEach` stands for its elements without building their views

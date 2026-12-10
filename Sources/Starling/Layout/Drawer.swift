@@ -25,7 +25,7 @@ struct DrawerView<Base: View, Drawer: View>: View, Primitive, InputHandler {
         let state = node.cache as? Showing ?? Showing(at: target, in: .milliseconds(180), out: .milliseconds(140))
         node.cache = state
         let shown = state.update(to: target, for: node)
-        children.append(ChildView(identity: [.first], view: Faded(dimmedBy: shown, content: base)))
+        children.append(ChildView(identity: [.first], view: Inherit(.dimmed(by: shown), content: base)))
         // The pane is opaque, so what's under it never shows through its blanks.
         if shown > 0 { children.append(ChildView(identity: [.second], view: BackgroundColor(color: .default, content: drawer))) }
     }

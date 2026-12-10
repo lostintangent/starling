@@ -4,12 +4,12 @@ extension View {
     /// the ink, over the lit view's whole frame, beneath anything it fills itself, as a selected row does. It shows
     /// only with 256 colors or more. Without it nothing lights, though `.onHover` still hears the pointer.
     public func hoverHighlight(_ amount: Double) -> some View {
-        HoverSettings(amount: amount, content: self)
+        Inherit(.hover(amount: amount), content: self)
     }
 
     /// Keeps the views inside from lighting under the pointer, as a picture, a link or a field doesn't.
     public func hoverEffectDisabled(_ disabled: Bool = true) -> some View {
-        HoverSettings(isDisabled: disabled, content: self)
+        Inherit(.hover(isDisabled: disabled), content: self)
     }
 
     /// Runs `action` with true when the pointer comes onto the view, and with false when it goes onto another, a key
@@ -29,18 +29,7 @@ extension Text {
     }
 }
 
-struct HoverSettings<Content: View>: View, Modifier {
-    var amount: Double?
-    var isDisabled: Bool?
-    let content: Content
-
-    func inherit(_ inherited: inout Inherited) {
-        if let amount { inherited.hoverAmount = amount }
-        if let isDisabled { inherited.isHoverDisabled = isDisabled }
-    }
-}
-
-struct HoverHandler<Content: View>: View, Modifier, HoverTarget {
+struct HoverHandler<Content: View>: View, Modifier, HoverTarget, Stateless {
     var isHitTestable: Bool { true }
     let action: @MainActor (Bool) -> Void
     let content: Content
@@ -121,8 +110,6 @@ extension ViewTree {
         lit.isHovered = true
         guard let amount = inherited.hoverAmount, !inherited.isHoverDisabled,
               environment.capabilities.colorDepth > .ansi else { return lit }
-        let ink = (environment.foreground ?? .default).components(default: environment.colorScheme.ink)
-        let paper = (environment.background ?? .default).components(default: environment.colorScheme.paper)
         lit.style.background = Color.mix(inherited.style.background.components(default: paper), ink, by: amount)
         lit.isLit = true
         return lit

@@ -137,10 +137,12 @@ extension View {
     }
 }
 
-struct Tagged<Content: View>: View, Modifier, TaggedView {
+struct Tagged<Content: View>: View, Modifier, TaggedView, Stateless {
     let tag: AnyHashable
     let content: Content
 }
+
+extension Tagged: @MainActor Equatable where Content: Equatable {}
 
 @MainActor protocol TaggedView { var tag: AnyHashable { get } }
 

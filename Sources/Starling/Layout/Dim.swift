@@ -17,7 +17,8 @@ struct Dim<Content: View>: View, Primitive, InputHandler {
         let target = isDimmed ? 1.0 : 0.0
         let state = node.cache as? Showing ?? Showing(at: target, in: .milliseconds(120), out: .milliseconds(120))
         node.cache = state
-        children.append(ChildView(identity: [], view: Faded(dimmedBy: state.update(to: target, for: node), content: content)))
+        let shown = state.update(to: target, for: node)
+        children.append(ChildView(identity: [], view: Inherit(.dimmed(by: shown), content: content)))
     }
 
     func handle(_ mouse: Mouse, node: Node, tree: ViewTree) -> KeyPress.Result {

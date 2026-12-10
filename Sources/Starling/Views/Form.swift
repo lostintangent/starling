@@ -86,6 +86,8 @@ func formTitle(of view: any View) -> String? {
 /// its content, one view under another, so a note on a field sits under the field.
 public struct LabeledContent<Content: View>: View, Primitive, FormRow {
     public var body: Never { fatalError() }
+    // It reads only what it inherits, and its content is gathered by the stack it builds around it.
+    var readsNothing: Bool { true }
 
     let title: String
     let content: Content

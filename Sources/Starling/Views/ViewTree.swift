@@ -222,11 +222,17 @@ package final class ViewTree {
         var inherited = node.inherited
         node.primitive?.inherit(&inherited, from: node)
         // Most often the children come back as they were, in order, and each keeps its node.
-        if views.count == node.children.count, zip(views, node.children).allSatisfy({ view, child in
-            view.identity == child.identity && child.viewType == ObjectIdentifier(type(of: view.view))
-        }) {
-            for (view, child) in zip(views, node.children) { update(child, with: view.view, inherited: inherited) }
-            return
+        if views.count == node.children.count {
+            var isSame = true
+            for (view, child) in zip(views, node.children)
+            where view.identity != child.identity || child.viewType != ObjectIdentifier(type(of: view.view)) {
+                isSame = false
+                break
+            }
+            if isSame {
+                for (view, child) in zip(views, node.children) { update(child, with: view.view, inherited: inherited) }
+                return
+            }
         }
         var old: [[IdentityPart]: Node] = [:]
         for child in node.children where old.updateValue(child, forKey: child.identity) != nil {
@@ -414,12 +420,16 @@ package final class ViewTree {
     // MARK: Drawing
 
     /// The terminal's own ink and fill, as it reported them, or as its light or dark usually are.
-    private var ink: (UInt8, UInt8, UInt8) {
-        (environment.foreground ?? .default).components(default: environment.colorScheme.ink)
+    var ink: (UInt8, UInt8, UInt8) { (environment.foreground ?? .default).components(default: environment.colorScheme.ink) }
+    var paper: (UInt8, UInt8, UInt8) {
+        (environment.background ?? .default).components(default: environment.colorScheme.paper)
     }
 
-    private var paper: (UInt8, UInt8, UInt8) {
-        (environment.background ?? .default).components(default: environment.colorScheme.paper)
+    /// The terminal's own ink and fill, and whether motion is reduced, which every view a frame draws reads.
+    private struct Drawing {
+        let ink: (UInt8, UInt8, UInt8)
+        let paper: (UInt8, UInt8, UInt8)
+        let reducesMotion: Bool
     }
 
     func damage(_ rect: Rect) {
@@ -430,27 +440,27 @@ package final class ViewTree {
 
     private func drawDamage() -> Bool {
         guard !damage.isEmpty else { return false }
-        let floating = floatingNodes
+        let floating = floating.isEmpty ? [] : floatingNodes
+        let drawing = Drawing(ink: ink, paper: paper, reducesMotion: environment.reduceMotion)
         for rect in Self.merge(damage) {
             buffer.fill(rect)
-            draw(root, clip: rect)
-            for node in floating { draw(node, clip: rect) }
+            draw(root, clip: rect, drawing)
+            for node in floating { draw(node, clip: rect, drawing) }
         }
         damage.removeAll(keepingCapacity: true)
         return true
     }
 
-    private func draw(_ node: Node, clip: Rect) {
+    private func draw(_ node: Node, clip: Rect, _ drawing: Drawing) {
         let visible = node.frame.intersection(clip)
         guard !visible.isEmpty else { return }
         // The view lit under the pointer fills its frame, beneath anything inside it.
         if node.isHovered, node.inherited.isLit { buffer.fill(visible, style: Style(background: node.inherited.style.background)) }
         node.primitive?.draw(node, in: Region(buffer: buffer, bounds: node.frame, clip: visible,
                                               style: node.inherited.style, opacity: node.inherited.opacity,
-                                              flash: node.inherited.flash,
-                                              ink: ink, paper: paper, node: node.id,
-                                              reducesMotion: environment.reduceMotion))
-        for child in node.children where !child.isFloating { draw(child, clip: visible) }
+                                              flash: node.inherited.flash, ink: drawing.ink, paper: drawing.paper,
+                                              node: node.id, reducesMotion: drawing.reducesMotion))
+        for child in node.children where !child.isFloating { draw(child, clip: visible, drawing) }
     }
 
     /// Joins rectangles that overlap or touch, and joins all of them once there are very many, so a frame draws each

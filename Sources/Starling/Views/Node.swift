@@ -119,18 +119,6 @@ struct Inherited: Equatable {
     /// Whether the node is inside the view lit under the pointer, and whether that view fills, which only it does.
     var isHovered = false
     var isLit = false
-
-    static func == (lhs: Inherited, rhs: Inherited) -> Bool {
-        lhs.style == rhs.style && lhs.lineLimit == rhs.lineLimit && lhs.minimumLines == rhs.minimumLines
-            && lhs.truncationMode == rhs.truncationMode
-            && lhs.axis == rhs.axis && lhs.scrollPosition === rhs.scrollPosition && lhs.opacity == rhs.opacity
-            && lhs.imageOpacity == rhs.imageOpacity && lhs.flash == rhs.flash && lhs.shimmer == rhs.shimmer
-            && lhs.isInert == rhs.isInert && lhs.hasFocus == rhs.hasFocus && lhs.focusOwner == rhs.focusOwner
-            && lhs.isFocusHeld == rhs.isFocusHeld && lhs.tint == rhs.tint && lhs.secondary == rhs.secondary
-            && lhs.menuColors == rhs.menuColors && lhs.formLabelWidth == rhs.formLabelWidth
-            && lhs.hoverAmount == rhs.hoverAmount && lhs.isHoverDisabled == rhs.isHoverDisabled
-            && lhs.isHovered == rhs.isHovered && lhs.isLit == rhs.isLit
-    }
 }
 
 /// A view Starling lays out and draws itself, rather than composing others in a `body`.
@@ -198,6 +186,19 @@ extension Modifier {
     func children(into children: inout [ChildView]) { collect(content, at: [], into: &children) }
 }
 
+/// A primitive that reads nothing itself while it's evaluated, only gathering its content, as a stack or a padding
+/// does. It's evaluated without tracking what it reads unless gathering its content runs the app's code. A primitive
+/// that reads state must not be one, or a change to that state wouldn't evaluate it again.
+@MainActor
+protocol Stateless: Primitive {
+    associatedtype Content: View
+    var content: Content { get }
+}
+
+extension Stateless {
+    var readsNothing: Bool { !runsAppCode(gathering: content) }
+}
+
 extension Node {
     /// The size of a node's content: its one child's, or its children's stacked down the page.
     func contentSize(for proposal: ProposedViewSize, in tree: ViewTree) -> Size {
@@ -221,18 +222,33 @@ func collect(_ view: any View, at path: [IdentityPart], into children: inout [Ch
     }
 }
 
+/// Whether gathering `view` into a primitive's children runs the app's code, as a `ForEach` making its rows does,
+/// which may read state.
+@MainActor
+func runsAppCode(gathering view: any View) -> Bool { (view as? any ViewList)?.runsAppCode ?? false }
+
 /// A view that stands for a list of views, rather than one.
 @MainActor
 protocol ViewList {
     /// The views it holds, one level down, each with its identity.
     func elements(at path: [IdentityPart]) -> [ChildView]
+    /// Whether making them runs the app's code.
+    var runsAppCode: Bool { get }
 }
 
 extension EmptyView: ViewList {
     func elements(at path: [IdentityPart]) -> [ChildView] { [] }
+    var runsAppCode: Bool { false }
 }
 
 extension TupleView: ViewList {
+    var runsAppCode: Bool {
+        for view in repeat each content {
+            if Starling.runsAppCode(gathering: view) { return true }
+        }
+        return false
+    }
+
     func elements(at path: [IdentityPart]) -> [ChildView] {
         var elements: [ChildView] = []
         for view in repeat each content {
@@ -243,6 +259,13 @@ extension TupleView: ViewList {
 }
 
 extension ConditionalView: ViewList {
+    var runsAppCode: Bool {
+        switch choice {
+        case .first(let view): Starling.runsAppCode(gathering: view)
+        case .second(let view): Starling.runsAppCode(gathering: view)
+        }
+    }
+
     func elements(at path: [IdentityPart]) -> [ChildView] {
         switch choice {
         case .first(let view): [ChildView(identity: path + [.first], view: view)]
@@ -252,22 +275,29 @@ extension ConditionalView: ViewList {
 }
 
 extension Optional: ViewList where Wrapped: View {
+    var runsAppCode: Bool { map { Starling.runsAppCode(gathering: $0) } ?? false }
+
     func elements(at path: [IdentityPart]) -> [ChildView] {
         map { [ChildView(identity: path + [.first], view: $0)] } ?? []
     }
 }
 
 extension ForEach: ViewList {
+    var runsAppCode: Bool { true }
+
     func elements(at path: [IdentityPart]) -> [ChildView] {
         data.map { ChildView(identity: path + [.id(AnyHashable($0[keyPath: id]))], view: content($0)) }
     }
 }
 
 extension Identified: ViewList {
+    var runsAppCode: Bool { Starling.runsAppCode(gathering: content) }
+
     func elements(at path: [IdentityPart]) -> [ChildView] { [ChildView(identity: path + [.id(id)], view: content)] }
 }
 
-/// Whether two views are equal values of one `Equatable` type.
+/// Whether two views are equal values of one `Equatable` type. A container or modifier is `Equatable` when what it
+/// holds is, so a row that hasn't changed skips its subtree.
 func areEqual(_ lhs: any View, _ rhs: any View) -> Bool {
     guard let lhs = lhs as? any Equatable else { return false }
     return lhs.isEqual(to: rhs)

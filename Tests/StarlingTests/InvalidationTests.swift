@@ -124,6 +124,19 @@ private struct Status: View {
         #expect(host.terminal.bytesRead - before < 40)
     }
 
+    @Test func aStackTracksWhatItsForEachsRowsReadAsItMakesThem() {
+        let roster = Roster()
+        let host = TestHost(size: Size(columns: 20, rows: 3)) {
+            VStack(alignment: .leading) {
+                ForEach(0..<3, id: \.self) { Text(roster.names[$0]) }
+            }
+            .padding(.leading, 1)
+        }
+        #expect(host.screen == " Ada\n Iris\n Moss")
+        roster.names[1] = "Ivy"
+        #expect(host.screen == " Ada\n Ivy\n Moss")
+    }
+
     @Test func aChangeHandlerRunsWithTheOldAndNewValuesOnceTheFrameIsDone() {
         let roster = Roster()
         var seen: [String] = []

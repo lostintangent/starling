@@ -1,5 +1,5 @@
 /// Views side by side, left to right.
-public struct HStack<Content: View>: View, Primitive {
+public struct HStack<Content: View>: View, Primitive, Stateless {
     public var body: Never { fatalError() }
     /// A stack's children compete for its space among themselves, so a priority inside doesn't reach past it.
     var layoutPriority: Double? { 0 }
@@ -28,7 +28,7 @@ public struct HStack<Content: View>: View, Primitive {
 }
 
 /// Views one above another, top to bottom.
-public struct VStack<Content: View>: View, Primitive {
+public struct VStack<Content: View>: View, Primitive, Stateless {
     public var body: Never { fatalError() }
     /// A stack's children compete for its space among themselves, so a priority inside doesn't reach past it.
     var layoutPriority: Double? { 0 }
@@ -57,7 +57,7 @@ public struct VStack<Content: View>: View, Primitive {
 }
 
 /// Views on top of one another, the last on top.
-public struct ZStack<Content: View>: View, Primitive {
+public struct ZStack<Content: View>: View, Primitive, Stateless {
     public var body: Never { fatalError() }
     /// A stack's children compete for its space among themselves, so a priority inside doesn't reach past it.
     var layoutPriority: Double? { 0 }
@@ -240,7 +240,6 @@ extension Node {
     }
 }
 
-// A container or modifier is Equatable when what it holds is, so a row that hasn't changed skips its subtree.
 extension HStack: @MainActor Equatable where Content: Equatable {}
 extension VStack: @MainActor Equatable where Content: Equatable {}
 extension ZStack: @MainActor Equatable where Content: Equatable {}
