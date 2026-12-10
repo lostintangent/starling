@@ -213,6 +213,27 @@ private struct Placed: View, Primitive {
         #expect(top.screen == "> @\ntrAda ript\n  Iris")
     }
 
+    @Test func aPopoverTallerThanEitherSideMovesOverItsAnchorJustEnoughToStayWhole() {
+        let host = TestHost(size: Size(columns: 12, rows: 6)) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("first")
+                Text("> row").popover(isPresented: true, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("1 one")
+                        Text("2 two")
+                        Text("3 three")
+                        Text("4 four")
+                    }
+                }
+                Spacer()
+            }
+            .safeAreaInset(edge: .bottom) { Text("status") }
+        }
+        // One row above the field and three below it hold neither side's four, so it rises over the field only as
+        // far as it needs to end above the status line.
+        #expect(host.screen == "first\n1 one\n2 two\n3 three\n4 four\nstatus")
+    }
+
     @Test func aPopoverBesideItsAnchorStaysAboveTheInsetAndFlipsWhereTheresNoRoom() {
         let model = Mentioning()
         let host = TestHost(size: Size(columns: 10, rows: 5)) {

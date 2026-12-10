@@ -2,7 +2,8 @@ extension View {
     /// A panel attached to one of this view's edges that floats over the views around it while `isPresented`, as a
     /// menu does. On the top or the bottom, its leading edge lines up with this view's. On the leading or the trailing
     /// side, its top lines up with this view's, moved up only as far as it needs to fit. Padding in the panel moves it
-    /// along, and it moves to the opposite edge when `arrowEdge`'s side has too little room and the other has more. It
+    /// along, and it moves to the opposite edge when `arrowEdge`'s side has too little room and the other has more.
+    /// Above or below, a panel taller than its side's room moves over this view as far as it needs to stay whole. It
     /// stays inside the room `safeAreaInset` leaves, draws over everything and takes clicks first, while the keyboard
     /// stays where it is.
     ///
@@ -102,9 +103,12 @@ struct Popover<Anchor: View, Panel: View>: View, Primitive, Dismissible {
             let wanted = tree.size(of: panel, for: ProposedViewSize(columns: columns, rows: nil)).rows
             let edge = wanted > room(arrowEdge) && room(other) > room(arrowEdge) ? other : arrowEdge
             var size = tree.size(of: panel, for: ProposedViewSize(columns: columns, rows: room(edge)))
-            size = Size(columns: min(size.columns, area.size.columns), rows: min(size.rows, room(edge)))
+            size = Size(columns: min(size.columns, area.size.columns), rows: min(size.rows, area.size.rows))
             let column = max(area.minColumn, min(bounds.minColumn, area.maxColumn - size.columns))
-            let row = edge == .top ? bounds.minRow - size.rows : bounds.maxRow
+            // A panel taller than its side's room, even offered only that, moves over its anchor as far as it needs
+            // to stay whole.
+            let row = max(area.minRow, min(edge == .top ? bounds.minRow - size.rows : bounds.maxRow,
+                                           area.maxRow - size.rows))
             tree.place(panel, in: Rect(column: column, row: row, columns: size.columns, rows: size.rows))
         }
     }
