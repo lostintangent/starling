@@ -58,10 +58,12 @@ extension TestTerminal {
                     var attributes = "fill=\"\(hex(front))\""
                     if style.attributes.contains(.bold) { attributes += " font-weight=\"bold\"" }
                     if style.attributes.contains(.italic) { attributes += " font-style=\"italic\"" }
-                    let decorations = [style.attributes.contains(.underline) ? "underline" : nil,
-                                       style.attributes.contains(.strikethrough) ? "line-through" : nil].compactMap { $0 }
-                    if !decorations.isEmpty { attributes += " text-decoration=\"\(decorations.joined(separator: " "))\"" }
                     svg += "<text x=\"\(positions.joined(separator: " "))\" y=\"\(y + 14)\" \(attributes)>\(characters)</text>\n"
+                }
+                // A terminal draws an underline or a strike through every cell of the run, its spaces included.
+                for (attribute, offset) in [(Style.Attributes.underline, 16), (.strikethrough, 9)]
+                where style.attributes.contains(attribute) {
+                    svg += "<rect x=\"\(column * cellWidth)\" y=\"\(y + offset)\" width=\"\((end - column) * cellWidth)\" height=\"1\" fill=\"\(hex(front))\"/>\n"
                 }
                 column = end
             }
