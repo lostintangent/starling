@@ -36,6 +36,15 @@ import Testing
         ("\u{1b}[97;6u", Key("a", [.control, .shift])), ("\u{1b}[97;2u", Key("A")), ("\u{1b}[9;5u", Key(.tab, .control)),
         ("\u{1b}[127;5u", Key(.backspace, .control)), ("\u{1b}[57414u", Key(.enter)), ("\u{1b}[57376u", Key(.function(13))),
         ("\u{1b}[106;9u", Key("j", .super)), ("\u{1b}[97;5:1u", Key("a", .control)),
+        // ⌘ with the arrows, where a terminal sends it as the kitty protocol and xterm number it, its eighth
+        // modifier, as kitty does, and Ghostty for ⇧⌘. Ghostty sends ⌘← and ⌘→ as ⌃A and ⌃E.
+        ("\u{1b}[1;9D", Key(.left, .super)), ("\u{1b}[1;10C", Key(.right, [.shift, .super])),
+        ("\u{1b}[1;9A", Key(.up, .super)), ("\u{1b}[1;10B", Key(.down, [.shift, .super])),
+        ("\u{1}", Key("a", .control)), ("\u{5}", Key("e", .control)), ("\u{1b}[127;9u", Key(.backspace, .super)),
+        // Home and End, as CSI, SS3, and the VT220's and rxvt's numbers, with Shift and Control.
+        ("\u{1b}OH", Key(.home)), ("\u{1b}OF", Key(.end)), ("\u{1b}[1~", Key(.home)), ("\u{1b}[4~", Key(.end)),
+        ("\u{1b}[7~", Key(.home)), ("\u{1b}[8~", Key(.end)), ("\u{1b}[1;2H", Key(.home, .shift)),
+        ("\u{1b}[1;5F", Key(.end, .control)),
         // xterm's modifyOtherKeys.
         ("\u{1b}[27;2;13~", Key(.enter, .shift)),
     ] as [(String, Key)])

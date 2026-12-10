@@ -1,7 +1,10 @@
 /// A field for writing, as a composer's: it edits text the app owns, through a binding, and wraps it to its width,
 /// grows a line at a time, keeps the cursor in view, and places the terminal's real cursor while it has focus. It
 /// edits as a terminal person expects, with ⌃A, ⌃E, ⌃W, ⌃U, Alt and the arrows by word, and Shift+Enter or Alt+Enter
-/// for a new line. Enter, Tab, Esc and the keys at its edges go on to the app.
+/// for a new line, and as the Mac does, with ⌘← and ⌘→ or Home and End along the line as it shows, ⌘↑ and ⌘↓ or ⌃Home
+/// and ⌃End across the whole text, and Shift with any of them selecting, in inverse, for what's typed or deleted next
+/// to replace. A terminal sends ⌘ only where it keeps none of those keys for itself. Enter, Tab, Esc and the keys at
+/// its edges go on to the app.
 ///
 /// The cursor counts the characters before it. An app that reads or moves it binds it too. Otherwise the editor keeps
 /// its own, which goes to the end when the text changes from outside, as when the app clears it.
@@ -54,8 +57,20 @@ public struct TextEditor: View, Primitive, InputHandler {
                 }
             }
         } else {
+            let selected = state.selection
+            var style = region.style
+            style.attributes.formSymmetricDifference(.inverse)
             for row in state.scroll..<min(layout.lines.count, state.scroll + region.size.rows) {
-                region.draw(layout.lines[row].text, at: Point(column: 0, row: row - state.scroll))
+                let line = layout.lines[row], at = Point(column: 0, row: row - state.scroll)
+                let end = line.start + line.text.count
+                region.draw(line.text, at: at)
+                // The selection shows in inverse, with a cell for a line break it takes.
+                guard let selected, selected.overlaps(line.start..<(end + 1)) else { continue }
+                let from = max(selected.lowerBound - line.start, 0), to = min(selected.upperBound, end) - line.start
+                let column = region.draw(line.text.dropFirst(from).prefix(to - from),
+                                         at: Point(column: ColumnWidth.of(line.text.prefix(from)), row: at.row), style: style)
+                let breaks = row + 1 < layout.lines.count && layout.lines[row + 1].start == end + 1
+                if breaks, selected.contains(end) { region.draw(" ", at: Point(column: column, row: at.row), style: style) }
             }
         }
         let cursor = Point(column: point.column, row: point.row - state.scroll)
@@ -75,8 +90,9 @@ public struct TextEditor: View, Primitive, InputHandler {
             guard let state = node.cache as? EditorState else { return .ignored }
             let layout = state.layout(width: node.frame.size.columns)
             let row = mouse.position.row - node.frame.minRow + state.scroll
-            text.cursor = row < layout.lines.count
-                ? layout.offset(row: row, column: mouse.position.column - node.frame.minColumn) : text.count
+            text.move(to: row < layout.lines.count
+                ? layout.offset(row: row, column: mouse.position.column - node.frame.minColumn) : text.count,
+                      extends: false)
             return .handled
         }
     }
@@ -98,7 +114,13 @@ public struct TextEditor: View, Primitive, InputHandler {
     }
 
     func handle(_ key: Key, node: Node, tree: ViewTree) -> KeyPress.Result {
+        let extends = key.modifiers.contains(.shift)
         let modifiers = key.modifiers.subtracting(.shift)
+        // The lines as they wrap, where the editor has a width to wrap them to.
+        func layout() -> EditorLayout? {
+            guard let state = node.cache as? EditorState, node.frame.size.columns > 0 else { return nil }
+            return state.layout(width: node.frame.size.columns)
+        }
         return edit(node, tree: tree) { text in
             let cursor = text.cursor
             // Moving by word or line reads the characters around the cursor, which nothing else needs.
@@ -109,37 +131,57 @@ public struct TextEditor: View, Primitive, InputHandler {
             case (.enter, _) where allowsNewlines && (key.modifiers.contains(.shift) || key.modifiers.contains(.alt)):
                 text.insert("\n")
             case (.backspace, []):
-                guard cursor > 0 else { return .handled }
-                text.replace((cursor - 1)..<cursor, with: "")
+                guard cursor > 0 || text.selection != nil else { return .handled }
+                text.delete((cursor - 1)..<cursor)
             case (.backspace, .alt), (.backspace, .control), (.character("w"), .control):
-                text.replace(Self.wordStart(before: cursor, in: characters())..<cursor, with: "")
+                text.delete(Self.wordStart(before: cursor, in: characters())..<cursor)
             case (.delete, []), (.character("d"), .control):
-                guard cursor < text.count else { return .handled }
-                text.replace(cursor..<(cursor + 1), with: "")
+                guard cursor < text.count || text.selection != nil else { return .handled }
+                text.delete(cursor..<(cursor + 1))
             case (.character("d"), .alt), (.delete, .alt):
-                text.replace(cursor..<Self.wordEnd(after: cursor, in: characters()), with: "")
-                text.cursor = cursor
-            case (.character("u"), .control):
-                text.replace(Self.lineStart(of: cursor, in: characters())..<cursor, with: "")
+                let selection = text.selection
+                text.delete(cursor..<Self.wordEnd(after: cursor, in: characters()))
+                if selection == nil { text.cursor = cursor }
+            case (.character("u"), .control), (.backspace, .super):
+                text.delete(Self.lineStart(of: cursor, in: characters())..<cursor)
+            // Left and right end a selection at its own edge, as on the Mac.
             case (.left, []):
-                text.cursor = max(0, cursor - 1)
+                let selection = extends ? nil : text.selection
+                text.move(to: selection?.lowerBound ?? cursor - 1, extends: extends)
             case (.right, []):
-                text.cursor = min(text.count, cursor + 1)
+                let selection = extends ? nil : text.selection
+                text.move(to: selection?.upperBound ?? cursor + 1, extends: extends)
             case (.left, .alt), (.left, .control), (.character("b"), .alt):
-                text.cursor = Self.wordStart(before: cursor, in: characters())
+                text.move(to: Self.wordStart(before: cursor, in: characters()), extends: extends)
             case (.right, .alt), (.right, .control), (.character("f"), .alt):
-                text.cursor = Self.wordEnd(after: cursor, in: characters())
-            case (.home, []), (.character("a"), .control):
-                text.cursor = Self.lineStart(of: cursor, in: characters())
-            case (.end, []), (.character("e"), .control):
-                text.cursor = Self.lineEnd(of: cursor, in: characters())
+                text.move(to: Self.wordEnd(after: cursor, in: characters()), extends: extends)
+            // ⌘ and Home and End take the line as it shows, and ⌃A and ⌃E the line up to a break, as on the Mac.
+            case (.left, .super), (.home, []):
+                let start = layout().map { $0.lines[$0.point(of: cursor).row].start }
+                text.move(to: start ?? Self.lineStart(of: cursor, in: characters()), extends: extends)
+            case (.right, .super), (.end, []):
+                let end = layout().map { $0.offset(row: $0.point(of: cursor).row, column: .max) }
+                text.move(to: end ?? Self.lineEnd(of: cursor, in: characters()), extends: extends)
+            case (.character("a"), .control):
+                text.move(to: Self.lineStart(of: cursor, in: characters()), extends: extends)
+            case (.character("e"), .control):
+                text.move(to: Self.lineEnd(of: cursor, in: characters()), extends: extends)
+            case (.up, .super), (.home, .control):
+                text.move(to: 0, extends: extends)
+            case (.down, .super), (.end, .control):
+                text.move(to: text.count, extends: extends)
             case (.up, []), (.down, []):
-                guard let state = node.cache as? EditorState, node.frame.size.columns > 0 else { return .ignored }
-                let layout = state.layout(width: node.frame.size.columns), point = layout.point(of: cursor)
-                let row = point.row + (key.code == .up ? -1 : 1)
-                // At the first or last line, the arrow goes on to the app.
-                guard row >= 0, row < layout.lines.count else { return .ignored }
-                text.cursor = layout.offset(row: row, column: point.column)
+                guard let layout = layout() else { return .ignored }
+                let point = layout.point(of: cursor), row = point.row + (key.code == .up ? -1 : 1)
+                if row >= 0, row < layout.lines.count {
+                    text.move(to: layout.offset(row: row, column: point.column), extends: extends)
+                } else if extends {
+                    // Selecting past the first or last line takes the rest of the text.
+                    text.move(to: key.code == .up ? 0 : text.count, extends: true)
+                } else {
+                    // At the first or last line, the arrow goes on to the app.
+                    return .ignored
+                }
             default:
                 return .ignored
             }
@@ -154,7 +196,7 @@ public struct TextEditor: View, Primitive, InputHandler {
         let state = node.cache as? EditorState ?? EditorState()
         node.cache = state
         state.read(text.wrappedValue, cursor: cursor?.wrappedValue)
-        var edited = EditedText(text: state.text, count: state.count, cursor: state.cursor)
+        var edited = EditedText(text: state.text, count: state.count, cursor: state.cursor, anchor: state.anchor)
         let result = change(&edited)
         guard result == .handled else { return result }
         let changed = edited.text != state.text
@@ -200,7 +242,13 @@ final class EditorState {
     /// How many characters the text has, counted once for each text, since counting walks all of it.
     private(set) var count = 0
     var cursor = 0
+    /// Where a selection started, which Shift with a move sets, or nil with none. The selection runs from it to the
+    /// cursor.
+    var anchor: Int?
     var prompt: Text?
+
+    /// The characters selected, if any are.
+    var selection: Range<Int>? { anchor.map { min($0, cursor)..<max($0, cursor) } }
 
     /// Takes the app's text, and its cursor where it keeps one. The editor's own cursor goes to the end when the text
     /// changed from outside, and otherwise stays within it.
@@ -209,13 +257,15 @@ final class EditorState {
             self.text = text
             count = text.count
             cursor = count
+            anchor = nil
         }
         cursor = min(max(0, bound ?? cursor), count)
+        if anchor == cursor || anchor.map({ $0 > count }) ?? false { anchor = nil }
     }
 
     /// Takes an edit the editor made.
     func take(_ edited: EditedText) {
-        (text, count, cursor) = (edited.text, edited.count, edited.cursor)
+        (text, count, cursor, anchor) = (edited.text, edited.count, edited.cursor, edited.anchor)
     }
     var scroll = 0
     private var cached: (width: Int, text: String, layout: EditorLayout)?
@@ -240,20 +290,37 @@ final class EditorState {
     }
 }
 
-/// Text being edited, with its cursor, which an edit changes as a value before the editor writes it back.
+/// Text being edited, with its cursor and selection, which an edit changes as a value before the editor writes it back.
 struct EditedText {
     private(set) var text: String
     /// How many characters the text has.
     private(set) var count: Int
     var cursor: Int
+    var anchor: Int?
 
-    /// Puts `string` at the cursor and moves the cursor past it.
-    mutating func insert(_ string: String) {
-        replace(cursor..<cursor, with: string)
+    var selection: Range<Int>? { anchor.map { min($0, cursor)..<max($0, cursor) } }
+
+    /// Moves the cursor to `target`, extending the selection from where it was when `extends`, as Shift does, and
+    /// otherwise ending it.
+    mutating func move(to target: Int, extends: Bool) {
+        anchor = extends ? anchor ?? cursor : nil
+        cursor = min(max(0, target), count)
+        if anchor == cursor { anchor = nil }
     }
 
-    /// Replaces the characters in `range` with `string`, and puts the cursor after it.
+    /// Puts `string` in place of the selection, or at the cursor, and moves the cursor past it.
+    mutating func insert(_ string: String) {
+        replace(selection ?? cursor..<cursor, with: string)
+    }
+
+    /// Takes out the selection, or else the characters in `range`.
+    mutating func delete(_ range: Range<Int>) {
+        replace(selection ?? range, with: "")
+    }
+
+    /// Replaces the characters in `range` with `string`, and puts the cursor after it, with nothing selected.
     mutating func replace(_ range: Range<Int>, with string: String) {
+        anchor = nil
         let range = range.clamped(to: 0..<count)
         let start = text.index(text.startIndex, offsetBy: range.lowerBound)
         let end = text.index(start, offsetBy: range.count)

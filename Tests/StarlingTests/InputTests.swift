@@ -202,6 +202,51 @@ private struct PeekingRows: View {
         #expect(screen.draft == "> onetwo \n")
     }
 
+    @Test func commandMovesAlongTheLineAsItShowsAndAcrossTheDraftAndShiftSelects() {
+        let screen = Screen()
+        let host = composer(screen)
+        host.type("the quick brown fox")
+        #expect(host.screen == "list\nthe quick\nbrown fox")
+        // ⌘ and Home and End take the line as it wraps, and ⌃A and ⌃E the text up to a line break.
+        host.press(Key(.left, .super))
+        #expect(screen.cursor == 10)
+        host.press(Key(.up))
+        host.press(Key(.end))
+        #expect(screen.cursor == 9)
+        host.press(Key(.home))
+        #expect(screen.cursor == 0)
+        host.press(Key(.right, .super))
+        #expect(screen.cursor == 9)
+        host.press(Key("e", .control))
+        #expect(screen.cursor == 19)
+        host.press(Key(.up, .super))
+        #expect(screen.cursor == 0)
+        host.press(Key(.end, .control))
+        #expect(screen.cursor == 19)
+        // Shift selects as it moves, in inverse, and what's typed takes the selection's place.
+        host.press(Key(.left, [.super, .shift]))
+        #expect(host.terminal.style(at: Point(column: 0, row: 2)).attributes.contains(.inverse))
+        #expect(!host.terminal.style(at: Point(column: 0, row: 1)).attributes.contains(.inverse))
+        host.type("cat")
+        #expect(screen.draft == "the quick cat")
+        // A plain arrow ends a selection at its own edge.
+        host.press(Key(.left, [.alt, .shift]))
+        host.press(Key(.left, .shift))
+        host.press(Key(.right))
+        #expect(screen.cursor == 13)
+        host.press(Key(.left, [.alt, .shift]))
+        host.press(Key(.left))
+        #expect(screen.cursor == 10)
+        // Past the first line, Shift with ↑ takes the rest of the text, and a delete takes the selection.
+        host.press(Key(.up, .shift))
+        host.press(Key(.up, .shift))
+        host.press(Key(.delete))
+        #expect(screen.draft == "cat" && screen.cursor == 0)
+        host.press(Key(.end, [.control, .shift]))
+        host.press(Key(.backspace))
+        #expect(screen.draft.isEmpty)
+    }
+
     @Test func longTextWrapsAndTheArrowsMoveByLine() {
         let screen = Screen()
         let host = composer(screen)
