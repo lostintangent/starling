@@ -102,7 +102,7 @@ struct ChannelsApp: App {
 }
 ```
 
-`TextEditor` edits the way a terminal person expects, with ⌃A, ⌃E, ⌃W, ⌃U and Alt and the arrows by word, and grows a line at a time before it scrolls. A click puts the caret where you clicked. `Button` runs its action when it's clicked, and lights under the pointer. `Form` lines up labeled `TextField`s and `Picker`s, `.drawer` slides a pane in from the edge, `.popover` floats a menu over whatever's around it and closes when you click away, and `.dimmed` dims what's under a panel. Clicking any control gives it the keyboard, just as you'd expect.
+`TextEditor` edits the way a terminal person expects, with ⌃A, ⌃E, ⌃W, ⌃U and Alt and the arrows by word, and grows a line at a time before it scrolls. A click puts the caret where you clicked. `Button` runs its action when it's clicked, and lights under the pointer. `Form` lines up labeled `TextField`s and `Picker`s, `.drawer` slides a pane in from the edge, `.popover` floats a menu over whatever's around it and closes when you click away, or opens where the pointer rests, and `.dimmed` dims what's under a panel. Clicking any control gives it the keyboard, just as you'd expect.
 
 ## Use the terminal's features
 

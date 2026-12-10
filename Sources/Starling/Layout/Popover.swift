@@ -10,9 +10,18 @@ extension View {
     /// press goes on only to a text field under it, which takes it as a click, or to another view with a popover that
     /// a press outside closes, so a click on another chip switches to its panel. A press on this view goes to it as
     /// usual, so the view's own tap can close the panel.
-    public func popover<Panel: View>(isPresented: Binding<Bool>, arrowEdge: Edge = .top,
+    ///
+    /// With `presentsOnHover`, the pointer resting on this view for half a second sets `isPresented` to true, as the
+    /// Mac's popovers open, and once the pointer has been off both this view and the panel for 0.3 s, which lets it
+    /// cross from one to the other, sets it to false. The pointer closes only what it opened: a panel the app opened,
+    /// a click landed in, or that has the keyboard is the app's to close. A panel that closes while the pointer rests
+    /// here opens again only once the pointer has left and come back. Views that share one value through their
+    /// bindings, each presented while it holds theirs, show one panel among them, which moves to whichever the
+    /// pointer rests on next.
+    public func popover<Panel: View>(isPresented: Binding<Bool>, arrowEdge: Edge = .top, presentsOnHover: Bool = false,
                                      @ViewBuilder content: () -> Panel) -> some View {
-        Popover(arrowEdge: arrowEdge, onDismiss: { isPresented.wrappedValue = false }, anchor: self,
+        Popover(arrowEdge: arrowEdge, onDismiss: { isPresented.wrappedValue = false },
+                hover: presentsOnHover ? isPresented : nil, anchor: self,
                 panel: isPresented.wrappedValue ? content() : nil)
     }
 
@@ -20,13 +29,15 @@ extension View {
     /// caret. A press outside it goes where it lands, and leaves the panel to the model.
     public func popover<Panel: View>(isPresented: Bool, arrowEdge: Edge = .top,
                                      @ViewBuilder content: () -> Panel) -> some View {
-        Popover(arrowEdge: arrowEdge, onDismiss: nil, anchor: self, panel: isPresented ? content() : nil)
+        Popover(arrowEdge: arrowEdge, onDismiss: nil, hover: nil, anchor: self, panel: isPresented ? content() : nil)
     }
 }
 
 struct Popover<Anchor: View, Panel: View>: View, Primitive, Dismissible {
     let arrowEdge: Edge
     let onDismiss: (@MainActor () -> Void)?
+    /// What the pointer presents, for a popover that opens on hover.
+    let hover: Binding<Bool>?
     let anchor: Anchor
     /// The panel, which is only made while it's presented.
     let panel: Panel?
@@ -113,26 +124,127 @@ protocol Floating {
 
 extension Popover: Floating {}
 
-/// A popover, which a press outside closes when it has `onDismiss`.
+/// A popover, which a press outside closes when it has `onDismiss`, and the pointer opens when it has `hover`.
 @MainActor
 protocol Dismissible {
     var isPresented: Bool { get }
     var onDismiss: (@MainActor () -> Void)? { get }
+    var hover: Binding<Bool>? { get }
+}
+
+/// Where the pointer is for a popover that opens on hover: on its anchor, or its panel while it shows, and since when,
+/// and whether the pointer opened the panel.
+final class Hovering {
+    /// How long the pointer rests on the anchor before the panel opens, and how long it may be off both before a panel
+    /// it opened closes.
+    static let rest = Duration.milliseconds(500)
+    static let grace = Duration.milliseconds(300)
+
+    var isOver = false
+    var since = Duration.zero
+    /// Whether the pointer opened the panel, which its leaving closes.
+    var openedByPointer = false
+    /// Whether the panel has shown since the pointer came, so it waits for the pointer to leave and come back.
+    var isSpent = false
+
+    /// When the pointer next opens or closes the panel, for a panel shown or not.
+    func deadline(isPresented: Bool) -> Duration? {
+        if !isPresented, isOver, !isSpent { return since + Self.rest }
+        if isPresented, openedByPointer, !isOver { return since + Self.grace }
+        return nil
+    }
 }
 
 extension ViewTree {
     /// Closes each presented popover that `mouse`, a press, lands outside of, and returns whether any closed, in
-    /// which case the press goes on only to a text field or to another popover's anchor under it.
+    /// which case the press goes on only to a text field or to another popover's anchor under it. A press in a panel
+    /// the pointer opened makes it the app's.
     func dismissPopovers(for mouse: Mouse) -> Bool {
         var dismissed = false
         for id in dismissibles.sorted() {
             guard let node = nodes[id], let popover = node.primitive as? any Dismissible, popover.isPresented,
-                  let dismiss = popover.onDismiss,
-                  !node.children.contains(where: { $0.isPlaced && $0.frame.contains(mouse.position) }) else { continue }
+                  let dismiss = popover.onDismiss else { continue }
+            if let inside = node.children.first(where: { $0.isPlaced && $0.frame.contains(mouse.position) }) {
+                if inside.identity == [.second] { (node.cache as? Hovering)?.openedByPointer = false }
+                continue
+            }
             dismiss()
             dismissed = true
         }
         return dismissed
+    }
+
+    /// Notes which popovers that open on hover the pointer at `point`, over `hit`, is on.
+    func followPointer(to point: Point, over hit: Node?) {
+        for id in dismissibles {
+            guard let node = nodes[id], (node.primitive as? any Dismissible)?.hover != nil else { continue }
+            let hovering = node.cache as? Hovering ?? Hovering()
+            node.cache = hovering
+            let isOver = isPointer(at: point, over: hit, on: node)
+            guard isOver != hovering.isOver else { continue }
+            hovering.isOver = isOver
+            hovering.since = time
+            if !isOver { hovering.isSpent = false }
+            hoverIsDue = true
+        }
+    }
+
+    /// Whether the pointer is on a popover's panel, which floats over everything, or its anchor, where nothing else
+    /// floats over it and nothing clips it away.
+    private func isPointer(at point: Point, over hit: Node?, on node: Node) -> Bool {
+        if node.children.contains(where: { $0.identity == [.second] && $0.isPlaced && $0.frame.contains(point) }) {
+            return true
+        }
+        guard node.isPlaced, node.frame.contains(point) else { return false }
+        guard let hit else { return true }
+        return isNode(hit, inside: node) || isNode(node, inside: hit)
+    }
+
+    /// When the pointer next opens or closes a popover.
+    var nextHoverDeadline: Duration? {
+        var next: Duration?
+        for id in dismissibles {
+            guard let node = nodes[id], let popover = node.primitive as? any Dismissible, popover.hover != nil,
+                  let deadline = (node.cache as? Hovering)?.deadline(isPresented: popover.isPresented) else { continue }
+            next = min(next ?? deadline, deadline)
+        }
+        return next
+    }
+
+    /// Opens each popover the pointer has rested on, and closes each it opened and has left, as of now.
+    func settleHovering() {
+        guard hoverIsDue else { return }
+        hoverIsDue = false
+        for id in dismissibles.sorted() {
+            guard let node = nodes[id], let binding = (node.primitive as? any Dismissible)?.hover,
+                  let hovering = node.cache as? Hovering else { continue }
+            // Read as the app holds it now, since a panel that shares its value with others may have moved.
+            let isPresented = binding.wrappedValue
+            if isPresented {
+                hovering.isSpent = hovering.isSpent || hovering.isOver
+            } else {
+                hovering.openedByPointer = false
+            }
+            guard let deadline = hovering.deadline(isPresented: isPresented), deadline <= time else { continue }
+            if isPresented {
+                hovering.openedByPointer = false
+                let panel = node.children.last.flatMap { $0.identity == [.second] ? $0 : nil }
+                if let panel, hasKeyboard(inside: panel) { continue }
+                binding.wrappedValue = false
+            } else {
+                hovering.openedByPointer = true
+                hovering.isSpent = true
+                binding.wrappedValue = true
+            }
+        }
+    }
+
+    /// Whether a view inside `node` has the keyboard.
+    private func hasKeyboard(inside node: Node) -> Bool {
+        focusTargets.contains { id in
+            guard let target = nodes[id], let focus = target.view as? any FocusTarget else { return false }
+            return focus.hasKeyboard(in: target) && isNode(target, inside: node)
+        }
     }
 
     /// Whether a press at `point` that closed a popover still reaches `hit`: a text field, or the anchor of a popover

@@ -46,6 +46,8 @@ extension ViewTree {
     func hover(at point: Point?) -> Bool {
         pointer = point
         let hit = point.flatMap { node(at: $0) }
+        // A key or the window losing focus unlights, but the pointer hasn't moved off a popover that opens on hover.
+        if let point { followPointer(to: point, over: hit) }
         let style = pointerStyle(from: hit)
         let styleChanged = style != buffer.pointerStyle
         buffer.pointerStyle = style

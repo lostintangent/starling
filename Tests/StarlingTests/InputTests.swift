@@ -21,6 +21,34 @@ private final class Screen {
     var openChip: String?
 }
 
+private enum Peek: Hashable { case rows, panel }
+
+/// Rows whose popovers open on hover, one at a time, since their bindings share what's open.
+@MainActor
+@Observable
+private final class Peeking {
+    let focus = Focus(Peek.rows)
+    var open: String?
+}
+
+private struct PeekingRows: View {
+    let peeking: Peeking
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(["Ada", "Bo", "Cy"], id: \.self) { name in
+                // The row's tap is what lights, inside the popover.
+                Text(name).onTapGesture {}
+                    .popover(isPresented: Binding(get: { peeking.open == name }, set: { peeking.open = $0 ? name : nil }),
+                             arrowEdge: .trailing, presentsOnHover: true) {
+                        Text(" about \(name)").focused(peeking.focus, equals: .panel)
+                    }
+            }
+        }
+        .hoverHighlight(0.1)
+    }
+}
+
 @MainActor
 @Suite struct InputTests {
     private func composer(_ screen: Screen, size: Size = Size(columns: 12, rows: 4),
@@ -405,6 +433,79 @@ private final class Screen {
         }
         host.move(to: .zero)
         #expect(host.terminal.pointerShape == nil)
+    }
+
+    @Test func aPopoverOpensWhereThePointerRestsAndClosesOnceItsLeftForTheGrace() throws {
+        let peeking = Peeking()
+        let host = TestHost(size: Size(columns: 20, rows: 4)) { PeekingRows(peeking: peeking) }
+        let away = Point(column: 10, row: 3)
+        host.move(to: Point(column: 1, row: 0))
+        host.advance(by: .milliseconds(499))
+        #expect(peeking.open == nil)
+        host.advance(by: .milliseconds(1))
+        #expect(host.screen.hasPrefix("Ada about Ada"))
+        // Crossing off the row and onto the panel within the grace keeps it.
+        host.move(to: away)
+        host.advance(by: .milliseconds(299))
+        host.move(to: try #require(host.point(of: "about")))
+        host.advance(by: .seconds(1))
+        #expect(peeking.open == "Ada")
+        // Resting on another row moves it there, once the grace has closed the first.
+        host.move(to: Point(column: 0, row: 1))
+        host.advance(by: .milliseconds(300))
+        #expect(peeking.open == nil)
+        host.advance(by: .milliseconds(200))
+        #expect(peeking.open == "Bo")
+        host.move(to: away)
+        host.advance(by: .milliseconds(299))
+        #expect(peeking.open == "Bo")
+        host.advance(by: .milliseconds(1))
+        #expect(peeking.open == nil && !host.screen.contains("about"))
+    }
+
+    @Test func thePointerClosesOnlyWhatItOpenedAndWhatClosesUnderItWaitsForItToComeBack() throws {
+        let peeking = Peeking()
+        let host = TestHost(size: Size(columns: 20, rows: 4)) { PeekingRows(peeking: peeking) }
+        let away = Point(column: 10, row: 3), ada = Point(column: 1, row: 0), bo = Point(column: 1, row: 1)
+        // What the app opens stays as the pointer comes and goes.
+        peeking.open = "Ada"
+        host.move(to: ada)
+        host.move(to: away)
+        host.advance(by: .seconds(1))
+        #expect(peeking.open == "Ada")
+        // What the pointer opened stays once a click lands in it, or once it has the keyboard.
+        peeking.open = nil
+        host.move(to: bo)
+        host.advance(by: .milliseconds(500))
+        host.click(at: try #require(host.point(of: "about Bo")))
+        host.move(to: away)
+        host.advance(by: .seconds(1))
+        #expect(peeking.open == "Bo")
+        peeking.open = nil
+        host.move(to: Point(column: 1, row: 2))
+        host.advance(by: .milliseconds(500))
+        peeking.focus.current = .panel
+        host.move(to: away)
+        host.advance(by: .seconds(1))
+        #expect(peeking.open == "Cy")
+        // A key, or the window losing focus, isn't the pointer leaving.
+        peeking.focus.current = .rows
+        peeking.open = nil
+        host.move(to: ada)
+        host.advance(by: .milliseconds(500))
+        host.press(Key("x"))
+        host.setFocused(false)
+        host.advance(by: .seconds(1))
+        #expect(peeking.open == "Ada")
+        host.setFocused(true)
+        // Closed under the pointer, as Esc closes it, it opens again only once the pointer has left and come back.
+        peeking.open = nil
+        host.advance(by: .seconds(1))
+        #expect(peeking.open == nil)
+        host.move(to: away)
+        host.move(to: ada)
+        host.advance(by: .milliseconds(500))
+        #expect(peeking.open == "Ada")
     }
 
     @Test func aQuietControlBrightensWhileLitAndTheWheelLightsWhatItBrings() {

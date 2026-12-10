@@ -12,6 +12,8 @@ package final class ViewTree {
     var pointer: Point?
     var hovered: Node?
     var needsHoverAgain = false
+    /// Whether the pointer moved on or off a popover that opens on hover, or one of its moments came.
+    var hoverIsDue = false
     private(set) var root: Node!
     private(set) var nodes: [Int: Node] = [:]
     /// The nodes that may take the keyboard.
@@ -70,12 +72,15 @@ package final class ViewTree {
     /// Whether something changed that the next update would bring the buffer up to date with.
     package var needsUpdate: Bool {
         invalidations.isPending || !invalidNodes.isEmpty || root.needsLayout || !changed.isEmpty || !damage.isEmpty
+            || hoverIsDue
     }
 
     /// Brings the buffer up to date, and returns whether there was anything to do.
     @discardableResult
     package func update() -> Bool {
         Self.current = self
+        // What the pointer opens or closes draws in this frame.
+        settleHovering()
         var didWork = false
         // Laying out can move what a view reads, as a list settles where it's scrolled, so a few passes let the frame
         // settle before it draws.
@@ -175,6 +180,7 @@ package final class ViewTree {
         }
         animating.removeAll()
         placing.removeAll()
+        if let deadline = nextHoverDeadline, deadline <= time { hoverIsDue = true }
     }
 
     /// When the tree next needs a frame for time alone, or nil when nothing it shows moves or waits on the clock.
@@ -183,6 +189,7 @@ package final class ViewTree {
         for id in timelines {
             if let node = nodes[id], let deadline = deadline(of: node) { next = min(next ?? deadline, deadline) }
         }
+        if let deadline = nextHoverDeadline { next = min(next ?? deadline, deadline) }
         return next
     }
 
