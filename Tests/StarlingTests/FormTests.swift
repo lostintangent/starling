@@ -129,6 +129,32 @@ private let ink = Color.rgb(240, 240, 240), quiet = Color.rgb(130, 130, 130), ac
         #expect(!host.press(Key(.escape)))
     }
 
+    @Test func aLongMenuBuildsOnlyTheOptionsThatFitAndKeepsTheMarkInView() {
+        let settings = Settings()
+        settings.field.current = .model
+        var built = 0
+        let host = TestHost(size: Size(columns: 40, rows: 12)) {
+            Form {
+                Picker("Lead model", selection: Bindable(settings).model) {
+                    ForEach(0..<300, id: \.self) { index in
+                        let _ = built += 1
+                        Text("Model \(index)").tag(Optional("\(index)"))
+                    }
+                }
+                .focused(settings.field, equals: .model)
+            }
+        }
+        host.press(Key(" "))
+        #expect(host.screen.contains("│▌ Model 0") && !host.screen.contains("Model 9 "))
+        for _ in 0..<20 { host.press(Key(.down)) }
+        #expect(host.screen.contains("│▌ Model 20") && !host.screen.contains("Model 0 "))
+        // Each frame builds the options once, to rank them, and lays out only those in view.
+        built = 0
+        host.press(Key(.down))
+        _ = host.screen
+        #expect(built == 300)
+    }
+
     @Test func aClickOpensAPickersMenuAndChoosesAnOption() {
         let settings = Settings()
         let host = form(settings)

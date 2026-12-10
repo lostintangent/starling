@@ -22,27 +22,32 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
     func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
         let state = node.cache as? PickerState ?? PickerState()
         node.cache = state
+        let options = options, chosen = options.firstIndex(where: isChosen)
         let well = HStack(spacing: 0) {
-            (Text(" ") + (options.first(where: isChosen)?.label ?? currentValueLabel)).lineLimit(1).truncationMode(.tail)
+            (Text(" ") + (chosen.map { options[$0].label } ?? currentValueLabel)).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 1)
             Text("▾ ").foregroundStyle(node.inherited.secondary)
         }
         .background(.default)
         // A click on the well opens the menu or closes it, and one outside it closes it.
         .onTapGesture {
-            if state.isOpen { state.isOpen = false } else { open(state) }
+            if state.isOpen { state.isOpen = false } else { open(state, at: chosen) }
         }
         .popover(isPresented: Binding(get: { state.isOpen }, set: { state.isOpen = $0 }), arrowEdge: .bottom) {
-            menu(state, node: node)
+            menu(state, options: options, node: node, in: tree)
         }
         children.append(ChildView(identity: [], view: LabeledContent(title) { well }))
     }
 
     /// The open menu, as wide as the well: a filter led by the tint's `›` over a rule, and the options it leaves, the
-    /// one ⏎ chooses marked.
-    private func menu(_ state: PickerState, node: Node) -> some View {
-        let inherited = node.inherited, colors = inherited.menuColors, shown = state.shown(options)
+    /// one ⏎ chooses marked. It builds only as many options as the screen has room for, around the marked one.
+    private func menu(_ state: PickerState, options: [PickerOption], node: Node, in tree: ViewTree) -> some View {
+        let inherited = node.inherited, colors = inherited.menuColors
+        let shown = state.show(options)
         let label = (inherited.formLabelWidth ?? ColumnWidth.of(title) + 2) + 2
+        // Below or above the well, less the menu's edges, filter and rule.
+        let room = max(tree.environment.size.rows - node.frame.maxRow, node.frame.minRow) - 4
+        let window = state.window(of: shown.count, fitting: max(1, room))
         var filter = TextEditor(text: Binding(get: { state.query }, set: { state.query = $0; state.highlighted = 0 }),
                                 prompt: Text("Filter").foregroundStyle(inherited.secondary))
         filter.allowsNewlines = false
@@ -52,7 +57,7 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
                 filter.lineLimit(1).focused(state.menuFocus, equals: true)
             }
             Divider().foregroundStyle(colors.rule)
-            ForEach(shown.indices, id: \.self) { index in
+            ForEach(window, id: \.self) { index in
                 let isOn = index == state.highlighted
                 Text("\(Text(isOn ? "▌" : " ").foregroundStyle(inherited.tint)) \(Text(shown[index].option.label.string, highlighting: shown[index].match))")
                     .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
@@ -87,11 +92,11 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
     func handle(_ key: Key, node: Node, tree: ViewTree) -> KeyPress.Result {
         guard let state = node.cache as? PickerState else { return .ignored }
         if state.isOpen {
+            let shown = state.shown
             switch key {
-            case Key(.down): state.highlighted = min(state.highlighted + 1, max(0, state.shown(options).count - 1))
+            case Key(.down): state.highlighted = min(state.highlighted + 1, max(0, shown.count - 1))
             case Key(.up): state.highlighted = max(state.highlighted - 1, 0)
             case Key(.enter):
-                let shown = state.shown(options)
                 if shown.indices.contains(state.highlighted) { choose(shown[state.highlighted].option) }
                 state.isOpen = false
             case Key(.escape): state.isOpen = false
@@ -115,8 +120,8 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
     }
 
     /// Opens the menu with an empty filter, marking the option chosen, or the first.
-    private func open(_ state: PickerState, at chosen: Int? = nil) {
-        (state.query, state.highlighted, state.isOpen) = ("", (chosen ?? options.firstIndex(where: isChosen)) ?? 0, true)
+    private func open(_ state: PickerState, at chosen: Int?) {
+        (state.query, state.highlighted, state.isOpen) = ("", chosen ?? 0, true)
     }
 
     // A click on a picker gives the keyboard to its row, as on any control.
@@ -196,8 +201,22 @@ final class PickerState {
     var query = ""
     var highlighted = 0
     let menuFocus = Focus(true)
+    /// The options the open menu shows, ranked for the filter, as it last drew them, which the keys move through.
+    @ObservationIgnored private(set) var shown: [(option: PickerOption, match: TextMatch)] = []
+    /// The first of them the menu shows, which moves only as far as keeps the marked one in view.
+    @ObservationIgnored private var first = 0
 
-    func shown(_ options: [PickerOption]) -> [(option: PickerOption, match: TextMatch)] {
-        options.ranked(matching: query, by: \.label.string).map { ($0.element, $0.match) }
+    /// Ranks `options` for the filter, as the menu shows them.
+    func show(_ options: [PickerOption]) -> [(option: PickerOption, match: TextMatch)] {
+        shown = options.ranked(matching: query, by: \.label.string).map { ($0.element, $0.match) }
+        return shown
+    }
+
+    /// The indices of `count` options to build for a menu with room for `rows`, around the marked one.
+    func window(of count: Int, fitting rows: Int) -> Range<Int> {
+        if highlighted < first { first = highlighted }
+        if highlighted >= first + rows { first = highlighted - rows + 1 }
+        first = max(0, min(first, count - rows))
+        return first..<min(count, first + rows)
     }
 }
