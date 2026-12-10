@@ -35,7 +35,7 @@ swift run -c release StarlingBench           # 200 samples, for the numbers to p
 
 The loop has bars of its own, held like the benchmarks' and judged on a quiet reference M1 Max: a one-line edit in `Sources/Starling` to green tests in 4 s, and a push to `main` to the test job's result in 45 s once CI's cache is warm. That bar needs SwiftPM's native build system, which the test job uses because it starts 20 s sooner on a fresh runner than Swift Build, though SwiftPM has deprecated it. Once SwiftPM removes it, the job goes back to Swift Build and the bar to 60 s. The bench job runs beside it on Swift Build and isn't judged.
 
-Tests wait on signals and the test clock, never on elapsed time, and run in parallel, so a slow case that can stand alone is a test or an argument of its own. A test earns its place by catching what none of the others would, and its name says what. A property test checks that every diff the renderer writes, applied to the test terminal, equals a full redraw.
+Tests wait on signals and the test clock, never on elapsed time, and run in parallel, so a slow case that can stand alone is a test or an argument of its own. A test earns its place by catching what none of the others would, and its name says what. A property test checks that every diff the renderer writes, applied to the test terminal, equals a full redraw, and another that every frame laid out from what changed draws what a tree built fresh would.
 
 The width table in `Sources/Starling/Text/ColumnWidth+Table.swift` is generated: `bun Tests/StarlingTests/Fixtures/generate-widths.mjs`.
 
