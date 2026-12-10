@@ -8,6 +8,13 @@ import StarlingTesting
 private final class Mentioning {
     var isOpen = true
     var picked: [String] = []
+    var status = "status"
+}
+
+/// A status line that reads the status itself, so a change to it evaluates only the line.
+private struct StatusLine: View {
+    let model: Mentioning
+    var body: some View { Text(model.status) }
 }
 
 @MainActor
@@ -145,6 +152,41 @@ private struct Placed: View, Primitive {
             }
         }
         #expect(top.screen == "> @\ntrAda ript\n  Iris")
+    }
+
+    @Test func aPopoverBesideItsAnchorStaysAboveTheInsetAndFlipsWhereTheresNoRoom() {
+        let model = Mentioning()
+        let host = TestHost(size: Size(columns: 10, rows: 5)) {
+            HStack(alignment: .top, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("one")
+                    Text("two").frame(width: 4, alignment: .leading).popover(isPresented: true, arrowEdge: .trailing) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("a")
+                            Text("b")
+                            Text("c")
+                        }
+                    }
+                }
+                Spacer()
+            }
+            .safeAreaInset(edge: .bottom) { StatusLine(model: model) }
+        }
+        // Its top lines up with the anchor's, right of it, and it moves up only as far as it needs to stay above the
+        // inset.
+        #expect(host.screen == "one\ntwo a\n    b\n    c\nstatus")
+        // When the inset grows, it moves up again, though its anchor stays put.
+        model.status = "status\nmore"
+        #expect(host.screen == "one a\ntwo b\n    c\nstatus\nmore")
+
+        // With no room on the trailing side, it opens on the leading side.
+        let flipped = TestHost(size: Size(columns: 8, rows: 1)) {
+            HStack(spacing: 0) {
+                Spacer()
+                Text("ab").popover(isPresented: true, arrowEdge: .trailing) { Text("x") }
+            }
+        }
+        #expect(flipped.screen == "     xab")
     }
 
     @Test func dividersFollowTheirStack() {
