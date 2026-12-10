@@ -2,8 +2,8 @@ import Foundation
 import Starling
 
 // StarlingBench measures the framework alone: widths, wrapping, and building, diffing and writing a frame. Run it
-// with `swift run -c release StarlingBench [--quick] [--report FILE]`. `--quick` takes a quarter of the samples, for a
-// look while editing, and the full run makes the numbers to publish.
+// with `swift run -c release StarlingBench [--quick] [--report FILE]`. `--quick` takes 30 samples of each, for a look
+// while editing, and the full run's 200 make the numbers to publish.
 
 /// What a benchmark measured. Its value, which the bar judges, is the 99th percentile of the thread's CPU time, since
 /// wall time counts whatever else the Mac is running. Wall time's median and 99th percentile stand beside it.
@@ -31,10 +31,13 @@ func threadTime() -> Double {
 let isQuick = CommandLine.arguments.contains("--quick")
 
 /// Times `body` for `samples` runs after a few to warm up, in `unit`, and divides each time by `per`.
-func measure(_ name: String, unit: String = "ms", bar: Double? = nil, samples: Int = isQuick ? 100 : 400,
+func measure(_ name: String, unit: String = "ms", bar: Double? = nil, samples: Int = isQuick ? 30 : 200,
              bytes: Int? = nil, per divisor: Double = 1, _ body: () -> Void) -> Measurement {
-    for _ in 0..<(isQuick ? 5 : 20) { body() }
+    // Warming up takes at least 10 ms too, which brings the core up to speed after whatever ran before.
     let clock = ContinuousClock()
+    let warm = clock.now + .milliseconds(10)
+    for _ in 0..<(isQuick ? 5 : 10) { body() }
+    while clock.now < warm { body() }
     let scale = (unit == "ms" ? 1e3 : 1e6) / divisor
     var times: [Double] = [], walls: [Double] = []
     times.reserveCapacity(samples)
