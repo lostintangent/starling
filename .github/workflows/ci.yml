@@ -42,7 +42,8 @@ jobs:
       SWIFT_BUILD_FLAGS: -Xswiftc -enable-incremental-file-hashing
     steps:
       # A fresh runner reads the toolchain from a cold disk, which costs a build half a minute before it compiles, so a
-      # build of an empty package reads it while the checkout and the cache come down.
+      # build of an empty package reads it while the checkout and the cache come down. It keeps its manifest in its own
+      # folder, so it never writes the manifest cache the restore brings down.
       - name: Warm the toolchain
         run: |
           warm="$RUNNER_TEMP/warm"
@@ -50,7 +51,7 @@ jobs:
           echo 'public let warm = 1' > "$warm/Sources/Warm/Warm.swift"
           printf '// swift-tools-version: 6.4\nimport PackageDescription\nlet package = Package(name: "Warm", targets: [.target(name: "Warm")])\n' > "$warm/Package.swift"
           # Its output goes nowhere, so the step doesn't wait for it.
-          (cd "$warm" && swift build || true) > /dev/null 2>&1 &
+          (cd "$warm" && swift build --manifest-cache local || true) > /dev/null 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -92,7 +93,8 @@ jobs:
       SWIFT_BUILD_FLAGS: -Xswiftc -enable-incremental-file-hashing
     steps:
       # A fresh runner reads the toolchain from a cold disk, which costs a build half a minute before it compiles, so a
-      # build of an empty package reads it while the checkout and the cache come down.
+      # build of an empty package reads it while the checkout and the cache come down. It keeps its manifest in its own
+      # folder, so it never writes the manifest cache the restore brings down.
       - name: Warm the toolchain
         run: |
           warm="$RUNNER_TEMP/warm"
@@ -100,7 +102,7 @@ jobs:
           echo 'public let warm = 1' > "$warm/Sources/Warm/Warm.swift"
           printf '// swift-tools-version: 6.4\nimport PackageDescription\nlet package = Package(name: "Warm", targets: [.target(name: "Warm")])\n' > "$warm/Package.swift"
           # Its output goes nowhere, so the step doesn't wait for it.
-          (cd "$warm" && swift build -c release || true) > /dev/null 2>&1 &
+          (cd "$warm" && swift build -c release --manifest-cache local || true) > /dev/null 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
