@@ -10,7 +10,7 @@ import Observation
 /// selected, which `.selectionDisabled` keeps a row from being, and the page keys a page along. A click selects a row
 /// that doesn't take the click itself. The list scrolls the least that shows the selection whenever it changes, and
 /// each row draws whether it's the one selected, as the app knows.
-public struct List<Content: View>: View, Primitive, InputHandler {
+public struct List<Content: View>: View, Primitive, InputHandler, HoverRows {
     var isHitTestable: Bool { true }
     public var body: Never { fatalError() }
 
@@ -221,6 +221,9 @@ public struct List<Content: View>: View, Primitive, InputHandler {
         }
         return stride(from: index, to: current, by: -direction).first(where: isSelectable).map(rows.id(at:))
     }
+
+    /// A row lights under the pointer unless the list may not select it.
+    func isLit(_ row: Node) -> Bool { Self.isSelectable(row.view) }
 
     /// Whether a list may select a row, which `.selectionDisabled` says, through the modifiers and the `if` around it.
     static func isSelectable(_ view: any View) -> Bool {

@@ -205,7 +205,7 @@ final class FrameLoop {
         case .paste(let text):
             _ = tree.handle(paste: text)
         case .focus(let isFocused):
-            tree.environment.isFocused = isFocused
+            tree.focus(isFocused)
         case .resize(let size):
             tree.resize(to: size)
             if let pixels = terminal.cellPixels, pixels != tree.environment.cellPixels {

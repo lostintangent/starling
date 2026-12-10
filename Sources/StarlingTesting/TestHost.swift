@@ -122,6 +122,12 @@ public final class TestHost {
         update()
     }
 
+    /// Moves the pointer to `point` with no button held, as a terminal reports every move.
+    public func move(to point: Point) {
+        _ = tree.handle(Mouse(.move, at: point))
+        update()
+    }
+
     /// Drags with the left button from `start` to `end`, then lets go there.
     public func drag(from start: Point, to end: Point) {
         _ = tree.handle(Mouse(.press(.left), at: start))
@@ -156,7 +162,7 @@ public final class TestHost {
     }
 
     public func setFocused(_ isFocused: Bool) {
-        environment.isFocused = isFocused
+        tree.focus(isFocused)
         update()
     }
 

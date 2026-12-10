@@ -110,7 +110,7 @@ public struct Text: View, Primitive, Equatable {
         for (row, line) in lines.enumerated() where row < region.size.rows {
             var column = 0
             for piece in line.pieces {
-                let style = runs[piece.run].emphasis.applied(to: region.style)
+                let style = runs[piece.run].emphasis.applied(to: region.style, isHovered: node.inherited.isHovered)
                 guard let shimmer else {
                     column = region.draw(piece.text, at: Point(column: column, row: row), style: style)
                     continue
@@ -269,6 +269,8 @@ final class TextLayout {
 /// What a run of text changes about the style it inherits.
 struct Emphasis: Hashable, Sendable {
     var foreground: Color?
+    /// The ink while the view the text is in is lit under the pointer.
+    var hoveredForeground: Color?
     var background: Color?
     var adding: Style.Attributes = []
     var removing: Style.Attributes = []
@@ -280,9 +282,10 @@ struct Emphasis: Hashable, Sendable {
         if isActive { adding.insert(attribute) } else { removing.insert(attribute) }
     }
 
-    func applied(to style: Style) -> Style {
+    func applied(to style: Style, isHovered: Bool = false) -> Style {
         var style = style
         if let foreground { style.foreground = foreground }
+        if isHovered, let hoveredForeground { style.foreground = hoveredForeground }
         if let background { style.background = background }
         style.attributes.subtract(removing)
         style.attributes.formUnion(adding)

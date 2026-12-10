@@ -319,4 +319,61 @@ private final class Screen {
         host.click(at: Point(column: 2, row: 1))
         #expect(screen.isPanelOpen && screen.focus.current == .list && screen.cursor == 6)
     }
+
+    @Test func listRowsAndTappableViewsLightUnderThePointerOnlyWhenItCrossesOntoAnother() {
+        var hovering: [Bool] = []
+        let host = TestHost(size: Size(columns: 8, rows: 6), foreground: .rgb(200, 200, 200), background: .rgb(0, 0, 0)) {
+            VStack(alignment: .leading, spacing: 0) {
+                List(["one", "two"], id: \.self) { Text($0) }.frame(height: 2)
+                Text("tap").onTapGesture {}
+                Text("plain")
+                Text("picture").onTapGesture {}.hoverEffectDisabled()
+                Text("follow").onHover { hovering.append($0) }
+            }
+            .hoverHighlight(0.5)
+        }
+        let lit = Color.rgb(100, 100, 100)
+        func fill(_ row: Int, _ column: Int = 1) -> Color { host.terminal.style(at: Point(column: column, row: row)).background }
+        // A list's row lights at its full width, and a tappable view its own cells.
+        host.move(to: Point(column: 1, row: 1))
+        #expect(fill(1, 6) == lit && fill(0) == .default)
+        // Moving within it draws nothing.
+        let drawn = host.terminal.bytesRead
+        host.move(to: Point(column: 2, row: 1))
+        #expect(host.terminal.bytesRead == drawn)
+        host.move(to: Point(column: 1, row: 2))
+        #expect(fill(2) == lit && fill(1, 6) == .default)
+        // What isn't tappable, or keeps from lighting, doesn't light.
+        host.move(to: Point(column: 1, row: 3))
+        host.move(to: Point(column: 1, row: 4))
+        #expect(fill(3) == .default && fill(4) == .default)
+        // A view that follows the pointer hears it come and go: as it moves off, at a key and as the window loses focus.
+        host.move(to: Point(column: 1, row: 5))
+        host.move(to: Point(column: 1, row: 3))
+        host.move(to: Point(column: 1, row: 5))
+        host.press(Key("x"))
+        host.move(to: Point(column: 1, row: 5))
+        host.setFocused(false)
+        #expect(hovering == [true, false, true, false, true, false])
+    }
+
+    @Test func aQuietControlBrightensWhileLitAndTheWheelLightsWhatItBrings() {
+        let host = TestHost(size: Size(columns: 12, rows: 2)) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Copy").foregroundStyle(.rgb(90, 90, 90), hovered: .rgb(220, 220, 220)).onTapGesture {}
+                List(0..<20, id: \.self) { Text("row \($0)") }.frame(height: 1)
+            }
+            .hoverHighlight(0.1)
+        }
+        #expect(host.terminal.style(at: .zero).foreground == .rgb(90, 90, 90))
+        host.move(to: .zero)
+        #expect(host.terminal.style(at: .zero).foreground == .rgb(220, 220, 220))
+        host.move(to: Point(column: 1, row: 1))
+        let unlit = host.terminal.style(at: Point(column: 10, row: 0)).background
+        #expect(host.screen.hasSuffix("row 0") && host.terminal.style(at: Point(column: 10, row: 1)).background != unlit)
+        // The row the wheel scrolls under the pointer lights.
+        host.scroll(.down, at: Point(column: 1, row: 1))
+        host.advance(by: .seconds(1))
+        #expect(!host.screen.hasSuffix("row 0") && host.terminal.style(at: Point(column: 10, row: 1)).background != unlit)
+    }
 }

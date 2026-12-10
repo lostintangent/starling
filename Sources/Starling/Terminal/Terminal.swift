@@ -166,9 +166,10 @@ final class Terminal: Sendable {
     /// What taking over a kept screen sets: the alternate screen and its title are already there.
     private static let keptScreenModes: [UInt8] = Array("\u{1b}[?25l\u{1b}[?7l".utf8)
 
-    /// The mouse's buttons and drags in SGR's encoding, bracketed paste, focus, and the modes the terminal has.
+    /// The mouse's buttons, drags and every move in SGR's encoding, bracketed paste, focus, and the modes the
+    /// terminal has.
     private static func enterModes(for capabilities: Capabilities) -> [UInt8] {
-        var text = "\u{1b}[?1000h\u{1b}[?1002h\u{1b}[?1006h\u{1b}[?2004h\u{1b}[?1004h"
+        var text = "\u{1b}[?1000h\u{1b}[?1003h\u{1b}[?1006h\u{1b}[?2004h\u{1b}[?1004h"
         // The kitty keyboard protocol's first flag tells apart keys the legacy encodings share, such as Esc.
         if capabilities.kittyKeyboard { text += "\u{1b}[>1u" }
         if capabilities.colorSchemeReports { text += "\u{1b}[?2031h" }
@@ -184,7 +185,7 @@ final class Terminal: Sendable {
         if capabilities?.inBandResize ?? true { text += "\u{1b}[?2048l" }
         if capabilities?.colorSchemeReports ?? true { text += "\u{1b}[?2031l" }
         if capabilities?.kittyKeyboard ?? false { text += "\u{1b}[<u" }
-        text += "\u{1b}[?1004l\u{1b}[?2004l\u{1b}[?1006l\u{1b}[?1002l\u{1b}[?1000l"
+        text += "\u{1b}[?1004l\u{1b}[?2004l\u{1b}[?1006l\u{1b}[?1003l\u{1b}[?1002l\u{1b}[?1000l"
         if capabilities?.progressReports ?? false { text += "\u{1b}]9;4;0\u{1b}\\" }
         // An empty title before the saved one comes back leaves the terminal's own where it keeps no saved title.
         text += "\u{1b}]8;;\u{1b}\\\u{1b}[0m\u{1b}[0 q\u{1b}[?7h"

@@ -197,7 +197,7 @@ struct DragHandler<Content: View>: View, Modifier, InputHandler {
     }
 }
 
-struct TapHandler<Content: View>: View, Modifier, InputHandler {
+struct TapHandler<Content: View>: View, Modifier, InputHandler, TapHandling {
     var isHitTestable: Bool { true }
     let action: @MainActor () -> Void
     let content: Content
@@ -213,9 +213,11 @@ extension ViewTree {
     // Each input first brings the views up to date with what the one before it changed, so a key that opens a field
     // and moves focus into it sends the keys after it, read in the same burst, to that field.
 
-    /// Sends a key to the focused view, then its ancestors, until one handles it.
+    /// Sends a key to the focused view, then its ancestors, until one handles it. A key unlights what the pointer
+    /// lit, until the pointer moves again.
     package func handle(_ key: Key) -> Bool {
         Self.current = self
+        hover(at: nil)
         if needsUpdate { update() }
         return route { $0.handle(key, node: $1, tree: self) }
     }
@@ -239,6 +241,11 @@ extension ViewTree {
                 return false
             }
             return handler.handle(mouse, node: node, tree: self) == .handled
+        }
+        switch mouse.action {
+        case .move: return hover(at: mouse.position)
+        case .scroll: needsHoverAgain = true
+        default: hover(at: mouse.position)
         }
         let floating = floatingNodes.reversed().lazy.compactMap { self.node(at: mouse.position, in: $0) }.first
         let hit = floating ?? node(at: mouse.position, in: root)
@@ -324,7 +331,7 @@ extension ViewTree {
 
     /// The topmost view at `point` that the mouse stops at, or nil when only empty space is there, which lets the
     /// mouse through to what's under it.
-    private func node(at point: Point, in node: Node, throughInert: Bool = false) -> Node? {
+    func node(at point: Point, in node: Node, throughInert: Bool = false) -> Node? {
         guard node.frame.contains(point) else { return nil }
         // What a drawer dims takes no clicks of its own, so they go to the drawer.
         if node.inherited.isInert, !throughInert { return node }

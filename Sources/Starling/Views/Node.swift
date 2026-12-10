@@ -49,6 +49,8 @@ final class Node {
     var isTracked = false
     /// What ends the node's tracking when it's tracked again or goes, made when it's first tracked.
     var lease: TrackingLease?
+    /// Whether it's the view lit under the pointer.
+    var isHovered = false
 
     init(id: Int, view: any View, identity: [IdentityPart], parent: Node?, inherited: Inherited) {
         self.id = id
@@ -110,6 +112,13 @@ struct Inherited: Equatable {
     var menuColors = MenuColors()
     /// The width of the labels' column in the form the node is a row of, or nil outside a form's rows.
     var formLabelWidth: Int?
+    /// How far a view lit under the pointer mixes the surface toward the ink, which `.hoverHighlight` sets, and
+    /// whether `.hoverEffectDisabled` keeps it from lighting.
+    var hoverAmount: Double?
+    var isHoverDisabled = false
+    /// Whether the node is inside the view lit under the pointer, and whether that view fills, which only it does.
+    var isHovered = false
+    var isLit = false
 
     static func == (lhs: Inherited, rhs: Inherited) -> Bool {
         lhs.style == rhs.style && lhs.lineLimit == rhs.lineLimit && lhs.minimumLines == rhs.minimumLines
@@ -119,6 +128,8 @@ struct Inherited: Equatable {
             && lhs.isInert == rhs.isInert && lhs.hasFocus == rhs.hasFocus && lhs.focusOwner == rhs.focusOwner
             && lhs.isFocusHeld == rhs.isFocusHeld && lhs.tint == rhs.tint && lhs.secondary == rhs.secondary
             && lhs.menuColors == rhs.menuColors && lhs.formLabelWidth == rhs.formLabelWidth
+            && lhs.hoverAmount == rhs.hoverAmount && lhs.isHoverDisabled == rhs.isHoverDisabled
+            && lhs.isHovered == rhs.isHovered && lhs.isLit == rhs.isLit
     }
 }
 

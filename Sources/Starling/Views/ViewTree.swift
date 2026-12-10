@@ -8,6 +8,10 @@ package final class ViewTree {
     package let buffer: Buffer
     package let environment: EnvironmentValues
     let invalidations = Invalidations()
+    /// Where the pointer last was, the view it lights, and whether the wheel moved what's under it.
+    var pointer: Point?
+    var hovered: Node?
+    var needsHoverAgain = false
     private(set) var root: Node!
     private(set) var nodes: [Int: Node] = [:]
     /// The nodes that may take the keyboard.
@@ -44,6 +48,7 @@ package final class ViewTree {
 
     package func resize(to size: Size) {
         guard size != buffer.size else { return }
+        hover(at: nil)
         buffer.resize(to: size)
         environment.size = size
         root.needsLayout = true
@@ -87,6 +92,14 @@ package final class ViewTree {
                 evaluate(node, fresh: false)
             }
             layOutChanges()
+        }
+        // What the wheel scrolled under the pointer lights once it's laid out where it scrolled to.
+        if needsHoverAgain {
+            needsHoverAgain = false
+            if let pointer, hover(at: pointer) {
+                didWork = true
+                layOutChanges()
+            }
         }
         buffer.title = titles.current
         buffer.showsProgress = progress.current ?? false
@@ -241,8 +254,14 @@ package final class ViewTree {
         node.children = children
     }
 
+    /// Gives a node what it inherits again, as when the pointer lights it or leaves it.
+    func relight(_ node: Node, inherited: Inherited) {
+        update(node, with: node.view, inherited: inherited)
+    }
+
     /// Gives a node a new value from its parent, and evaluates it again unless nothing changed.
     private func update(_ node: Node, with view: any View, inherited: Inherited) {
+        let inherited = node.isHovered ? lit(inherited) : inherited
         let inheritanceChanged = inherited != node.inherited
         let isUnchanged = areEqual(node.view, view)
         guard node.isInvalid || inheritanceChanged || !isUnchanged else { return }
@@ -274,6 +293,7 @@ package final class ViewTree {
         node.primitive?.unmount(node, from: self)
         floating.remove(node.id)
         nodes[node.id] = nil
+        if hovered === node { hovered = nil }
         if node.isTracked { node.lease?.end() }
         node.isTracked = false
         node.generation &+= 1
@@ -421,6 +441,8 @@ package final class ViewTree {
     private func draw(_ node: Node, clip: Rect) {
         let visible = node.frame.intersection(clip)
         guard !visible.isEmpty else { return }
+        // The view lit under the pointer fills its frame, beneath anything inside it.
+        if node.isHovered, node.inherited.isLit { buffer.fill(visible, style: Style(background: node.inherited.style.background)) }
         node.primitive?.draw(node, in: Region(buffer: buffer, bounds: node.frame, clip: visible,
                                               style: node.inherited.style, opacity: node.inherited.opacity,
                                               flash: node.inherited.flash,
