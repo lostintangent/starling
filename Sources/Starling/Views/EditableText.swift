@@ -78,17 +78,23 @@ struct EditableText: View, Primitive, InputHandler {
             if lineStyle != nil, state.styled.version != node.version || state.styled.text != state.text {
                 state.styled = (node.version, state.text, [:])
             }
+            // Styling counts the lines between breaks, from the first on screen.
+            var number = lineStyle == nil ? 0 : layout.lineNumber(of: state.scroll)
             for row in state.scroll..<min(layout.lines.count, state.scroll + region.size.rows) {
                 let line = layout.lines[row], at = Point(column: 0, row: row - state.scroll)
                 let end = line.start + line.text.count
-                let runs = lineStyle.flatMap { styledRuns(of: line.hardLine, in: layout, state: state, style: $0) }
+                let hard = lineStyle == nil ? nil : layout.hardLine(of: row)
+                let runs = lineStyle.flatMap { style in
+                    hard.flatMap { styledRuns(of: $0.text, number: number, state: state, style: style) }
+                }
+                if lineStyle != nil, layout.endsLine(row) { number += 1 }
                 // A plain line with nothing selected draws whole.
                 guard runs != nil || selected?.overlaps(line.start..<(end + 1)) == true else {
                     region.draw(line.text, at: at)
                     continue
                 }
-                draw(line, at: at, runs: runs, hardStart: layout.starts[line.hardLine], selected: selected,
-                     state: state, in: region)
+                draw(line, at: at, runs: runs, hardStart: hard?.start ?? line.start, selected: selected, state: state,
+                     in: region)
                 // The selection takes a cell for a line break it holds.
                 let breaks = row + 1 < layout.lines.count && layout.lines[row + 1].start == end + 1
                 if breaks, let selected, selected.contains(end) {
@@ -110,10 +116,10 @@ struct EditableText: View, Primitive, InputHandler {
 
     /// The runs `style` gives the line between breaks numbered `number`, made once while they're kept, or nil where
     /// they don't spell the line, which then draws plain.
-    private func styledRuns(of number: Int, in layout: EditorLayout, state: EditorState,
+    private func styledRuns(of line: Substring, number: Int, state: EditorState,
                             style: @MainActor (Substring, Int) -> Text) -> [Text.Run]? {
         if let runs = state.styled.lines[number] { return runs }
-        let line = layout.hardLines[number], text = style(line, number)
+        let text = style(line, number)
         let runs = text.string == line ? text.runs : nil
         state.styled.lines[number] = .some(runs)
         return runs
@@ -475,14 +481,9 @@ struct EditorLayout {
         var text: Substring
         /// The character offset where the line starts.
         var start: Int
-        /// The number of the line between breaks it's part of.
-        var hardLine: Int
     }
 
     var lines: [Line] = []
-    /// The lines between breaks, and the character offset where each starts.
-    var hardLines: [Substring] = []
-    var starts: [Int] = []
     let width: Int
     var rows: Int { max(1, lines.count) }
 
@@ -492,21 +493,36 @@ struct EditorLayout {
         // has a cell, and the cursor at a line's end sits after its last.
         var offset = 0
         for hardLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            hardLines.append(hardLine)
-            starts.append(offset)
             let pieces = hardLine.wrapped(toWidth: max(1, width - 1))
             for (index, piece) in pieces.enumerated() {
                 let end = index + 1 < pieces.count ? pieces[index + 1].startIndex : hardLine.endIndex
                 let line = hardLine[piece.startIndex..<end]
-                lines.append(Line(text: line, start: offset, hardLine: hardLines.count - 1))
+                lines.append(Line(text: line, start: offset))
                 offset += line.count
             }
             offset += 1
         }
-        if lines.isEmpty {
-            lines = [Line(text: "", start: 0, hardLine: 0)]
-            (hardLines, starts) = ([""], [0])
-        }
+        if lines.isEmpty { lines = [Line(text: "", start: 0)] }
+    }
+
+    /// Whether `row` ends its line between breaks, rather than wrapping onto the next row, whose text then starts
+    /// where its own ends.
+    func endsLine(_ row: Int) -> Bool {
+        row + 1 == lines.count || lines[row + 1].text.startIndex != lines[row].text.endIndex
+    }
+
+    /// The number of the line between breaks that `row` is part of, counted from the top.
+    func lineNumber(of row: Int) -> Int {
+        (0..<row).count { endsLine($0) }
+    }
+
+    /// The line between breaks that `row` is part of, and the character offset where it starts.
+    func hardLine(of row: Int) -> (text: Substring, start: Int) {
+        var (first, last) = (row, row)
+        while first > 0, !endsLine(first - 1) { first -= 1 }
+        while !endsLine(last) { last += 1 }
+        let text = lines[first].text
+        return (text.base[text.startIndex..<lines[last].text.endIndex], lines[first].start)
     }
 
     /// Where the cursor after `cursor` characters falls: on the last line that starts at or before it.
