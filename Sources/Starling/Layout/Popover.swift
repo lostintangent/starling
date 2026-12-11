@@ -165,9 +165,10 @@ final class Hovering {
 }
 
 extension ViewTree {
-    /// Closes each presented popover that `mouse`, a press, lands outside of, and returns whether any closed, in
-    /// which case the press goes on only to a text field or to another popover's anchor under it. A press in a panel
-    /// the pointer opened makes it the app's.
+    /// Closes each presented popover that `mouse`, a press, lands outside of, and returns whether one a click opens
+    /// closed, in which case the press goes on only to a text field or to another such popover's anchor under it. One
+    /// that opens on hover is a glance, so closing it keeps nothing from the press. A press in a panel the pointer
+    /// opened makes it the app's.
     func dismissPopovers(for mouse: Mouse) -> Bool {
         var dismissed = false
         for id in dismissibles.sorted() {
@@ -178,7 +179,7 @@ extension ViewTree {
                 continue
             }
             binding.wrappedValue = false
-            dismissed = true
+            if !popover.presentsOnHover { dismissed = true }
         }
         return dismissed
     }

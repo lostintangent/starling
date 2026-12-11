@@ -591,6 +591,38 @@ private struct PeekingRows: View {
         #expect(peeking.open == "Ada")
     }
 
+    @Test func aClickThatClosesAPopoverOpenedOnHoverStillReachesWhatItLandsOn() {
+        let peeking = Peeking()
+        let menus = Menus()
+        let host = TestHost(size: Size(columns: 30, rows: 6)) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(["Ada", "Bo"], id: \.self) { name in
+                    Text(name).frame(width: 6, alignment: .leading)
+                        .onTapGesture { menus.chosen.append(name) }
+                        .contextMenu { Button("Edit") { menus.chosen.append("Edit \(name)") } }
+                        .popover(isPresented: Binding(get: { peeking.open == name }, set: { peeking.open = $0 ? name : nil }),
+                                 arrowEdge: .trailing, presentsOnHover: true) { Text("about \(name)") }
+                }
+                Text("plain").onTapGesture { menus.taps += 1 }
+            }
+        }
+        // Shown by the app, as a member is while the keyboard rests on them, it closes as the click goes on to
+        // another row, to its menu, or to anything else.
+        peeking.open = "Ada"
+        host.update()
+        host.click(at: Point(column: 1, row: 1))
+        #expect(peeking.open == nil && menus.chosen == ["Bo"])
+        peeking.open = "Ada"
+        host.update()
+        host.click(at: Point(column: 1, row: 1), button: .right)
+        #expect(peeking.open == nil && host.point(of: "Edit") != nil)
+        host.press(Key(.escape))
+        peeking.open = "Ada"
+        host.update()
+        host.click(at: Point(column: 1, row: 2))
+        #expect(peeking.open == nil && menus.taps == 1)
+    }
+
     @Test func whileAMenuIsOpenThePointerOpensNoPopoverAndWhatItOpenedCloses() async {
         let peeking = Peeking()
         let host = TestHost(size: Size(columns: 30, rows: 8)) {
