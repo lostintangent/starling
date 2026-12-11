@@ -133,10 +133,11 @@ public struct List<Content: View>: View, Primitive, InputHandler {
         // While every row fits, the list keeps to the end it was at, so one that starts short and grows stays at its
         // top unless it was following its end.
         isAtEnd = reachesEnd && (total <= viewport ? isAtEnd : top >= total - viewport)
-        // What shows springs toward where the list is scrolled, in whole rows. A move farther than the viewport, a
-        // list's first layout, or a moment without motion jumps.
+        // What shows springs toward where the list is scrolled, in whole rows, as a page does. The wheel's steps land
+        // at once, since the hand is already the motion, and so do a move farther than the viewport, a list's first
+        // layout, and a moment without motion.
         let moved = anchor == nil ? 0 : top - settledTop
-        let jumps = tree.isMotionPaused || abs(moved) > viewport || !state.isLaidOut
+        let jumps = tree.isMotionPaused || abs(moved) > viewport || !state.isLaidOut || position.landsAtOnce
         state.isLaidOut = true
         if moved != 0 { state.scroll.retarget(by: moved, at: tree.time, jumps: jumps) }
         let lag = state.scroll.displacement(at: tree.time)
@@ -156,7 +157,8 @@ public struct List<Content: View>: View, Primitive, InputHandler {
         guard let state = node.cache as? ListState else { return .ignored }
         switch mouse.action {
         case .scroll(let direction) where direction == .up || direction == .down:
-            (node.inherited.scrollPosition?.object ?? state.position).scroll(by: direction == .up ? -3 : 3)
+            (node.inherited.scrollPosition?.object ?? state.position).scroll(by: direction == .up ? -3 : 3,
+                                                                              landsAtOnce: true)
         case .press(.left):
             guard let selection, let row = node.children.first(where: { $0.frame.contains(mouse.position) }),
                   case .id(let id)? = row.identity.last, Self.isSelectable(row.view) else { return .ignored }
@@ -332,6 +334,8 @@ public final class ScrollPosition {
     public private(set) var isAtEnd: Bool
     /// A move the list makes when it next lays out.
     private(set) var request: Request?
+    /// Whether that move lands at once, as the wheel's do, rather than springing there.
+    @ObservationIgnored private(set) var landsAtOnce = false
 
     enum Request: Equatable {
         case edge(VerticalEdge)
@@ -346,20 +350,31 @@ public final class ScrollPosition {
 
     /// Scrolls the least that brings the row with `id` into view.
     public func scrollTo(id: some Hashable) {
-        request = .id(AnyHashable(id))
+        (request, landsAtOnce) = (.id(AnyHashable(id)), false)
     }
 
     public func scrollTo(edge: VerticalEdge) {
-        request = .edge(edge)
+        (request, landsAtOnce) = (.edge(edge), false)
     }
 
     /// Scrolls by lines, down for a positive number.
     public func scroll(by lines: Int) {
-        if case .lines(let pending) = request { request = .lines(pending + lines) } else { request = .lines(lines) }
+        scroll(by: lines, landsAtOnce: false)
+    }
+
+    /// Scrolls by lines, landing at once where `landsAtOnce`, as the wheel does, or else springing there.
+    func scroll(by lines: Int, landsAtOnce: Bool) {
+        if case .lines(let pending) = request {
+            request = .lines(pending + lines)
+            self.landsAtOnce = self.landsAtOnce || landsAtOnce
+        } else {
+            (request, self.landsAtOnce) = (.lines(lines), landsAtOnce)
+        }
     }
 
     func settle(id: AnyHashable, offset: Int, isAtEnd: Bool) {
         if request != nil { request = nil }
+        landsAtOnce = false
         if self.id != id { self.id = id }
         if self.offset != offset { self.offset = offset }
         if self.isAtEnd != isAtEnd { self.isAtEnd = isAtEnd }

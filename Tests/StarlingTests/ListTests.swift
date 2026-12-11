@@ -125,7 +125,6 @@ private final class Picking {
             }
         }
         host.scroll(.down, at: Point(column: 1, row: 1))
-        host.advance(by: .milliseconds(300))
         #expect(host.screen == "row 4\nrow 5\nrow 6  ↓ new")
         host.click(at: Point(column: 9, row: 2))
         #expect(taps == 1)
@@ -137,8 +136,16 @@ private final class Picking {
         let host = TestHost(size: Size(columns: 12, rows: 3)) {
             List(rows, id: \.self) { Text($0) }.scrollPosition(position)
         }
+        // The wheel lands in the frame it arrives in, even while a page is still springing.
+        position.scroll(by: 2)
+        _ = host.screen
         host.scroll(.down, at: Point(column: 1, row: 1))
+        #expect(host.screen == "row 6\nrow 7\nrow 8")
+        host.scroll(.up, at: Point(column: 1, row: 1))
+        #expect(host.screen == "row 3\nrow 4\nrow 5")
+        position.scroll(by: -2)
         host.advance(by: .milliseconds(300))
+        host.scroll(.down, at: Point(column: 1, row: 1))
         #expect(host.screen == "row 4\nrow 5\nrow 6")
         #expect(position.id == AnyHashable("row 4"))
         position.scrollTo(id: "row 100")
@@ -188,7 +195,6 @@ private final class Picking {
         }
         #expect(host.screen == "one\ntwo\nthree")
         host.scroll(.down, at: .zero)
-        host.advance(by: .milliseconds(300))
         #expect(host.screen == "four\nfive\nsix")
     }
 }
