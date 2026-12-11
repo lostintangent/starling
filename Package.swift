@@ -9,11 +9,14 @@ let package = Package(
         .library(name: "Starling", targets: ["Starling"]),
         // A test terminal, a test host and a pseudo-terminal, for testing what an app built on Starling draws.
         .library(name: "StarlingTesting", targets: ["StarlingTesting"]),
+        // Syntax highlighting for code and Markdown, which an app that doesn't highlight never builds.
+        .library(name: "StarlingSyntax", targets: ["StarlingSyntax"]),
     ],
     targets: [
         .target(name: "Starling"),
         .target(name: "StarlingTesting", dependencies: ["Starling"]),
-        .testTarget(name: "StarlingTests", dependencies: ["Starling", "StarlingTesting", "StarlingFixture"],
+        .target(name: "StarlingSyntax", dependencies: ["Starling"]),
+        .testTarget(name: "StarlingTests", dependencies: ["Starling", "StarlingTesting", "StarlingSyntax", "StarlingFixture"],
                     exclude: ["Fixtures"]),
         // A Starling app the tests run in a terminal of its own, to see how it ends.
         .executableTarget(name: "StarlingFixture", dependencies: ["Starling"], path: "Tests/StarlingFixture"),

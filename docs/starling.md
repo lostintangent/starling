@@ -34,6 +34,8 @@ Every frame is one trip around this loop, and nothing runs between trips.
 | `Views/` | `View`, the node tree, the environment, focus, the views that show something, and forms |
 | `Motion/` | The clock's views: `TimelineView`, `ProgressView` and the shimmer |
 
+`StarlingSyntax` is syntax highlighting, a product of its own that an app opts into, so one that doesn't highlight builds and links none of it, which CI checks against StarlingBench. It reads a line at a time as UTF-8 bytes into tokens, ranges of the line with a kind, for Markdown and a dozen code languages, carrying a `LineState` from line to line, such as an open block comment or code fence, and a fence tagged with a language reads its code as that language. A `SyntaxDocument` keeps each line's end state as far down as it's read, and forgets only from the first line an edit changes. `Text(code:language:styles:)` highlights a block, and `TextEditor.syntaxHighlighting(_:styles:)` highlights an editor's lines on screen through `.lineStyle`, each kind styled by `SyntaxStyles`. Starling's environment holds only what the terminal knows, so the styles pass as a value.
+
 `StarlingTesting` holds the test terminal, the test host and the pseudo-terminal. An app sees `App`, views and their modifiers, the environment and the values they take, while the buffer, the renderer and the terminal are Starling's own, shared only with its test kit and benchmarks.
 
 ## Views

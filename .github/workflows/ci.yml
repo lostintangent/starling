@@ -124,6 +124,12 @@ jobs:
           restore-keys: bench-${{ steps.toolchain.outputs.xcode }}-
       - name: Build
         run: $STABLE swift build -c release --product StarlingBench --quiet $SWIFT_BUILD_FLAGS
+      # StarlingBench depends on Starling alone, as an app that doesn't highlight does, so StarlingSyntax mustn't reach
+      # it. grep -c reads all of nm's output, where -q would stop early and fail the pipe.
+      - name: Check that StarlingSyntax stays out of a Starling-only app
+        run: |
+          found=$(nm .build/release/StarlingBench | grep -c StarlingSyntax || true)
+          if [ "$found" != 0 ]; then echo "::error::$found StarlingSyntax symbols reached StarlingBench"; exit 1; fi
       # A hosted Mac judges no bars, so this only checks that the benchmarks run, at full length.
       - name: Play StarlingBench
         run: .build/release/StarlingBench
