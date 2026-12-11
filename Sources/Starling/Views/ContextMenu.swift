@@ -13,16 +13,19 @@ extension View {
     /// key chooses it, and ⎋ closes. A click on an item chooses it, and so does releasing a press over it, so a press,
     /// a drag and a release choose in one go. Choosing closes the menu before the item's action runs. A click outside
     /// closes it and goes no further, but to a text field, and a right-click outside opens whatever menu it lands on.
-    public func contextMenu<MenuItems: View>(@ViewBuilder menuItems: () -> MenuItems) -> some View {
-        ContextMenu(isPresented: nil, indent: 0, content: self, items: menuItems())
+    /// The items are made only while it's open, so a closed menu costs little more than its node.
+    public func contextMenu<MenuItems: View>(@ViewBuilder menuItems: @escaping @MainActor () -> MenuItems)
+        -> some View {
+        ContextMenu(isPresented: nil, indent: 0, content: self, items: menuItems)
     }
 
     /// A menu as above that the app opens too, as ⏎ on a row does, by setting `isPresented`, which the menu sets
     /// while it's open however it opened. Opened by the app, it hangs under the part of this view that shows,
     /// `indent` columns in, or over it where there's more room there, with its first item selected.
     public func contextMenu<MenuItems: View>(isPresented: Binding<Bool>, indent: Int = 0,
-                                             @ViewBuilder menuItems: () -> MenuItems) -> some View {
-        ContextMenu(isPresented: isPresented, indent: indent, content: self, items: menuItems())
+                                             @ViewBuilder menuItems: @escaping @MainActor () -> MenuItems)
+        -> some View {
+        ContextMenu(isPresented: isPresented, indent: indent, content: self, items: menuItems)
     }
 }
 
@@ -76,7 +79,8 @@ struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, M
     let isPresented: Binding<Bool>?
     let indent: Int
     let content: Content
-    let items: Items
+    /// Makes the items, which only an open menu does.
+    let items: @MainActor () -> Items
 
     func unmount(_ node: Node, from tree: ViewTree) {
         if !tree.openMenus.isEmpty { tree.openMenus.remove(node.id) }
@@ -96,7 +100,7 @@ struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, M
     /// The buttons among the items, and the dividers between them.
     private var rows: [MenuRow] {
         var views: [ChildView] = []
-        collect(items, at: [], into: &views)
+        collect(items(), at: [], into: &views)
         return views.compactMap { child in
             if unwrap(child.view, { $0 as? Divider }) != nil { return .divider }
             return unwrap(child.view) { $0 as? any MenuItem }.map { .item($0) }

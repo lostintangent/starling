@@ -870,6 +870,22 @@ private struct PeekingRows: View {
         #expect(menus.chosen.last == "Pin beta")
     }
 
+    @Test func aClosedMenuMakesNoItems() {
+        let menus = Menus()
+        var made = 0
+        let host = TestHost(size: Size(columns: 20, rows: 6)) {
+            Text("alpha").contextMenu(isPresented: Binding(get: { menus.open != nil }, set: { menus.open = $0 ? "alpha" : nil })) {
+                let _ = made += 1
+                Button("Reply") {}
+            }
+        }
+        host.update()
+        #expect(made == 0)
+        menus.open = "alpha"
+        host.update()
+        #expect(made > 0 && host.point(of: "Reply") != nil)
+    }
+
     @Test func aMenuTheAppOpensHangsUnderItsRowOrOverItWhereThereIsNoRoomAndClosesBeforeItsItemRuns() {
         let menus = Menus()
         let host = TestHost(size: Size(columns: 30, rows: 10)) {
