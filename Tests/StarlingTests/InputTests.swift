@@ -29,6 +29,13 @@ private final class Screen {
 
 private enum Peek: Hashable { case rows, panel }
 
+/// A heading's ink that a line style reads, as a theme's colors are.
+@MainActor
+@Observable
+private final class StyleTheme {
+    var heading = Color.rgb(255, 0, 0)
+}
+
 /// A field as a composer's: lines that grow, as part of what's around them.
 @MainActor
 private func field(_ text: Binding<String>, selection: Binding<TextSelection?>? = nil, prompt: Text? = nil) -> some View {
@@ -360,6 +367,54 @@ private struct PeekingRows: View {
         #expect(host.screen == "1\n2\n3")
         host.type("!")
         #expect(host.screen == "8\n9\n10!" && host.terminal.isCursorVisible)
+    }
+
+    @Test func aDocumentStylesOnlyTheLinesOnScreenByTheirNumberAndAgainForANewStyle() {
+        let screen = Screen(), theme = StyleTheme()
+        // A long document of lines that read alike, where those after a fence's opening are code.
+        screen.draft = (0..<4000).map { $0 == 2 ? "```" : "# same" }.joined(separator: "\n")
+        screen.selection = TextSelection(insertionPoint: 0)
+        var styled: [Int] = []
+        let host = TestHost(size: Size(columns: 12, rows: 4)) {
+            let heading = theme.heading
+            TextEditor(text: Bindable(screen).draft, selection: Bindable(screen).selection)
+                .lineStyle { line, number in
+                    styled.append(number)
+                    return number > 2 ? Text(line).foregroundStyle(.rgb(0, 0, 255)) : Text(line).foregroundStyle(heading)
+                }
+                .focused(screen.focus, equals: .composer)
+        }
+        // Lines alike in text take their own style by number, and only the lines on screen are styled.
+        _ = host.screen
+        #expect(Set(styled) == [0, 1, 2, 3])
+        #expect(host.terminal.style(at: Point(column: 2, row: 0)).foreground == .rgb(255, 0, 0))
+        #expect(host.terminal.style(at: Point(column: 2, row: 3)).foreground == .rgb(0, 0, 255))
+        styled = []
+        host.type("x")
+        #expect(Set(styled) == [0, 1, 2, 3] && host.screen.hasPrefix("x# same"))
+        // A new style for unchanged text draws without typing, as after a change of theme.
+        styled = []
+        theme.heading = .rgb(0, 255, 0)
+        host.update()
+        #expect(!styled.isEmpty && host.terminal.style(at: Point(column: 2, row: 1)).foreground == .rgb(0, 255, 0))
+        // What's selected shows above the styles, keeping their ink, and nothing else restyles a line.
+        styled = []
+        host.press(Key(.right, .shift))
+        #expect(styled.isEmpty)
+        let selected = host.terminal.style(at: Point(column: 1, row: 0))
+        #expect(selected.foreground == .rgb(0, 255, 0) && selected.attributes.contains(.inverse))
+    }
+
+    @Test func aStyleThatDoesntSpellItsLineLeavesTheLinePlain() {
+        let screen = Screen()
+        screen.draft = "one\ntwo"
+        let host = TestHost(size: Size(columns: 12, rows: 2)) {
+            TextEditor(text: Bindable(screen).draft)
+                .lineStyle { line, number in number == 0 ? Text("ONE").bold() : Text(line).bold() }
+        }
+        #expect(host.screen == "one\ntwo")
+        #expect(!host.terminal.style(at: Point(column: 0, row: 0)).attributes.contains(.bold))
+        #expect(host.terminal.style(at: Point(column: 0, row: 1)).attributes.contains(.bold))
     }
 
     @Test func aFieldSubmitsToTheNearestOnSubmitAndOneLineTakesNoNewLines() {

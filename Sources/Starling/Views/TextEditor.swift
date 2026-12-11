@@ -6,13 +6,29 @@
 public struct TextEditor: View {
     let text: Binding<String>
     let selection: Binding<TextSelection?>?
+    var lineStyle: (@MainActor (Substring, Int) -> Text)?
 
     public init(text: Binding<String>, selection: Binding<TextSelection?>? = nil) {
         self.text = text
         self.selection = selection
     }
 
-    public var body: some View { EditableText(text: text, selection: selection, prompt: nil, role: .document) }
+    public var body: some View {
+        var editor = EditableText(text: text, selection: selection, prompt: nil, role: .document)
+        editor.lineStyle = lineStyle
+        return editor
+    }
+
+    /// Styles the text as it shows, as syntax highlighting does: `style` gets each line between breaks that has a row
+    /// on screen, before it wraps, and its number from 0, and gives back a `Text` of the same characters, styled with
+    /// Text's own modifiers, which the line then draws in. A `Text` that doesn't spell its line leaves the line plain,
+    /// so styling never changes what's typed. Only the lines on screen are styled, again when the text changes or
+    /// the editor gets a new value, so a long document costs a screenful. What's selected shows above the styles.
+    public func lineStyle(_ style: @escaping @MainActor (_ line: Substring, _ number: Int) -> Text) -> TextEditor {
+        var editor = self
+        editor.lineStyle = style
+        return editor
+    }
 }
 
 /// What's selected in a text field or editor, or where its cursor is when nothing is, as SwiftUI's `TextSelection`

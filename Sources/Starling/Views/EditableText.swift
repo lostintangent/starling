@@ -26,6 +26,8 @@ struct EditableText: View, Primitive, InputHandler {
     let selection: Binding<TextSelection?>?
     let prompt: Text?
     let role: Role
+    /// Styles each line between breaks as it shows, from its text and its number.
+    var lineStyle: (@MainActor (Substring, Int) -> Text)?
 
     private var allowsNewlines: Bool { role != .field(newlines: false) }
 
@@ -71,19 +73,28 @@ struct EditableText: View, Primitive, InputHandler {
             }
         } else {
             let selected = state.selection
-            var style = region.style
-            if let fill = state.selectionFill { style.background = fill } else { style.attributes.formSymmetricDifference(.inverse) }
+            // The styles the app gives each line, kept while the editor's value and text are the ones they were for,
+            // since a new value may style unchanged text differently, as after a change of theme.
+            if lineStyle != nil, state.styled.version != node.version || state.styled.text != state.text {
+                state.styled = (node.version, state.text, [:])
+            }
             for row in state.scroll..<min(layout.lines.count, state.scroll + region.size.rows) {
                 let line = layout.lines[row], at = Point(column: 0, row: row - state.scroll)
                 let end = line.start + line.text.count
-                region.draw(line.text, at: at)
-                // The selection shows on its fill, with a cell for a line break it takes.
-                guard let selected, selected.overlaps(line.start..<(end + 1)) else { continue }
-                let from = max(selected.lowerBound - line.start, 0), to = min(selected.upperBound, end) - line.start
-                let column = region.draw(line.text.dropFirst(from).prefix(to - from),
-                                         at: Point(column: ColumnWidth.of(line.text.prefix(from)), row: at.row), style: style)
+                let runs = lineStyle.flatMap { styledRuns(of: line.hardLine, in: layout, state: state, style: $0) }
+                // A plain line with nothing selected draws whole.
+                guard runs != nil || selected?.overlaps(line.start..<(end + 1)) == true else {
+                    region.draw(line.text, at: at)
+                    continue
+                }
+                draw(line, at: at, runs: runs, hardStart: layout.starts[line.hardLine], selected: selected,
+                     state: state, in: region)
+                // The selection takes a cell for a line break it holds.
                 let breaks = row + 1 < layout.lines.count && layout.lines[row + 1].start == end + 1
-                if breaks, selected.contains(end) { region.draw(" ", at: Point(column: column, row: at.row), style: style) }
+                if breaks, let selected, selected.contains(end) {
+                    region.draw(" ", at: Point(column: ColumnWidth.of(line.text), row: at.row),
+                                style: selectionStyle(region.style, state: state))
+                }
             }
         }
         let cursor = Point(column: point.column, row: point.row - state.scroll)
@@ -96,6 +107,54 @@ struct EditableText: View, Primitive, InputHandler {
     }
 
     func drawsDifferently(from old: any View) -> Bool { true }
+
+    /// The runs `style` gives the line between breaks numbered `number`, made once while they're kept, or nil where
+    /// they don't spell the line, which then draws plain.
+    private func styledRuns(of number: Int, in layout: EditorLayout, state: EditorState,
+                            style: @MainActor (Substring, Int) -> Text) -> [Text.Run]? {
+        if let runs = state.styled.lines[number] { return runs }
+        let line = layout.hardLines[number], text = style(line, number)
+        let runs = text.string == line ? text.runs : nil
+        state.styled.lines[number] = .some(runs)
+        return runs
+    }
+
+    /// Draws a row of the text in pieces, each in its run's style over the editor's, and on the selection's fill
+    /// where it's selected.
+    private func draw(_ line: EditorLayout.Line, at point: Point, runs: [Text.Run]?, hardStart: Int,
+                      selected: Range<Int>?, state: EditorState, in region: Region) {
+        // Where each run starts and ends, from the start of the row's line between breaks.
+        var bounds: [(range: Range<Int>, emphasis: Emphasis)] = []
+        var start = hardStart
+        for run in runs ?? [] {
+            let count = run.string.count
+            bounds.append((start..<start + count, run.emphasis))
+            start += count
+        }
+        let end = line.start + line.text.count
+        // The row splits where a run or the selection starts or ends.
+        var cuts = Set([line.start, end])
+        for bound in bounds { cuts.formUnion([bound.range.lowerBound, bound.range.upperBound]) }
+        if let selected { cuts.formUnion([selected.lowerBound, selected.upperBound]) }
+        let points = cuts.filter { (line.start...end).contains($0) }.sorted()
+        var column = point.column, rest = line.text[...], run = 0
+        for (from, to) in zip(points, points.dropFirst()) where to > from {
+            let piece = rest.prefix(to - from)
+            rest = rest.dropFirst(to - from)
+            while run < bounds.count, bounds[run].range.upperBound <= from { run += 1 }
+            var style = run < bounds.count && bounds[run].range.contains(from)
+                ? bounds[run].emphasis.applied(to: region.style) : region.style
+            if selected?.contains(from) == true { style = selectionStyle(style, state: state) }
+            column = region.draw(piece, at: Point(column: column, row: point.row), style: style)
+        }
+    }
+
+    /// `style` as it shows selected: on the selection's fill, keeping its ink, or in inverse where there's no fill.
+    private func selectionStyle(_ style: Style, state: EditorState) -> Style {
+        var style = style
+        if let fill = state.selectionFill { style.background = fill } else { style.attributes.formSymmetricDifference(.inverse) }
+        return style
+    }
 
     func mount(_ node: Node, in tree: ViewTree) { tree.controls.insert(node.id) }
     func unmount(_ node: Node, from tree: ViewTree) { tree.controls.remove(node.id) }
@@ -335,6 +394,9 @@ final class EditorState {
         (text, count, cursor, anchor) = (edited.text, edited.count, edited.cursor, edited.anchor)
     }
     var scroll = 0
+    /// The runs the app's line style gave the lines shown, by line number, for the editor's value and text they were
+    /// made for. A line whose runs didn't spell it holds nil.
+    var styled: (version: Int, text: String, lines: [Int: [Text.Run]?]) = (-1, "", [:])
     /// Whether the editor scrolls to keep the cursor in view, which it stops doing once the wheel scrolls it, until
     /// the next edit or move.
     var followsCursor = true
@@ -413,9 +475,14 @@ struct EditorLayout {
         var text: Substring
         /// The character offset where the line starts.
         var start: Int
+        /// The number of the line between breaks it's part of.
+        var hardLine: Int
     }
 
     var lines: [Line] = []
+    /// The lines between breaks, and the character offset where each starts.
+    var hardLines: [Substring] = []
+    var starts: [Int] = []
     let width: Int
     var rows: Int { max(1, lines.count) }
 
@@ -425,16 +492,21 @@ struct EditorLayout {
         // has a cell, and the cursor at a line's end sits after its last.
         var offset = 0
         for hardLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            hardLines.append(hardLine)
+            starts.append(offset)
             let pieces = hardLine.wrapped(toWidth: max(1, width - 1))
             for (index, piece) in pieces.enumerated() {
                 let end = index + 1 < pieces.count ? pieces[index + 1].startIndex : hardLine.endIndex
                 let line = hardLine[piece.startIndex..<end]
-                lines.append(Line(text: line, start: offset))
+                lines.append(Line(text: line, start: offset, hardLine: hardLines.count - 1))
                 offset += line.count
             }
             offset += 1
         }
-        if lines.isEmpty { lines = [Line(text: "", start: 0)] }
+        if lines.isEmpty {
+            lines = [Line(text: "", start: 0, hardLine: 0)]
+            (hardLines, starts) = ([""], [0])
+        }
     }
 
     /// Where the cursor after `cursor` characters falls: on the last line that starts at or before it.
