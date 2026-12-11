@@ -272,7 +272,7 @@ extension ViewTree {
     func takesPressPastPopover(_ hit: Node?, at point: Point) -> Bool {
         var current = hit
         while let next = current {
-            if next.view is TextEditor { return true }
+            if next.view is EditableText { return true }
             current = next.parent
         }
         for id in dismissibles {

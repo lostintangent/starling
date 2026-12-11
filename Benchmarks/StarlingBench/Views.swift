@@ -39,7 +39,7 @@ struct ScreenView: View {
                 Spacer()
                 Text("2 agents are working · wiring the form").foregroundStyle(.rgb(140, 140, 150))
                     .shimmer(highlight: .rgb(240, 240, 240))
-                TextEditor(text: Bindable(screen).draft)
+                TextField("", text: Bindable(screen).draft, axis: .vertical).textFieldStyle(.plain)
             }
             .padding(.horizontal, 1)
         }

@@ -10,7 +10,12 @@ private enum Field: Hashable { case composer, list, form }
 private final class Screen {
     let focus = Focus(Field.composer)
     var draft = ""
-    var cursor = 0
+    var selection: TextSelection?
+    /// Where the composer's cursor is: where the selection ends, or the end of the draft before it has one.
+    var cursor: Int {
+        get { selection?.range.upperBound ?? draft.count }
+        set { selection = TextSelection(insertionPoint: newValue) }
+    }
     var filter = ""
     var sent: [String] = []
     var taps = 0
@@ -23,6 +28,12 @@ private final class Screen {
 }
 
 private enum Peek: Hashable { case rows, panel }
+
+/// A field as a composer's: lines that grow, as part of what's around them.
+@MainActor
+private func field(_ text: Binding<String>, selection: Binding<TextSelection?>? = nil, prompt: Text? = nil) -> some View {
+    TextField("", text: text, selection: selection, prompt: prompt, axis: .vertical).textFieldStyle(.plain)
+}
 
 /// What rows' menus chose, and which row's menu is open, for the menus the app opens too.
 @MainActor
@@ -68,7 +79,7 @@ private struct PeekingRows: View {
         TestHost(size: size, reduceMotion: reduceMotion, rendersBytes: rendersBytes) {
             VStack(alignment: .leading) {
                 Text("list").onTapGesture { screen.taps += 1 }.focused(screen.focus, equals: .list)
-                TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor, prompt: Text("Message"))
+                field(Bindable(screen).draft, selection: Bindable(screen).selection, prompt: Text("Message"))
                     .onKeyPress(.up) { screen.completing ? .handled : .ignored }
                     .onPaste { $0.hasPrefix("/") ? .handled : .ignored }
                     .focused(screen.focus, equals: .composer)
@@ -111,7 +122,7 @@ private struct PeekingRows: View {
         let screen = Screen()
         let host = TestHost(size: Size(columns: 10, rows: 6)) {
             VStack(alignment: .leading) {
-                TextEditor(text: Bindable(screen).draft).lineLimit(2...3).focused(screen.focus, equals: .composer)
+                field(Bindable(screen).draft).lineLimit(2...3).focused(screen.focus, equals: .composer)
                 Text("end")
             }
         }
@@ -124,7 +135,7 @@ private struct PeekingRows: View {
         let screen = Screen()
         let host = TestHost(size: Size(columns: 12, rows: 4)) {
             VStack(alignment: .leading) {
-                TextEditor(text: Bindable(screen).draft, prompt: Text("Reply to \(Text("Lead").bold()) or mention"))
+                field(Bindable(screen).draft, prompt: Text("Reply to \(Text("Lead").bold()) or mention"))
                 Text("bottom")
             }
         }
@@ -162,7 +173,7 @@ private struct PeekingRows: View {
                         return .handled
                     }
                     .focused(screen.focus, equals: .list)
-                if screen.completing { TextEditor(text: Bindable(screen).filter).focused(screen.focus, equals: .composer) }
+                if screen.completing { field(Bindable(screen).filter).focused(screen.focus, equals: .composer) }
             }
         }
         screen.focus.current = .list
@@ -183,7 +194,7 @@ private struct PeekingRows: View {
                         return .handled
                     }
                     .focused(screen.focus, equals: .list)
-                TextEditor(text: Bindable(screen).draft, prompt: Text("Message")).focused(screen.focus, equals: .composer)
+                field(Bindable(screen).draft, prompt: Text("Message")).focused(screen.focus, equals: .composer)
             }
         }
         screen.focus.current = .list
@@ -264,7 +275,7 @@ private struct PeekingRows: View {
         let screen = Screen()
         let fill = Color.rgb(50, 54, 62)
         let host = TestHost(size: Size(columns: 20, rows: 2), capabilities: Capabilities(colorDepth: depth)) {
-            TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor)
+            field(Bindable(screen).draft, selection: Bindable(screen).selection)
                 .textSelectionColor(fill)
                 .focused(screen.focus, equals: .composer)
         }
@@ -297,6 +308,84 @@ private struct PeekingRows: View {
         #expect(host.press(Key(.up)))
         screen.completing = false
         #expect(!host.press(Key(.up)))
+    }
+
+    @Test func aDocumentFillsItsFrameTakesEnterAsANewLineAndStopsItsArrowsAtItsEnds() {
+        let screen = Screen()
+        screen.draft = "one two"
+        let host = TestHost(size: Size(columns: 20, rows: 6)) {
+            VStack(alignment: .leading, spacing: 0) {
+                TextEditor(text: Bindable(screen).draft, selection: Bindable(screen).selection)
+                    .focused(screen.focus, equals: .composer)
+                Text("status")
+            }
+            .onKeyPress(.enter) {
+                screen.sent.append(screen.draft)
+                return .handled
+            }
+        }
+        // It takes the rows its stack leaves, so a click under the text lands at its end.
+        #expect(host.point(of: "status") == Point(column: 0, row: 5))
+        screen.focus.current = .list
+        host.click(at: Point(column: 3, row: 3))
+        #expect(screen.focus.current == .composer && screen.cursor == 7)
+        // Enter adds a line in place of what's selected, and the app's handler outside the editor never sees it.
+        screen.selection = TextSelection(range: 4..<7)
+        host.update()
+        #expect(host.terminal.style(at: Point(column: 4, row: 0)).attributes.contains(.inverse))
+        #expect(!host.terminal.isCursorVisible)
+        host.press(Key(.enter))
+        #expect(screen.draft == "one \n" && screen.selection == TextSelection(insertionPoint: 5) && screen.sent.isEmpty)
+        // ↑ on the first line goes to the start, and ↓ on the last to the end, selecting with Shift.
+        host.press(Key(.up))
+        host.press(Key(.up))
+        #expect(screen.selection == TextSelection(insertionPoint: 0))
+        host.press(Key(.down, .shift))
+        host.press(Key(.down, .shift))
+        #expect(screen.selection == TextSelection(range: 0..<5))
+    }
+
+    @Test func theWheelScrollsADocumentAndTheNextEditBringsBackTheCursor() {
+        let screen = Screen()
+        screen.draft = (1...10).map(String.init).joined(separator: "\n")
+        let host = TestHost(size: Size(columns: 10, rows: 3)) {
+            TextEditor(text: Bindable(screen).draft).focused(screen.focus, equals: .composer)
+        }
+        #expect(host.screen == "8\n9\n10" && host.terminal.isCursorVisible)
+        // Three lines a notch, and no further than the first line.
+        host.scroll(.up, at: Point(column: 0, row: 0))
+        #expect(host.screen == "5\n6\n7" && !host.terminal.isCursorVisible)
+        host.scroll(.up, at: Point(column: 0, row: 0))
+        host.scroll(.up, at: Point(column: 0, row: 0))
+        #expect(host.screen == "1\n2\n3")
+        host.type("!")
+        #expect(host.screen == "8\n9\n10!" && host.terminal.isCursorVisible)
+    }
+
+    @Test func aFieldSubmitsToTheNearestOnSubmitAndOneLineTakesNoNewLines() {
+        let screen = Screen()
+        var submitted: [String] = []
+        let host = TestHost(size: Size(columns: 20, rows: 2)) {
+            VStack(alignment: .leading, spacing: 0) {
+                TextField("Name", text: Bindable(screen).draft)
+                    .onSubmit { submitted.append("name") }
+                    .focused(screen.focus, equals: .composer)
+                TextField("Filter", text: Bindable(screen).filter).textFieldStyle(.plain)
+            }
+            .onSubmit { submitted.append("outer") }
+            .onKeyPress(.enter) {
+                screen.sent.append(screen.draft)
+                return .handled
+            }
+        }
+        // A field sits in a well, as its title prompts, unless it's plain.
+        #expect(host.point(of: "Name") == Point(column: 1, row: 0) && host.point(of: "Filter") == Point(column: 0, row: 1))
+        host.type("Ada")
+        host.press(Key(.enter))
+        #expect(submitted == ["name"] && screen.sent.isEmpty)
+        // A line of text takes no new line, so Shift+Enter goes on to the app.
+        host.press(Key(.enter, .shift))
+        #expect(screen.draft == "Ada" && screen.sent.isEmpty)
     }
 
     @Test func pasteKeepsLinesAndDropsControls() {
@@ -357,7 +446,7 @@ private struct PeekingRows: View {
         let screen = Screen()
         screen.draft = "one\ntwo"
         let host = TestHost(size: Size(columns: 12, rows: 4)) {
-            TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor).lineLimit(4...4)
+            field(Bindable(screen).draft, selection: Bindable(screen).selection).lineLimit(4...4)
         }
         host.click(at: Point(column: 8, row: 0))
         #expect(screen.cursor == 3)
@@ -367,12 +456,12 @@ private struct PeekingRows: View {
 
     @Test func aClickOnAFieldGivesEveryFocusAroundItItsValue() {
         let screen = Screen()
-        let field = Focus<String>()
+        let row = Focus<String>()
         let host = TestHost(size: Size(columns: 12, rows: 1)) {
-            TextEditor(text: Bindable(screen).draft).focused(field, equals: "name").focused(screen.focus, equals: .form)
+            field(Bindable(screen).draft).focused(row, equals: "name").focused(screen.focus, equals: .form)
         }
         host.click(at: Point(column: 0, row: 0))
-        #expect(screen.focus.current == .form && field.current == "name")
+        #expect(screen.focus.current == .form && row.current == "name")
     }
 
     @Test func aClickOnWhatADrawerDimsClosesItAndLandsInAnEditorThere() {
@@ -381,7 +470,7 @@ private struct PeekingRows: View {
         let host = TestHost(size: Size(columns: 12, rows: 2), reduceMotion: true) {
             VStack(alignment: .leading) {
                 Text("transcript")
-                TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor)
+                field(Bindable(screen).draft, selection: Bindable(screen).selection)
                     .focused(screen.focus, equals: .composer)
             }
             .drawer(isPresented: Bindable(screen).isDrawerOpen, width: 4) {
@@ -409,7 +498,7 @@ private struct PeekingRows: View {
         let host = TestHost(size: Size(columns: 12, rows: 2), reduceMotion: true) {
             VStack(alignment: .leading) {
                 Text("transcript").onTapGesture { screen.taps += 1 }
-                TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor)
+                field(Bindable(screen).draft, selection: Bindable(screen).selection)
                     .focused(screen.focus, equals: .composer)
             }
             .dimmed(screen.isPanelOpen, onTap: screen.panelIsAForm ? nil : close)
@@ -700,7 +789,7 @@ private struct PeekingRows: View {
                     }
                 }
                 Spacer().frame(height: 3)
-                TextEditor(text: Bindable(screen).draft, cursor: Bindable(screen).cursor)
+                field(Bindable(screen).draft, selection: Bindable(screen).selection)
                     .focused(screen.focus, equals: .composer)
             }
         }

@@ -265,7 +265,7 @@ extension ViewTree {
     /// the click that closes a drawer or a panel also puts you in the field it lands on.
     func passClickToField(_ mouse: Mouse, in node: Node) {
         guard mouse.action == .press(.left), let field = self.node(at: mouse.position, in: node, throughInert: true),
-              let editor = field.view as? TextEditor else { return }
+              let editor = field.view as? EditableText else { return }
         focusControl(around: field)
         _ = editor.handle(mouse, node: field, tree: self)
     }

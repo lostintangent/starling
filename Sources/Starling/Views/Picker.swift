@@ -48,9 +48,9 @@ public struct Picker<SelectionValue: Hashable, Content: View>: View, Primitive, 
         // Below or above the well, less the menu's edges, filter and rule.
         let room = max(tree.environment.size.rows - node.frame.maxRow, node.frame.minRow) - 4
         let window = state.window(of: shown.count, fitting: max(1, room))
-        var filter = TextEditor(text: Binding(get: { state.query }, set: { state.query = $0; state.highlighted = 0 }),
-                                prompt: Text("Filter").foregroundStyle(inherited.secondary))
-        filter.allowsNewlines = false
+        let filter = EditableText(text: Binding(get: { state.query }, set: { state.query = $0; state.highlighted = 0 }),
+                                  selection: nil, prompt: Text("Filter").foregroundStyle(inherited.secondary),
+                                  role: .field(newlines: false))
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 Text(" \(Text("›").bold().foregroundStyle(inherited.tint)) ")

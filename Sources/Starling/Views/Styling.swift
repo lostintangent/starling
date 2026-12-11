@@ -89,7 +89,8 @@ struct Inherit<Content: View>: View, Modifier, Stateless {
         /// since each opacity is an image of its own to send. Views that are inert take no clicks.
         case opacity(Double, images: Double? = nil, isInert: Bool = false)
         /// What the controls inside draw with, each where it's given.
-        case controls(tint: Color? = nil, secondary: Color? = nil, menu: MenuColors? = nil, textSelection: Color? = nil)
+        case controls(tint: Color? = nil, secondary: Color? = nil, menu: MenuColors? = nil, textSelection: Color? = nil,
+                      textFieldStyle: TextFieldStyle? = nil)
         case hover(amount: Double? = nil, isDisabled: Bool? = nil)
         case scrollPosition(Reference<ScrollPosition>)
         case shimmer(Shimmer)
@@ -116,11 +117,12 @@ struct Inherit<Content: View>: View, Modifier, Stateless {
             inherited.opacity *= opacity
             inherited.imageOpacity *= images ?? opacity
             if isInert { inherited.isInert = true }
-        case .controls(let tint, let secondary, let menu, let textSelection):
+        case .controls(let tint, let secondary, let menu, let textSelection, let textFieldStyle):
             if let tint { inherited.tint = tint }
             if let secondary { inherited.secondary = secondary }
             if let menu { inherited.menuColors = menu }
             if let textSelection { inherited.textSelection = textSelection }
+            if let textFieldStyle { inherited.textFieldStyle = textFieldStyle }
         case .hover(let amount, let isDisabled):
             if let amount { inherited.hoverAmount = amount }
             if let isDisabled { inherited.isHoverDisabled = isDisabled }

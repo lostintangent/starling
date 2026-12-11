@@ -17,7 +17,7 @@ Under the hood, Starling turns your state into the cells a terminal draws, and t
 
 ## Features
 
-- **SwiftUI, for the terminal:** If you've written SwiftUI, you already know how to write a Starling app. `Text`, `HStack`, `List`, `Form`, `TextEditor`, `.padding`, `.popover`, `.contextMenu`, `@Environment`, `.task(id:)` and `.onChange` all work the way you'd expect, and Observation tracks what each view reads, so there's nothing to wire up.
+- **SwiftUI, for the terminal:** If you've written SwiftUI, you already know how to write a Starling app. `Text`, `HStack`, `List`, `Form`, `TextField`, `TextEditor`, `.padding`, `.popover`, `.contextMenu`, `@Environment`, `.task(id:)` and `.onChange` all work the way you'd expect, and Observation tracks what each view reads, so there's nothing to wire up.
 - **Fast by design:** Starling apps feel instant, because work happens only when something changes, and only for what changed: the views whose data changed evaluate again, and the cells that changed get written. A full 200 by 60 frame builds and diffs in under half a millisecond, a scroll writes about a hundred bytes, and an idle app draws no frames at all.
 - **Keyboard and mouse, both first class:** Your app feels at home whether people type or point. Focus moves between views as in SwiftUI, clicks land on the view under the pointer, list rows and anything tappable light up on hover, drags follow the pointer, and the wheel scrolls with a spring.
 - **Real pictures:** Avatars and attachments show up as real images. Starling draws them with kitty's graphics protocol or iTerm2's inline images, and falls back to half blocks everywhere else, so they look right in Mutation, Ghostty, iTerm2, kitty, WezTerm and Terminal.app alike.
@@ -77,7 +77,7 @@ There's no `@State`, so keep state, even a toggle's, in an `@Observable` model l
 Layout is SwiftUI's, in whole cells: a parent proposes a size, the child picks its own, and stacks, frames, padding, spacers and overlays arrange the rest. A `List` only builds the rows around what it shows, so 10,000 rows cost about what a screenful does, and with a selection, the arrow keys (and `j` and `k`) move through it. As in SwiftUI, a `ForEach` row is selected by its id, and any other row by its `.tag`. `.focused` decides which view the keyboard goes to.
 
 ```swift
-// Workspace is an @Observable model with the channels, the open one, the draft and a Focus.
+// Workspace is an @Observable model with the channels, the open one, the draft, a Focus, and send().
 struct ChannelsApp: App {
     let workspace = Workspace()
 
@@ -92,8 +92,9 @@ struct ChannelsApp: App {
             VStack(alignment: .leading) {
                 Text(workspace.open.map { "Talking in #\($0)" } ?? "Pick a channel")
                 Spacer()
-                TextEditor(text: Bindable(workspace).draft, prompt: Text("Message"))
+                TextField("Message", text: Bindable(workspace).draft, axis: .vertical)
                     .lineLimit(1...6)
+                    .onSubmit { workspace.send() }
                     .focused(workspace.focus, equals: .composer)
             }
         }
@@ -102,7 +103,7 @@ struct ChannelsApp: App {
 }
 ```
 
-`TextEditor` edits the way a terminal person expects, with ⌃A, ⌃E, ⌃W, ⌃U and Alt and the arrows by word, as well as the Mac's ⌘ and Home and End along a line or the whole text, and Shift with any of them to select, and grows a line at a time before it scrolls. A click puts the caret where you clicked. `Button` runs its action when it's clicked, and lights under the pointer. `Form` lines up labeled `TextField`s and `Picker`s, `.drawer` slides a pane in from the edge, `.popover` floats a menu over whatever's around it and closes when you click away, or opens where the pointer rests, `.contextMenu` opens a Mac menu of `Button`s and `Divider`s where you right-click, with each `.keyboardShortcut` beside its title and a `.destructive` role in red, and `.dimmed` dims what's under a panel. Clicking any control gives it the keyboard, just as you'd expect.
+`TextField` and `TextEditor` mean what they do in SwiftUI. A `TextField` with a vertical axis grows a line at a time before it scrolls, and Enter submits it through `.onSubmit`, as a composer's should, while a `TextEditor` is a document that fills its frame, where Enter adds a line and the wheel scrolls. Both edit the way a terminal person expects, with ⌃A, ⌃E, ⌃W, ⌃U and Alt and the arrows by word, as well as the Mac's ⌘ and Home and End along a line or the whole text, and Shift with any of them to select, and a `TextSelection` binding lets the app read and place the caret. A click puts the caret where you clicked. `Button` runs its action when it's clicked, and lights under the pointer. `Form` lines up labeled `TextField`s and `Picker`s, `.drawer` slides a pane in from the edge, `.popover` floats a menu over whatever's around it and closes when you click away, or opens where the pointer rests, `.contextMenu` opens a Mac menu of `Button`s and `Divider`s where you right-click, with each `.keyboardShortcut` beside its title and a `.destructive` role in red, and `.dimmed` dims what's under a panel. Clicking any control gives it the keyboard, just as you'd expect.
 
 ## Use the terminal's features
 
