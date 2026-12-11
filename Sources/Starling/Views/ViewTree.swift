@@ -22,6 +22,8 @@ package final class ViewTree {
     var controls: Set<Int> = []
     /// The popovers a press outside them may close.
     var dismissibles: Set<Int> = []
+    /// The views with a context menu, which takes the keys while it's open.
+    var menus: Set<Int> = []
     /// The node a drag started on, which keeps the mouse until the button comes up, and where the drag started.
     var mouseCapture: (node: Int, start: Point)?
     /// The nodes that float over the rest, in the order they appeared, which draw last and take clicks first.

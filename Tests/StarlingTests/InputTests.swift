@@ -23,6 +23,17 @@ private final class Screen {
 
 private enum Peek: Hashable { case rows, panel }
 
+/// What rows' menus chose, and which row's menu is open, for the menus the app opens too.
+@MainActor
+@Observable
+private final class Menus {
+    var chosen: [String] = []
+    var open: String?
+    var taps = 0
+    /// Whether the menu was still open while its item's action ran.
+    var wasOpenWhileChoosing = false
+}
+
 /// Rows whose popovers open on hover, one at a time, since their bindings share what's open.
 @MainActor
 @Observable
@@ -648,5 +659,112 @@ private struct PeekingRows: View {
         // A click on a field closes it and lands there.
         host.click(at: Point(column: 6, row: 5))
         #expect(screen.openChip == nil && screen.focus.current == .composer && screen.cursor == 6)
+    }
+
+    @Test func aRightClickOpensAMenuUnderThePointerThatKeysAClickOrAReleaseChooseFrom() {
+        let menus = Menus()
+        let host = TestHost(size: Size(columns: 30, rows: 10)) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(["alpha", "beta"], id: \.self) { row in
+                    Text(row).frame(maxWidth: .infinity, alignment: .leading).contextMenu {
+                        Button("Pin") { menus.chosen.append("Pin \(row)") }
+                        Divider()
+                        Button("Delete", role: .destructive) { menus.chosen.append("Delete \(row)") }
+                    }
+                }
+                Text("plain").onTapGesture { menus.taps += 1 }
+            }
+            .menuColors(fill: .palette(0), selection: .palette(4), rule: .palette(8), destructive: .palette(1))
+        }
+        // Its top is on the row under the pointer and its left edge in the pointer's column, with nothing selected,
+        // and items without keys leave out the keys' column. The click's own release, where it opened, chooses nothing.
+        host.click(at: Point(column: 3, row: 0), button: .right)
+        #expect(host.point(of: "╭") == Point(column: 3, row: 1))
+        #expect(host.screen.contains("│  Pin     │") && host.screen.contains("│ ──────── │"))
+        #expect(host.point(of: "▌") == nil && menus.chosen.isEmpty)
+        #expect(host.terminal.style(at: host.point(of: "Delete")!).foreground == .palette(1))
+        // ↑ from nothing selects the last, and the arrows pass over the divider.
+        host.press(Key(.up))
+        #expect(host.point(of: "▌ Delete") != nil)
+        host.press(Key(.up))
+        host.press(Key(.up))
+        #expect(host.point(of: "▌ Pin") != nil)
+        // The pointer moves the selection, and the divider takes neither the pointer nor a click.
+        host.move(to: Point(column: 6, row: 4))
+        #expect(host.point(of: "▌ Delete") != nil)
+        host.move(to: Point(column: 6, row: 3))
+        host.click(at: Point(column: 6, row: 3))
+        #expect(host.point(of: "▌ Delete") != nil && menus.chosen.isEmpty)
+        host.click(at: Point(column: 6, row: 2))
+        #expect(menus.chosen == ["Pin alpha"] && host.point(of: "╭") == nil)
+        // Pressing on a row, dragging onto an item and letting go chooses it in one go.
+        host.drag(from: Point(column: 3, row: 1), to: Point(column: 6, row: 5), button: .right)
+        #expect(menus.chosen == ["Pin alpha", "Delete beta"] && host.point(of: "╭") == nil)
+        // The wheel waits while it's open, a click outside only closes it, and a right-click on another row opens
+        // that row's.
+        host.click(at: Point(column: 3, row: 0), button: .right)
+        host.scroll(.down, at: Point(column: 0, row: 2))
+        #expect(host.point(of: "╭") == Point(column: 3, row: 1))
+        host.click(at: Point(column: 0, row: 2))
+        #expect(host.point(of: "╭") == nil && menus.taps == 0)
+        host.click(at: Point(column: 3, row: 0), button: .right)
+        host.click(at: Point(column: 1, row: 1), button: .right)
+        #expect(host.points(of: "╭") == [Point(column: 1, row: 2)])
+        host.press(Key(.down))
+        host.press(Key(.enter))
+        #expect(menus.chosen.last == "Pin beta")
+    }
+
+    @Test func aMenuTheAppOpensHangsUnderItsRowOrOverItWhereThereIsNoRoomAndClosesBeforeItsItemRuns() {
+        let menus = Menus()
+        let host = TestHost(size: Size(columns: 30, rows: 10)) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(["alpha", "", "omega"], id: \.self) { row in
+                    if row.isEmpty {
+                        Spacer()
+                    } else {
+                        let isOpen = Binding(get: { menus.open == row }, set: { menus.open = $0 ? row : nil })
+                        let choose = { (item: String) in
+                            menus.chosen.append("\(item) \(row)")
+                            menus.wasOpenWhileChoosing = menus.open != nil
+                        }
+                        Text(row).frame(maxWidth: .infinity, alignment: .leading)
+                            .contextMenu(isPresented: isOpen, indent: 2) {
+                                Button("Reply") { choose("Reply") }.keyboardShortcut("r")
+                                Button("Copy") { choose("Copy") }.keyboardShortcut(.enter)
+                            }
+                            // A click on the row opens its menu, as one on an overview row does.
+                            .onTapGesture { menus.open = row }
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) { Text("status") }
+        }
+        // Under its row, `indent` in, with the first item selected, and each item's key before its title.
+        menus.open = "alpha"
+        host.update()
+        #expect(host.point(of: "╭") == Point(column: 2, row: 1))
+        #expect(host.screen.contains("│▌ r  Reply  │") && host.screen.contains("│  ⏎  Copy   │"))
+        // j moves, as no item takes it, and an item's key chooses it, closing the menu first.
+        host.press(Key("j"))
+        #expect(host.point(of: "▌ ⏎  Copy") != nil)
+        host.press(Key("r"))
+        #expect(menus.chosen == ["Reply alpha"] && !menus.wasOpenWhileChoosing && host.point(of: "╭") == nil)
+        // Over its row where there's no room under it above the inset, and a click on another row that opens its
+        // menu closes this one and opens that.
+        menus.open = "omega"
+        host.update()
+        #expect(host.point(of: "╰") == Point(column: 2, row: 7))
+        host.click(at: Point(column: 0, row: 0))
+        #expect(menus.open == "alpha")
+        // ⎋ closes it, and ⌃C closes it and goes on to the app.
+        host.press(Key(.escape))
+        #expect(menus.open == nil)
+        menus.open = "alpha"
+        host.update()
+        #expect(!host.press(Key("c", .control)) && menus.open == nil)
+        // A right-click sets the binding, and moves left only as far as it needs to.
+        host.click(at: Point(column: 25, row: 8), button: .right)
+        #expect(menus.open == "omega" && host.point(of: "╭") == Point(column: 16, row: 4) && host.point(of: "▌") == nil)
     }
 }

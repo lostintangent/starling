@@ -253,12 +253,13 @@ extension ViewTree {
         }
     }
 
-    /// Whether a press at `point` that closed a popover still reaches `hit`: a text field, or the anchor of a popover
-    /// that a press outside it closes, wherever the view that takes the press is around it.
+    /// Whether a press at `point` that closed a popover or a menu still reaches `hit`: a text field, what opens a menu
+    /// the app opens too, or the anchor of a popover that a press outside it closes, wherever the view that takes the
+    /// press is around it.
     func takesPressPastPopover(_ hit: Node?, at point: Point) -> Bool {
         var current = hit
         while let next = current {
-            if next.view is TextEditor { return true }
+            if next.view is TextEditor || (next.view as? any MenuPresenting)?.isBound == true { return true }
             current = next.parent
         }
         for id in dismissibles {

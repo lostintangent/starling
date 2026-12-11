@@ -175,9 +175,15 @@ public final class TestHost {
         update()
     }
 
-    public func click(at point: Point) {
-        _ = tree.handle(Mouse(.press(.left), at: point))
-        _ = tree.handle(Mouse(.release(.left), at: point))
+    /// A mouse button a test clicks or drags with.
+    public enum MouseButton: Sendable {
+        case left, right
+    }
+
+    public func click(at point: Point, button: MouseButton = .left) {
+        let button: Mouse.Button = button == .left ? .left : .right
+        _ = tree.handle(Mouse(.press(button), at: point))
+        _ = tree.handle(Mouse(.release(button), at: point))
         update()
     }
 
@@ -187,11 +193,12 @@ public final class TestHost {
         update()
     }
 
-    /// Drags with the left button from `start` to `end`, then lets go there.
-    public func drag(from start: Point, to end: Point) {
-        _ = tree.handle(Mouse(.press(.left), at: start))
-        _ = tree.handle(Mouse(.drag(.left), at: end))
-        _ = tree.handle(Mouse(.release(.left), at: end))
+    /// Drags with `button` from `start` to `end`, then lets go there.
+    public func drag(from start: Point, to end: Point, button: MouseButton = .left) {
+        let button: Mouse.Button = button == .left ? .left : .right
+        _ = tree.handle(Mouse(.press(button), at: start))
+        _ = tree.handle(Mouse(.drag(button), at: end))
+        _ = tree.handle(Mouse(.release(button), at: end))
         update()
     }
 

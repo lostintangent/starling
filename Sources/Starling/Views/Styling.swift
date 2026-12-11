@@ -21,9 +21,11 @@ extension View {
         Inherit(.controls(tint: color), content: self)
     }
 
-    /// The surfaces of the menus the controls inside open: their fill, the row you're on, and their edge.
-    public func menuColors(fill: Color, selection: Color, rule: Color) -> some View {
-        Inherit(.controls(menu: MenuColors(fill: fill, selection: selection, rule: rule)), content: self)
+    /// The surfaces of the menus the controls inside open: their fill, the row you're on, and their edge, and the
+    /// ink of a destructive item's title, which is the terminal's red unless it's given.
+    public func menuColors(fill: Color, selection: Color, rule: Color, destructive: Color = .palette(1)) -> some View {
+        Inherit(.controls(menu: MenuColors(fill: fill, selection: selection, rule: rule, destructive: destructive)),
+                content: self)
     }
 
     /// The fill of what's selected in the text editors inside, under its own ink, where the terminal shows 256 colors
@@ -137,4 +139,5 @@ struct MenuColors: Equatable {
     var fill = Color.default
     var selection = Color.default
     var rule = Color.default
+    var destructive = Color.palette(1)
 }

@@ -215,6 +215,7 @@ extension ViewTree {
         Self.current = self
         hover(at: nil)
         if needsUpdate { update() }
+        if let (node, menu) = openMenu { return menu.press(key, node: node, tree: self) }
         return route { $0.handle(key, node: $1, tree: self) }
     }
 
@@ -240,10 +241,20 @@ extension ViewTree {
         }
         switch mouse.action {
         case .move: return hover(at: mouse.position)
-        case .scroll: needsHoverAgain = true
+        case .scroll:
+            // The wheel waits while a menu is open, as on the Mac, so a menu never leaves what it's for.
+            if openMenu != nil { return true }
+            needsHoverAgain = true
         default: hover(at: mouse.position)
         }
         let hit = node(at: mouse.position)
+        if case .press(let button) = mouse.action {
+            // A press on an open menu is the menu's alone. One outside closes it and, as on the Mac, a left-click goes
+            // no further, but to a text editor or what opens another menu, while a right-click goes on to open the
+            // menu it lands on.
+            if isOnMenu(mouse.position) { return bubble(from: hit) { $0.handle(mouse, node: $1, tree: self) } }
+            if closeMenus(), button != .right, !takesPressPastPopover(hit, at: mouse.position) { return true }
+        }
         if case .press = mouse.action, dismissPopovers(for: mouse), !takesPressPastPopover(hit, at: mouse.position) {
             return true
         }
