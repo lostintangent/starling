@@ -19,6 +19,7 @@ private final class Screen {
     var isPanelOpen = false
     var panelIsAForm = false
     var openChip: String?
+    var isPeekOpen = false
 }
 
 private enum Peek: Hashable { case rows, panel }
@@ -590,6 +591,35 @@ private struct PeekingRows: View {
         #expect(peeking.open == "Ada")
     }
 
+    @Test func whileAMenuIsOpenThePointerOpensNoPopoverAndWhatItOpenedCloses() async {
+        let peeking = Peeking()
+        let host = TestHost(size: Size(columns: 30, rows: 8)) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(["Ada", "Bo"], id: \.self) { name in
+                    Text(name).frame(width: 6, alignment: .leading)
+                        .contextMenu { Button("Edit") {} }
+                        .popover(isPresented: Binding(get: { peeking.open == name }, set: { peeking.open = $0 ? name : nil }),
+                                 arrowEdge: .trailing, presentsOnHover: true) { Text("about \(name)") }
+                }
+            }
+        }
+        host.move(to: Point(column: 1, row: 1))
+        await host.wait(for: .milliseconds(500))
+        #expect(peeking.open == "Bo")
+        host.click(at: Point(column: 1, row: 1), button: .right)
+        #expect(peeking.open == nil && host.point(of: "Edit") != nil)
+        host.move(to: Point(column: 1, row: 0))
+        await host.wait(for: .milliseconds(500))
+        #expect(peeking.open == nil)
+        // Once it closes, what the pointer rested on waits for it to leave and come back, and the rest open as before.
+        host.press(Key(.escape))
+        await host.wait(for: .milliseconds(500))
+        #expect(peeking.open == nil)
+        host.move(to: Point(column: 1, row: 1))
+        await host.wait(for: .milliseconds(500))
+        #expect(peeking.open == "Bo")
+    }
+
     @Test func aQuietControlBrightensWhileLitAndTheWheelLightsWhatItBrings() {
         let host = TestHost(size: Size(columns: 12, rows: 2)) {
             VStack(alignment: .leading, spacing: 0) {
@@ -615,7 +645,11 @@ private struct PeekingRows: View {
         screen.draft = "hello world"
         let host = TestHost(size: Size(columns: 20, rows: 6)) {
             VStack(alignment: .leading, spacing: 0) {
+                // A row the pointer opens a popover on, whose click does something else.
                 Text("transcript").onTapGesture { screen.taps += 1 }
+                    .popover(isPresented: Bindable(screen).isPeekOpen, arrowEdge: .trailing, presentsOnHover: true) {
+                        Text("peek")
+                    }
                 HStack(spacing: 1) {
                     ForEach(["A", "B"], id: \.self) { chip in
                         let isOpen = Binding(get: { screen.openChip == chip },
@@ -646,7 +680,7 @@ private struct PeekingRows: View {
         #expect(screen.taps == 10 && screen.openChip == "A")
         host.click(at: Point(column: 0, row: 1))
         #expect(screen.openChip == nil)
-        // A click elsewhere only closes it.
+        // A click elsewhere only closes it, even on a row the pointer opens a popover on.
         host.click(at: Point(column: 0, row: 1))
         host.click(at: Point(column: 2, row: 0))
         #expect(screen.openChip == nil && screen.taps == 10)

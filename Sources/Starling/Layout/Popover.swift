@@ -218,15 +218,26 @@ extension ViewTree {
         return next
     }
 
-    /// Opens each popover the pointer has rested on, and closes each it opened and has left, as of now.
+    /// Opens each popover the pointer has rested on, and closes each it opened and has left, as of now. While a menu
+    /// is open, the pointer shows nothing else, as on the Mac: what it opened closes, and what it rests on waits for it
+    /// to leave and come back.
     func settleHovering() {
         guard hoverIsDue else { return }
         hoverIsDue = false
+        let isMenuOpen = openMenu != nil
         for id in dismissibles.sorted() {
             guard let node = nodes[id], let popover = node.primitive as? any Dismissible, popover.presentsOnHover,
                   let binding = popover.binding, let hovering = node.cache as? Hovering else { continue }
             // Read as the app holds it now, since a panel that shares its value with others may have moved.
             let isPresented = binding.wrappedValue
+            if isMenuOpen {
+                hovering.isSpent = hovering.isSpent || hovering.isOver
+                if isPresented, hovering.openedByPointer {
+                    hovering.openedByPointer = false
+                    binding.wrappedValue = false
+                }
+                continue
+            }
             if isPresented {
                 hovering.isSpent = hovering.isSpent || hovering.isOver
             } else {
@@ -254,7 +265,9 @@ extension ViewTree {
     }
 
     /// Whether a press at `point` that closed a popover or a menu still reaches `hit`: a text field, or the anchor of a
-    /// popover that a press outside it closes, wherever the view that takes the press is around it.
+    /// popover that a press outside it closes and the pointer doesn't open, as a chip's click opens its own, wherever
+    /// the view that takes the press is around it. A click on what the pointer opens a popover on does something
+    /// else, as a row's does.
     func takesPressPastPopover(_ hit: Node?, at point: Point) -> Bool {
         var current = hit
         while let next = current {
@@ -262,7 +275,8 @@ extension ViewTree {
             current = next.parent
         }
         for id in dismissibles {
-            guard let node = nodes[id], (node.primitive as? any Dismissible)?.binding != nil else { continue }
+            guard let node = nodes[id], let popover = node.primitive as? any Dismissible, popover.binding != nil,
+                  !popover.presentsOnHover else { continue }
             if node.children.contains(where: { $0.identity.first == .first && $0.isPlaced && $0.frame.contains(point) }) {
                 return true
             }

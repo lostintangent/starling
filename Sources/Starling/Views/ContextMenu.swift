@@ -114,6 +114,8 @@ struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, M
             state.point = nil
             return
         }
+        // The pointer shows nothing else while a menu is open, so the popovers it opened close.
+        if !state.wasOpen { tree.hoverIsDue = true }
         // Opened by the app, it starts on its first item, and by the pointer, on none.
         if !state.wasOpen, state.point == nil, state.selected != 0 { state.selected = 0 }
         children.append(ChildView(identity: [.second], view: panel(state, rows: rows, inherited: node.inherited)))
@@ -264,6 +266,7 @@ struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, M
         state.point = mouse.position
         state.selected = nil
         binding(state).wrappedValue = true
+        tree.hoverIsDue = true
         tree.invalidate(node)
         return .handled
     }
@@ -276,7 +279,8 @@ struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, M
         items[index].action()
     }
 
-    func isOpen(_ node: Node) -> Bool { split(node).panel != nil }
+    /// Whether it's open, or opens in the next update.
+    func isOpen(_ node: Node) -> Bool { binding(state(of: node)).wrappedValue }
 
     func panel(of node: Node) -> Node? { split(node).panel }
 

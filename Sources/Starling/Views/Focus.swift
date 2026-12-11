@@ -250,8 +250,7 @@ extension ViewTree {
         let hit = node(at: mouse.position)
         if case .press(let button) = mouse.action {
             // A press on an open menu is the menu's alone. One outside closes it and, as on the Mac, a left-click goes
-            // no further, but to a text editor or a popover's anchor, while a right-click goes on to open the menu it
-            // lands on.
+            // no further, but where it would past a popover, while a right-click goes on to open the menu it lands on.
             if isOnMenu(mouse.position) { return bubble(from: hit) { $0.handle(mouse, node: $1, tree: self) } }
             if closeMenus(), button != .right, !takesPressPastPopover(hit, at: mouse.position) { return true }
         }
