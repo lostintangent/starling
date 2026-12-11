@@ -60,8 +60,8 @@ protocol MenuPresenting {
     func panel(of node: Node) -> Node?
 }
 
-/// What a context menu keeps: whether it's open, for one the app doesn't bind, where a right-click opened it, and the
-/// item ⏎ chooses.
+/// What an open context menu keeps: whether it's open, for one the app doesn't bind, where a right-click opened it,
+/// and the item ⏎ chooses. A closed one keeps nothing, so each row with a menu costs only its node.
 @Observable
 @MainActor
 final class ContextMenuState {
@@ -69,7 +69,6 @@ final class ContextMenuState {
     var selected: Int?
     /// Where the pointer opened it, or nil where the app did.
     @ObservationIgnored var point: Point?
-    @ObservationIgnored var wasOpen = false
 }
 
 struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, MenuPresenting, Floating {
@@ -79,8 +78,9 @@ struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, M
     let content: Content
     let items: Items
 
-    func mount(_ node: Node, in tree: ViewTree) { tree.menus.insert(node.id) }
-    func unmount(_ node: Node, from tree: ViewTree) { tree.menus.remove(node.id) }
+    func unmount(_ node: Node, from tree: ViewTree) {
+        if !tree.openMenus.isEmpty { tree.openMenus.remove(node.id) }
+    }
 
     private func state(of node: Node) -> ContextMenuState {
         if let state = node.cache as? ContextMenuState { return state }
@@ -106,18 +106,19 @@ struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, M
     private var menuItems: [any MenuItem] { rows.compactMap(\.item) }
 
     func children(of node: Node, in tree: ViewTree, into children: inout [ChildView]) {
-        let state = state(of: node)
         collect(content, at: [.first], into: &children)
-        let isOpen = binding(state).wrappedValue
-        defer { state.wasOpen = isOpen }
-        guard isOpen else {
-            state.point = nil
+        guard isOpen(node) else {
+            node.cache = nil
+            if !tree.openMenus.isEmpty { tree.openMenus.remove(node.id) }
             return
         }
-        // The pointer shows nothing else while a menu is open, so the popovers it opened close.
-        if !state.wasOpen { tree.hoverIsDue = true }
-        // Opened by the app, it starts on its first item, and by the pointer, on none.
-        if !state.wasOpen, state.point == nil, state.selected != 0 { state.selected = 0 }
+        let state = state(of: node)
+        // Opened by the app, it starts on its first item, as a right-click starts on none, and the pointer shows
+        // nothing else while it's open, so the popovers it opened close.
+        if tree.openMenus.insert(node.id).inserted {
+            if state.point == nil { state.selected = 0 }
+            tree.hoverIsDue = true
+        }
         children.append(ChildView(identity: [.second], view: panel(state, rows: rows, inherited: node.inherited)))
     }
 
@@ -250,9 +251,11 @@ struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, M
     /// releasing a press over an item chooses it, but for the release of the right-click that opened it, where it
     /// opened.
     func handle(_ mouse: Mouse, node: Node, tree: ViewTree) -> KeyPress.Result {
-        let state = state(of: node), (content, panel) = split(node)
+        // The wheel passes every row on its way up, so it's let go before anything else.
+        if case .scroll = mouse.action { return .ignored }
+        let (content, panel) = split(node)
         if let panel, panel.frame.contains(mouse.position) {
-            guard case .release = mouse.action, mouse.position != state.point else { return .handled }
+            guard case .release = mouse.action, mouse.position != state(of: node).point else { return .handled }
             // Each row inside the rule is an item or a divider.
             let row = mouse.position.row - panel.frame.minRow - 1, rows = rows
             let isInside = (panel.frame.minColumn + 1..<panel.frame.maxColumn - 1).contains(mouse.position.column)
@@ -263,11 +266,13 @@ struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, M
         }
         guard mouse.action == .press(.right),
               content.contains(where: { $0.isPlaced && $0.frame.contains(mouse.position) }) else { return .ignored }
+        let state = state(of: node)
         state.point = mouse.position
         state.selected = nil
         binding(state).wrappedValue = true
+        tree.openMenus.insert(node.id)
         tree.hoverIsDue = true
-        tree.invalidate(node)
+        tree.retrack(node)
         return .handled
     }
 
@@ -280,12 +285,14 @@ struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, M
     }
 
     /// Whether it's open, or opens in the next update.
-    func isOpen(_ node: Node) -> Bool { binding(state(of: node)).wrappedValue }
+    func isOpen(_ node: Node) -> Bool {
+        isPresented?.wrappedValue ?? (node.cache as? ContextMenuState)?.isOpen ?? false
+    }
 
     func panel(of node: Node) -> Node? { split(node).panel }
 
     func close(_ node: Node) {
-        binding(state(of: node)).wrappedValue = false
+        if let isPresented { isPresented.wrappedValue = false } else { (node.cache as? ContextMenuState)?.isOpen = false }
     }
 
     /// The menu's keys, while it's open. It keeps every other key, as a Mac menu does, but ⌃C, which ends the app.
@@ -313,7 +320,7 @@ struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, M
 extension ViewTree {
     /// The open menu, which takes the keys.
     var openMenu: (node: Node, menu: any MenuPresenting)? {
-        for id in menus {
+        for id in openMenus {
             if let node = nodes[id], let menu = node.primitive as? any MenuPresenting, menu.isOpen(node) {
                 return (node, menu)
             }
@@ -323,7 +330,7 @@ extension ViewTree {
 
     /// Whether `point` is on an open menu.
     func isOnMenu(_ point: Point) -> Bool {
-        menus.contains { id in
+        openMenus.contains { id in
             guard let node = nodes[id], let menu = node.primitive as? any MenuPresenting else { return false }
             return menu.panel(of: node)?.frame.contains(point) ?? false
         }
@@ -332,7 +339,7 @@ extension ViewTree {
     /// Closes the open menus, and returns whether any was.
     func closeMenus() -> Bool {
         var closed = false
-        for id in menus {
+        for id in openMenus {
             guard let node = nodes[id], let menu = node.primitive as? any MenuPresenting, menu.isOpen(node) else { continue }
             menu.close(node)
             closed = true

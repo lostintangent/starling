@@ -22,8 +22,9 @@ package final class ViewTree {
     var controls: Set<Int> = []
     /// The popovers a press outside them may close.
     var dismissibles: Set<Int> = []
-    /// The views with a context menu, which takes the keys while it's open.
-    var menus: Set<Int> = []
+    /// The views whose context menu is open, or opens in the next update, which takes the keys. Kept as they open and
+    /// close, so input with no menu open asks nothing of the views that have one.
+    var openMenus: Set<Int> = []
     /// The node a drag started on, which keeps the mouse until the button comes up, and where the drag started.
     var mouseCapture: (node: Int, start: Point)?
     /// The nodes that float over the rest, in the order they appeared, which draw last and take clicks first.
@@ -130,6 +131,14 @@ package final class ViewTree {
         guard !node.isInvalid else { return }
         node.isInvalid = true
         invalidNodes.append(node)
+    }
+
+    /// Marks `node` to evaluate again tracking afresh what it reads, as a change to what it read does, for a view that
+    /// starts to read what its last tracking didn't see, as a menu reads the state the right-click opening it makes.
+    func retrack(_ node: Node) {
+        if node.isTracked { node.lease?.end() }
+        node.isTracked = false
+        invalidate(node)
     }
 
     /// The nodes marked invalid since the last pass, which the next evaluates.
