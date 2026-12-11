@@ -305,9 +305,11 @@ struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, M
         let shortcuts = Set(items.compactMap(\.shortcut))
         switch key {
         // With nothing selected, ↓ selects the first item and ↑ the last. j and k move too, unless an item takes them.
-        case Key(.down), Key("j") where !shortcuts.contains(key):
+        case Key(.down),
+             Key("j") where !shortcuts.contains(key):
             state.selected = min(state.selected.map { $0 + 1 } ?? 0, max(0, items.count - 1))
-        case Key(.up), Key("k") where !shortcuts.contains(key):
+        case Key(.up),
+             Key("k") where !shortcuts.contains(key):
             state.selected = max(state.selected.map { $0 - 1 } ?? items.count - 1, 0)
         case Key(.enter): if let selected = state.selected { choose(selected, node: node) }
         case Key(.escape): close(node)

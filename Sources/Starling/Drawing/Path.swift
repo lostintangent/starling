@@ -1,5 +1,11 @@
 import CoreGraphics
 import Foundation
+// A canvas draws in SwiftUI's geometry, which Foundation has on every platform, so an app that imports Starling alone
+// can draw with it. Only these come along, not the rest of Foundation or anything of CoreGraphics'.
+@_exported import struct Foundation.CGFloat
+@_exported import struct Foundation.CGPoint
+@_exported import struct Foundation.CGRect
+@_exported import struct Foundation.CGSize
 
 /// The outline of a shape, as SwiftUI's path is: lines, curves, rectangles and ellipses in a canvas's pixels, which run
 /// from its top left. A `GraphicsContext` fills it, strokes it or clips to it.
