@@ -1,18 +1,30 @@
-/// A view you draw in by hand, filling the space it's offered: avatar tiles, progress bars, thumbnails.
-public struct Canvas: View, Primitive {
+import CoreGraphics
+
+/// Somewhere you draw by hand. In cells, `Canvas { region in }`, it's a view that fills the space it's offered, for
+/// tiles, bars and borders. In pixels, `Canvas { context, size in }`, it's what an `ImageRenderer` makes an image of.
+public struct Canvas<Surface> {
+    let draw: (inout Surface, CGSize) -> Void
+}
+
+extension Canvas where Surface == Region {
+    public init(_ draw: @escaping (Region) -> Void) {
+        self.draw = { region, _ in draw(region) }
+    }
+}
+
+extension Canvas: View, Primitive where Surface == Region {
     var isHitTestable: Bool { true }
     var readsNothing: Bool { true }
-    let draw: (Region) -> Void
-
-    public init(_ draw: @escaping (Region) -> Void) {
-        self.draw = draw
-    }
 
     func sizeThatFits(_ proposal: ProposedViewSize, of node: Node, in tree: ViewTree) -> Size {
         Size(columns: proposal.columns ?? 0, rows: proposal.rows ?? 0)
     }
 
-    func draw(_ node: Node, in region: Region) { draw(region) }
+    func draw(_ node: Node, in region: Region) {
+        var region = region
+        draw(&region, .zero)
+    }
+
     func drawsDifferently(from old: any View) -> Bool { true }
 }
 

@@ -29,6 +29,7 @@ Every frame is one trip around this loop, and nothing runs between trips.
 | `Text/` | Character widths, wrapping, and matching what's typed |
 | `Rendering/` | The `Buffer` of cells, `Style`, `Color`, geometry, and the `Renderer` |
 | `Images/` | Pictures through kitty's graphics, iTerm2's inline images or half blocks |
+| `Drawing/` | Drawing pictures: `Path`, `GraphicsContext` and `ImageRenderer` |
 | `Layout/` | What only arranges: stacks, frames, padding, overlays, drawers, dims and popovers |
 | `Views/` | `View`, the node tree, the environment, focus, the views that show something, and forms |
 | `Motion/` | The clock's views: `TimelineView`, `ProgressView` and the shimmer |
@@ -135,6 +136,8 @@ A `TerminalImage` is PNG bytes made for a box of cells at the terminal's cell si
 - **kitty's Unicode placeholders**, where the terminal draws them. The image goes once, before the first frame that shows it, and its cells are ordinary text, U+10EEEE with a diacritic for the row and the column and the image's 24-bit id in their ink, so an image scrolls, clips and diffs like text. Under `.opacity` or a dim it shows the variant the app makes for that opacity, since a terminal can't mix an image's colors.
 - **iTerm2's inline images**, where those are spoken and placeholders aren't. The view still draws placeholder cells, and the renderer draws the part of the image they show over them, cropped with CoreGraphics when it's clipped.
 - **Half blocks** everywhere else: each cell two pixels, the top in its ink under `▀` and the bottom in its fill, decoded and scaled once with ImageIO.
+
+**Drawing one.** An `ImageRenderer` makes a `TerminalImage` of a pixel `Canvas { context, size in }`, at a size in cells and a cell's pixels, as SwiftUI's does. Its `GraphicsContext` fills and strokes a `Path` with a color or a linear `Gradient`, clips, clears with `.clear`, translates and scales, draws `Text` in a `Font` centered on its glyphs and a `Picture` scaled into a rectangle, and fades a `drawLayer` as one. Its pixels run from the top left, in `CGPoint`s and `CGRect`s, which Foundation has everywhere. A canvas's `opacity` goes into a fill's and a stroke's colors, and a layer's into the layer. Underneath it's CoreGraphics, CoreText and ImageIO, and what's drawn without a transform is built where it lands from CoreGraphics' bottom left, a lone rectangle filled as CoreGraphics fills one, so it comes out as drawing straight into CoreGraphics does, to the bit. A cell `Canvas { region in }` is a view, and a pixel one isn't, so a picture shows only through the `Image` of what it renders.
 
 **A budget.** Terminals keep what they're sent, up to a quota, and then evict images whether a cell shows them or not. Starling counts four bytes for each decoded pixel it has sent, and past 32 MiB it deletes the images no cell shows, those drawn longest ago first, and sends any of them again on the frame that shows it. An id runs from 1 to 16,777,215 and starts again, since a placeholder's ink carries 24 bits.
 

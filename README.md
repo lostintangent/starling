@@ -126,7 +126,7 @@ struct Status: View {
 }
 ```
 
-- **Pictures:** `Image` draws a `TerminalImage`, which is PNG bytes made for a box of cells at the size in `@Environment(\.cellPixels)`. It's sent once, and then scrolls, clips and diffs like text.
+- **Pictures:** `Image` draws a `TerminalImage`, which is PNG bytes made for a box of cells at the size in `@Environment(\.cellPixels)`. It's sent once, and then scrolls, clips and diffs like text. To draw one, such as an avatar, an `ImageRenderer` renders a `Canvas { context, size in }`, which fills and strokes `Path`s, clips, fades layers and draws text as SwiftUI's graphics context does.
 - **The clipboard:** `Clipboard.copy` uses `pbcopy` on your own Mac, OSC 52 over SSH, and tmux's buffer inside tmux.
 - **Notifications:** `.terminalNotification(id:title:body:)` posts once, and only while the terminal isn't focused.
 - **Other programs:** `@Environment(\.runInTerminal)` hands the terminal to a program like `$EDITOR` and takes it back when it exits. `quitKeepingScreen` lets an app exec its next version without the shell ever flashing in between.

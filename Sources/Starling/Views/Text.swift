@@ -301,6 +301,8 @@ final class TextLayout {
 /// What a run of text changes about the style it inherits.
 struct Emphasis: Hashable, Sendable {
     var foreground: Color?
+    /// The font on a canvas, which a terminal leaves to its own.
+    var font: Font?
     /// The ink while the view the text is in is lit under the pointer.
     var hoveredForeground: Color?
     var background: Color?
