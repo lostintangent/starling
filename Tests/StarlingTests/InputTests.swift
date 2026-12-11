@@ -750,11 +750,13 @@ private struct PeekingRows: View {
         #expect(host.point(of: "▌ ⏎  Copy") != nil)
         host.press(Key("r"))
         #expect(menus.chosen == ["Reply alpha"] && !menus.wasOpenWhileChoosing && host.point(of: "╭") == nil)
-        // Over its row where there's no room under it above the inset, and a click on another row that opens its
-        // menu closes this one and opens that.
+        // Over its row where there's no room under it above the inset, and a click on another row, even one whose click
+        // opens its menu, only closes it, as on the Mac.
         menus.open = "omega"
         host.update()
         #expect(host.point(of: "╰") == Point(column: 2, row: 7))
+        host.click(at: Point(column: 0, row: 0))
+        #expect(menus.open == nil)
         host.click(at: Point(column: 0, row: 0))
         #expect(menus.open == "alpha")
         // ⎋ closes it, and ⌃C closes it and goes on to the app.

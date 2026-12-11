@@ -12,7 +12,7 @@ extension View {
     /// or ↓ selects the first and ↑ the last. While it's open it has the keyboard: ↑ and ↓ move, ⏎ chooses, an item's
     /// key chooses it, and ⎋ closes. A click on an item chooses it, and so does releasing a press over it, so a press,
     /// a drag and a release choose in one go. Choosing closes the menu before the item's action runs. A click outside
-    /// closes it and goes no further, and a right-click outside opens whatever menu it lands on.
+    /// closes it and goes no further, but to a text field, and a right-click outside opens whatever menu it lands on.
     public func contextMenu<MenuItems: View>(@ViewBuilder menuItems: () -> MenuItems) -> some View {
         ContextMenu(isPresented: nil, indent: 0, content: self, items: menuItems())
     }
@@ -53,8 +53,6 @@ enum MenuRow {
 /// A view with a menu, which takes every key while its menu is open, and which a press outside its menu closes.
 @MainActor
 protocol MenuPresenting {
-    /// Whether the app opens the menu too, as a click on its row may.
-    var isBound: Bool { get }
     func isOpen(_ node: Node) -> Bool
     func press(_ key: Key, node: Node, tree: ViewTree) -> Bool
     func close(_ node: Node)
@@ -80,8 +78,6 @@ struct ContextMenu<Content: View, Items: View>: View, Primitive, InputHandler, M
     let indent: Int
     let content: Content
     let items: Items
-
-    var isBound: Bool { isPresented != nil }
 
     func mount(_ node: Node, in tree: ViewTree) { tree.menus.insert(node.id) }
     func unmount(_ node: Node, from tree: ViewTree) { tree.menus.remove(node.id) }
